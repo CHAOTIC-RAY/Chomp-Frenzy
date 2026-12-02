@@ -32,7 +32,7 @@ jobs:
         run: cargo quad-apk build --release
 
       - name: Locate APK
-        id: apk
+        id: apk_raw
         shell: bash
         run: |
           set -euo pipefail
@@ -45,7 +45,10 @@ jobs:
           echo "path=$apk" >> "$GITHUB_OUTPUT"
           ls -la "$apk"
 
-      - name: Optional release signing
+      # cargo-quad-apk stores .so files compressed; many phones (esp. Android 14/15)
+      # reject that as "package appears to be invalid". Repack STORED + 16KiB align + apksigner.
+      - name: Fix APK for install (uncompressed libs, align, sign)
+        id: apk
         shell: bash
         env:
           ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
@@ -53,16 +56,12 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
           set -euo pipefail
-          APK="${{ steps.apk.outputs.path }}"
-          if [ -z "${ANDROID_KEYSTORE_B64:-}" ]; then
-            echo "No ANDROID_KEYSTORE_B64 secret; keeping debug-signed APK"
-            exit 0
-          fi
-          echo "$ANDROID_KEYSTORE_B64" | base64 -d > /tmp/release.keystore
-          apksigner sign --ks /tmp/release.keystore \
-            --ks-pass "pass:${ANDROID_KEYSTORE_PASSWORD}" \
-            --ks-key-alias "${ANDROID_KEY_ALIAS}" \
-            "$APK"
+          RAW="${{ steps.apk_raw.outputs.path }}"
+          FIXED="$(dirname "$RAW")/reef_rampage-installable.apk"
+          chmod +x scripts/fix-android-apk.sh
+          ./scripts/fix-android-apk.sh "$RAW" "$FIXED"
+          echo "path=$FIXED" >> "$GITHUB_OUTPUT"
+          ls -la "$FIXED"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

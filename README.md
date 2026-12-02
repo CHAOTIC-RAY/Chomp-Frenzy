@@ -57,9 +57,13 @@ docker run --rm -v "$(pwd)":/root/src -w /root/src notfl3/cargo-apk cargo quad-a
 
 APK output: `target/android-artifacts/release/apk/`.
 
+CI runs `scripts/fix-android-apk.sh` after the build so native libraries are stored uncompressed and 16 KiB-aligned (required on many Android 14/15 phones — otherwise install fails with “package appears to be invalid”).
+
+If an older debug build is already installed, uninstall it first, then install the new APK (signing keys can differ between CI runs when no release keystore secrets are set).
+
 ### Release signing (optional)
 
-GitHub Actions reads these repository secrets for release signing (debug keystore is used when they are absent):
+GitHub Actions reads these repository secrets for release signing (a debug keystore is used when they are absent):
 
 | Secret | Description |
 |--------|-------------|
