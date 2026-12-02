@@ -106,19 +106,23 @@ fn tier_pool(tier: u8) -> &'static [usize] {
     }
 }
 
+/// Safe species lookup — never panics on a bad index.
+pub fn get(spi: usize) -> &'static Species {
+    &SPECIES[spi.min(SPECIES_COUNT.saturating_sub(1))]
+}
+
 pub fn pick_spi_random(tier: u8, allow_poison: bool, avoid_ambient: bool, roll: usize) -> usize {
     let mut eligible: Vec<usize> = Vec::new();
     for &spi in tier_pool(tier) {
         if spi >= SPECIES_COUNT {
             continue;
         }
-        let s = &SPECIES[spi];
+        let s = get(spi);
         if (allow_poison || !s.poison) && (!avoid_ambient || !s.ambient) {
             eligible.push(spi);
         }
     }
     if eligible.is_empty() {
-        // Safe fallback: first in-bounds index from the pool, else anemonefish.
         return tier_pool(tier)
             .iter()
             .copied()
