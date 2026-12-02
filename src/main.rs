@@ -1,20 +1,20 @@
 // Reef Rampage - an original fish-eating arcade game. All art is procedural, all sounds synthesized.
+mod art;
+mod persist;
+mod reef;
+mod species;
+
+use art::{draw_fish, draw_star, mix, rgb, wa, Look};
 use macroquad::audio::{load_sound_from_bytes, play_sound, PlaySoundParams, Sound};
 use macroquad::prelude::*;
+use reef::{draw_reef_bg, THEMES};
+use species::{pick_spi_random, SPECIES, SPECIES_COUNT};
 use std::f32::consts::PI;
 
 const HUD_H: f32 = 72.0;
 const GOAL: f32 = 50.0;
 const T2: f32 = 12.0;
 const T3: f32 = 28.0;
-
-const fn rgb(r: u8, g: u8, b: u8) -> Color {
-    Color { r: r as f32 / 255.0, g: g as f32 / 255.0, b: b as f32 / 255.0, a: 1.0 }
-}
-fn wa(c: Color, a: f32) -> Color { Color { a: c.a * a, ..c } }
-fn mix(a: Color, b: Color, t: f32) -> Color {
-    Color::new(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t)
-}
 fn rf(a: f32, b: f32) -> f32 { macroquad::rand::gen_range(a, b) }
 fn ri(a: usize, b: usize) -> usize { macroquad::rand::gen_range(a, b) }
 
@@ -28,33 +28,7 @@ const HEROES: [Hero; 3] = [
     Hero { name: "Bramble", title: "the Deep Warden", body: rgb(210, 60, 100), belly: rgb(255, 175, 175), fin: rgb(120, 30, 90), stripe: rgb(255, 220, 90), ability: Ability::Shock, ab: "SHOCK" },
 ];
 
-#[derive(Clone, Copy)]
-struct Look { len: f32, h: f32, body: Color, belly: Color, fin: Color, stripe: Color, stripes: u8, style: u8 }
-#[derive(Clone, Copy)]
-struct Species { tier: u8, look: Look, speed: f32, poison: bool }
-const fn sp(tier: u8, len: f32, h: f32, body: Color, belly: Color, fin: Color, stripe: Color, stripes: u8, style: u8, speed: f32, poison: bool) -> Species {
-    Species { tier, look: Look { len, h, body, belly, fin, stripe, stripes, style }, speed, poison }
-}
-// style: 0 round, 1 shark, 2 puffer, 3 long, 4 angler
-const SPECIES: [Species; 8] = [
-    sp(1, 28., 0.45, rgb(170, 205, 215), rgb(235, 245, 250), rgb(120, 160, 180), rgb(90, 130, 160), 0, 0, 90., false),
-    sp(1, 30., 0.55, rgb(240, 90, 110), rgb(255, 200, 200), rgb(200, 50, 80), rgb(255, 240, 240), 1, 0, 80., false),
-    sp(2, 54., 0.62, rgb(250, 210, 50), rgb(255, 245, 180), rgb(60, 90, 200), rgb(40, 60, 140), 2, 0, 95., false),
-    sp(2, 60., 0.40, rgb(90, 150, 230), rgb(200, 225, 255), rgb(40, 80, 170), rgb(250, 250, 255), 0, 3, 110., false),
-    sp(3, 92., 0.55, rgb(150, 90, 200), rgb(220, 190, 240), rgb(100, 50, 160), rgb(255, 200, 60), 3, 0, 100., false),
-    sp(3, 100., 0.40, rgb(110, 150, 120), rgb(200, 215, 190), rgb(70, 100, 80), rgb(60, 80, 60), 4, 3, 120., false),
-    sp(4, 185., 0.36, rgb(110, 120, 140), rgb(220, 225, 230), rgb(80, 90, 110), rgb(60, 70, 90), 0, 1, 115., false),
-    sp(1, 34., 0.80, rgb(140, 200, 60), rgb(220, 250, 150), rgb(90, 150, 40), rgb(60, 100, 30), 0, 2, 60., true),
-];
 fn plen(t: u8) -> f32 { [0., 40., 66., 104.][t as usize] }
-
-struct Theme { top: Color, bot: Color, far: Color, mid: Color, sand: Color, kelp: Color, dark: bool, kind: u8 }
-const THEMES: [Theme; 4] = [
-    Theme { top: rgb(80, 200, 235), bot: rgb(20, 90, 150), far: rgb(50, 135, 180), mid: rgb(35, 100, 145), sand: rgb(225, 200, 140), kelp: rgb(60, 160, 90), dark: false, kind: 0 },
-    Theme { top: rgb(80, 170, 135), bot: rgb(15, 70, 60), far: rgb(45, 115, 95), mid: rgb(30, 80, 65), sand: rgb(150, 140, 90), kelp: rgb(80, 140, 50), dark: false, kind: 1 },
-    Theme { top: rgb(35, 90, 180), bot: rgb(5, 20, 70), far: rgb(25, 55, 125), mid: rgb(15, 35, 90), sand: rgb(70, 80, 120), kelp: rgb(40, 100, 150), dark: false, kind: 2 },
-    Theme { top: rgb(20, 35, 75), bot: rgb(2, 4, 15), far: rgb(18, 24, 50), mid: rgb(10, 12, 30), sand: rgb(40, 40, 60), kelp: rgb(30, 70, 90), dark: true, kind: 3 },
-];
 
 #[derive(Clone, Copy)]
 struct Level { name: &'static str, hero: usize, theme: usize, jelly: u8, mines: bool, poison: bool, boss: u8, timed: f32, story: &'static str }
@@ -75,10 +49,11 @@ const LEVELS: [Level; 11] = [
     lv("Gorgemaw's Abyss", 2, 3, 0, true, false, 2, 0., "FINAL BOSS - GORGEMAW|The ancient anglerfish Gorgemaw swallowed the final shard and uses its glow as a lure. Make it charge, make it crash, then bite! Shock stuns it, and old mines will hurt it too."),
 ];
 const TA_LEVEL: Level = lv("Time Attack", 0, 0, 1, true, true, 0, 120., "");
+const ENDLESS_LEVEL: Level = lv("Endless Reef", 0, 0, 2, true, true, 0, 0., "ENDLESS — MALDIVIAN DEPTHS|No finish line: eat, grow, and survive wave after wave across turquoise lagoons, reef walls, and midnight drop-offs. When you hit max size you shed your old skin for bonus points and harder seas!");
 const VICTORY: &str = "THE CROWN SHINES AGAIN|With the final shard freed, the Coral Crown blazes back to life and light floods every corner of the sea. Kiko, Rhea and Bramble swim home as heroes - not the biggest fish in the ocean, but the bravest.";
 
 #[derive(Clone, Copy, PartialEq)]
-enum Scene { Menu, Chapters, Story, Play, Paused, LevelDone, GameOver, Victory }
+enum Scene { Menu, Chapters, Story, Play, Paused, ReefGuide, LevelDone, GameOver, Victory }
 
 struct Player { pos: Vec2, vel: Vec2, dir: f32, tilt: f32, tier: u8, growth: f32, mouth: f32, phase: f32, invuln: f32, speed: f32, sick: f32, stung: f32, dash: f32, dead: f32 }
 struct Fish { sp: usize, pos: Vec2, vel: Vec2, dir: f32, speed: f32, phase: f32, mouth: f32, stun: f32, confused: f32, age: f32, alive: bool }
@@ -96,12 +71,12 @@ const S_CHOMP: usize = 5; const S_CLICK: usize = 6; const S_HIT: usize = 7; cons
 
 struct Game {
     scene: Scene, vw: f32, vh: f32, t: f32, block: f32,
-    level: usize, pending: usize, time_attack: bool, ta_hero: usize, hero: usize, theme: usize, ta_cycle: u32,
+    level: usize, pending: usize, time_attack: bool, endless_mode: bool, endless_wave: u32, ta_hero: usize, hero: usize, theme: usize, ta_cycle: u32,
     p: Player, fish: Vec<Fish>, pickups: Vec<Pickup>, jellies: Vec<Jelly>, mines: Vec<Mine>, oysters: Vec<Oyster>, boss: Option<Boss>,
     parts: Vec<Part>, texts: Vec<FText>, bubbles: Vec<Vec3>, rings: Vec<(Vec2, f32, Color)>,
     score: i64, level_start: i64, lives: i32, chomp: u8, chomp_lvl: u8, last_eat: f32, ability: f32,
     freeze: f32, timer: f32, spawn_t: f32, pick_t: f32, mine_t: f32, lt: f32, shake: f32, done_t: f32,
-    target: Vec2, msg: (String, f32, Color), vignette: Texture2D, snd: Vec<Option<Sound>>, muted: bool, best_ta: i64,
+    target: Vec2, msg: (String, f32, Color), vignette: Texture2D, snd: Vec<Option<Sound>>, muted: bool, best_ta: i64, best_endless: i64, discovered: u128,
 }
 
 fn wav(dur: f32, f: impl Fn(f32, &mut u32) -> f32) -> Vec<u8> {
@@ -138,18 +113,8 @@ async fn make_sounds() -> Vec<Option<Sound>> {
     out
 }
 
-// ---------- drawing helpers ----------
-fn xf(pos: Vec2, dir: f32, ang: f32, l: Vec2) -> Vec2 {
-    let x = l.x * dir; let (s, c) = ang.sin_cos();
-    pos + vec2(x * c - l.y * s, x * s + l.y * c)
-}
 fn fan(c: Vec2, pts: &[Vec2], col: Color) {
     for i in 0..pts.len() { draw_triangle(c, pts[i], pts[(i + 1) % pts.len()], col); }
-}
-fn draw_star(c: Vec2, r: f32, rot: f32, col: Color) {
-    let mut pts = vec![];
-    for i in 0..10 { let a = rot + i as f32 * PI / 5. - PI / 2.; let rr = if i % 2 == 0 { r } else { r * 0.45 }; pts.push(c + vec2(a.cos(), a.sin()) * rr); }
-    fan(c, &pts, col);
 }
 
 const BASES: [u16; 6] = [24, 32, 48, 64, 96, 128];
@@ -176,82 +141,18 @@ fn wrap(s: &str, width: f32, size: f32) -> Vec<String> {
     lines
 }
 
-fn draw_fish(pos: Vec2, dir: f32, tilt: f32, phase: f32, mouth: f32, lk: &Look, alpha: f32, tint: Option<Color>) {
-    let l = lk.len; let h = l * lk.h; let ang = tilt * dir;
-    let p = |x: f32, y: f32| xf(pos, dir, ang, vec2(x, y));
-    let tc = |c: Color| { let c = match tint { Some(t) => mix(c, t, 0.55), None => c }; wa(c, alpha) };
-    let body = tc(lk.body); let fin = tc(lk.fin); let belly = tc(lk.belly);
-    let sw = phase.sin() * h * 0.2;
-    let tl = if lk.style == 3 { 0.62 } else { 0.66 };
-    let tb = p(-l * 0.40, 0.); let tm = p(-l * (tl - 0.08), sw * 0.8);
-    draw_triangle(tb, p(-l * tl, -h * 0.55 + sw), tm, fin);
-    draw_triangle(tb, tm, p(-l * tl, h * 0.55 + sw), fin);
-    if lk.style == 1 {
-        draw_triangle(p(-l * 0.08, -h * 0.4), p(-l * 0.02, -h * 1.0), p(l * 0.14, -h * 0.4), fin);
-    } else {
-        draw_triangle(p(-l * 0.28, -h * 0.4), p(-l * 0.08, -h * 0.75 + sw * 0.3), p(l * 0.14, -h * 0.42), fin);
-    }
-    draw_triangle(p(-l * 0.12, h * 0.4), p(-l * 0.22, h * 0.7 - sw * 0.3), p(0., h * 0.42), fin);
-    if lk.style == 2 {
-        for i in 0..12 { let a = i as f32 * PI / 6.; let r1 = h * 0.5; let r2 = h * 0.68;
-            draw_triangle(p(a.cos() * r1 * 0.95 - 0.06 * l * a.sin(), a.sin() * r1), p(a.cos() * r2, a.sin() * r2), p(a.cos() * r1 * 0.95 + 0.06 * l * a.sin(), a.sin() * r1), fin); }
-    }
-    let n = 24; let mut pts = Vec::with_capacity(n);
-    for i in 0..n {
-        let a = i as f32 / n as f32 * 2. * PI; let (s, c) = a.sin_cos();
-        let shape = match lk.style { 1 => 1.0 - 0.45 * c.max(0.), 4 => 1.0 + 0.25 * c, _ => 1.0 + 0.12 * c };
-        let xs = if lk.style == 1 { 1.0 + 0.08 * c.max(0.) } else { 1.0 };
-        pts.push(p(c * l * 0.5 * xs, s * h * 0.5 * shape));
-    }
-    fan(p(0., 0.), &pts, body);
-    let mut bp = Vec::with_capacity(13);
-    for i in 0..=12 { let a = i as f32 / 12. * PI; bp.push(p(a.cos() * l * 0.40, h * 0.10 + a.sin() * h * 0.30)); }
-    fan(p(0., h * 0.12), &bp, belly);
-    for k in 0..lk.stripes {
-        let x = l * (0.16 - k as f32 * 0.15); let r = (x / (l * 0.5)).clamp(-1., 1.);
-        let hh = h * 0.47 * (1. - r * r).sqrt();
-        draw_line(p(x, -hh).x, p(x, -hh).y, p(x, hh).x, p(x, hh).y, l * 0.055, tc(lk.stripe));
-    }
-    let pf = (phase * 1.7).sin();
-    draw_triangle(p(l * 0.06, h * 0.05), p(-l * 0.14, h * (0.22 + 0.12 * pf)), p(-l * 0.04, -h * 0.02), wa(fin, 0.85));
-    if lk.style == 4 {
-        let b = p(l * 0.22, -h * 0.48); let tip = p(l * 0.55, -h * 0.9 + (phase * 0.5).sin() * 4.);
-        draw_line(b.x, b.y, tip.x, tip.y, 3., fin);
-        draw_circle(tip.x, tip.y, 14., wa(rgb(255, 240, 150), 0.3 * alpha));
-        draw_circle(tip.x, tip.y, 7., wa(rgb(255, 250, 200), alpha));
-    }
-    let e = p(l * 0.28, -h * 0.12); let er = (h * 0.12).max(2.5);
-    draw_circle(e.x, e.y, er, wa(WHITE, alpha));
-    draw_circle(e.x + dir * er * 0.3, e.y, er * 0.6, wa(BLACK, alpha));
-    draw_circle(e.x + dir * er * 0.1, e.y - er * 0.35, er * 0.22, wa(WHITE, alpha));
-    if mouth > 0.05 {
-        let m = mouth.min(1.);
-        let nose = p(l * 0.52, h * 0.06);
-        let a = p(l * 0.30, h * 0.06 - h * 0.24 * m); let b = p(l * 0.30, h * 0.06 + h * 0.24 * m);
-        draw_triangle(nose, a, b, wa(rgb(90, 10, 30), alpha));
-        if lk.style == 1 || lk.style == 3 || lk.style == 4 {
-            for k in 0..3 { let fx = 0.33 + k as f32 * 0.055;
-                draw_triangle(p(l * fx, h * 0.06 - h * 0.2 * m * (0.52 - fx) / 0.22), p(l * (fx + 0.025), h * 0.06 - h * 0.08 * m), p(l * (fx + 0.05), h * 0.06 - h * 0.2 * m * (0.47 - fx) / 0.22), wa(WHITE, alpha)); }
-        }
-    } else {
-        let a = p(l * 0.48, h * 0.1); let b = p(l * 0.38, h * 0.13);
-        draw_line(a.x, a.y, b.x, b.y, (l * 0.025).max(1.2), wa(rgb(60, 20, 30), alpha * 0.7));
-    }
-}
-
 fn hero_look(h: usize, tier: u8) -> Look {
     let hd = &HEROES[h];
-    Look { len: plen(tier), h: [0.55, 0.5, 0.6][h], body: hd.body, belly: hd.belly, fin: hd.fin, stripe: hd.stripe, stripes: [2, 1, 3][h], style: 0 }
+    Look { len: plen(tier), h: [0.55, 0.5, 0.6][h], body: hd.body, belly: hd.belly, fin: hd.fin, stripe: hd.stripe, stripes: [2, 1, 3][h], style: 0, pattern: 0 }
 }
 fn boss_look(kind: u8) -> Look {
-    if kind == 1 { Look { len: 290., h: 0.3, body: rgb(160, 110, 80), belly: rgb(225, 205, 180), fin: rgb(130, 70, 50), stripe: rgb(100, 60, 40), stripes: 5, style: 3 } }
-    else { Look { len: 330., h: 0.62, body: rgb(70, 55, 85), belly: rgb(120, 100, 130), fin: rgb(50, 35, 65), stripe: rgb(90, 70, 100), stripes: 0, style: 4 } }
+    if kind == 1 { SPECIES[31].look }
+    else { SPECIES[32].look }
 }
-
-fn hn(x: f32) -> f32 { (x * 0.013).sin() * 0.5 + (x * 0.031 + 1.7).sin() * 0.3 + (x * 0.071 + 0.4).sin() * 0.2 }
 
 impl Game {
     async fn new() -> Game {
+        persist::init();
         let n = 256u16; let mut img = Image::gen_image_color(n, n, Color::new(0., 0., 0., 0.));
         for y in 0..n { for x in 0..n {
             let d = vec2(x as f32 - 128., y as f32 - 128.).length() / 128.;
@@ -260,18 +161,21 @@ impl Game {
         } }
         prewarm(); let vignette = Texture2D::from_image(&img); vignette.set_filter(FilterMode::Linear);
         let mut g = Game {
-            scene: Scene::Menu, vw: 1280., vh: 720., t: 0., block: 0., level: 0, pending: 0, time_attack: false, ta_hero: 0, hero: 0, theme: 0, ta_cycle: 0,
+            scene: Scene::Menu, vw: 1280., vh: 720., t: 0., block: 0., level: 0, pending: 0, time_attack: false, endless_mode: false, endless_wave: 0, ta_hero: 0, hero: 0, theme: 0, ta_cycle: 0,
             p: Player { pos: vec2(640., 360.), vel: Vec2::ZERO, dir: 1., tilt: 0., tier: 1, growth: 0., mouth: 0., phase: 0., invuln: 0., speed: 0., sick: 0., stung: 0., dash: 0., dead: 0. },
             fish: vec![], pickups: vec![], jellies: vec![], mines: vec![], oysters: vec![], boss: None, parts: vec![], texts: vec![], bubbles: vec![], rings: vec![],
             score: 0, level_start: 0, lives: 3, chomp: 0, chomp_lvl: 0, last_eat: 9., ability: 0., freeze: 0., timer: 0., spawn_t: 0., pick_t: 5., mine_t: 6., lt: 0., shake: 0., done_t: 0.,
-            target: vec2(640., 360.), msg: (String::new(), 0., WHITE), vignette, snd: vec![], muted: false, best_ta: 0,
+            target: vec2(640., 360.), msg: (String::new(), 0., WHITE), vignette, snd: vec![], muted: false,
+            best_ta: persist::load_i64(persist::KEY_BEST_TA), best_endless: persist::load_i64(persist::KEY_BEST_ENDLESS), discovered: persist::load_discovered(),
         };
         for _ in 0..40 { g.bubbles.push(vec3(rf(0., 2400.), rf(0., 1400.), rf(1.5, 5.))); }
         g.snd = make_sounds().await;
         g
     }
     fn sfx(&self, i: usize) { if self.muted { return; } if let Some(Some(s)) = self.snd.get(i) { play_sound(s, PlaySoundParams { looped: false, volume: 0.45 }); } }
-    fn cur(&self) -> Level { if self.time_attack { TA_LEVEL } else { LEVELS[self.level] } }
+    fn cur(&self) -> Level {
+        if self.endless_mode { ENDLESS_LEVEL } else if self.time_attack { TA_LEVEL } else { LEVELS[self.level] }
+    }
     fn mouse(&self) -> Vec2 { let (x, y) = mouse_position(); vec2(x * self.vw / screen_width(), y * self.vh / screen_height()) }
     fn ab_center(&self) -> Vec2 { vec2(self.vw - 84., self.vh - 84.) }
     fn floor_y(&self) -> f32 { self.vh - 40. }
@@ -286,7 +190,7 @@ impl Game {
     fn start_level(&mut self, idx: usize) {
         if !self.time_attack { self.level = idx; }
         let l = self.cur();
-        self.hero = if self.time_attack { self.ta_hero } else { l.hero };
+        self.hero = if self.time_attack || self.endless_mode { self.ta_hero } else { l.hero };
         self.theme = l.theme;
         self.fish.clear(); self.pickups.clear(); self.jellies.clear(); self.mines.clear(); self.oysters.clear(); self.parts.clear(); self.texts.clear(); self.rings.clear();
         let boss = l.boss > 0;
@@ -298,6 +202,7 @@ impl Game {
         self.boss = if boss { let k = l.boss; Some(Boss { kind: k, pos: vec2(self.vw - 220., self.vh * 0.55), vel: Vec2::ZERO, dir: -1., hp: if k == 1 { 6 } else { 9 }, maxhp: if k == 1 { 6 } else { 9 }, state: 0, t: 3., target: Vec2::ZERO, flash: 0., phase: 0., mouth: 0., confused: 0. }) } else { None };
         self.chomp = 0; self.chomp_lvl = 0; self.last_eat = 9.; self.ability = 0.35; self.freeze = 0.;
         self.timer = l.timed; self.spawn_t = 0.5; self.pick_t = rf(5., 8.); self.mine_t = rf(4., 7.); self.lt = 0.; self.done_t = 0.; self.ta_cycle = 0;
+        if self.endless_mode { self.endless_wave = 0; }
         self.level_start = self.score;
         for _ in 0..6 { self.spawn_fish(true); }
         let name = l.name.to_uppercase(); self.say(&name, rgb(255, 240, 180));
@@ -309,15 +214,17 @@ impl Game {
 
     fn spawn_fish(&mut self, initial: bool) {
         let l = self.cur(); let pt = self.p.tier; let r = rf(0., 1.);
-        let bonus = l.timed > 0. && !self.time_attack;
+        let bonus = l.timed > 0. && !self.time_attack && !self.endless_mode;
+        let late = if self.time_attack { (self.lt / 120.).min(0.08) }
+            else if self.endless_mode { (self.lt / 90.).min(0.22) + self.endless_wave as f32 * 0.04 } else { 0. };
         let tier: u8 = if l.boss > 0 || bonus { if r < 0.7 { 1 } else { 2 } } else {
-            let late = if self.time_attack { (self.lt / 120.).min(0.08) } else { 0. };
-            match pt { 1 => if r < 0.68 - late { 1 } else if r < 0.87 { 2 } else if r < 0.96 { 3 } else { 4 },
-                       2 => if r < 0.38 { 1 } else if r < 0.74 - late { 2 } else if r < 0.92 { 3 } else { 4 },
+            match pt { 1 => if r < 0.68 - late { 1 } else if r < 0.87 - late * 0.3 { 2 } else if r < 0.96 - late * 0.2 { 3 } else { 4 },
+                       2 => if r < 0.38 { 1 } else if r < 0.74 - late { 2 } else if r < 0.92 - late * 0.3 { 3 } else { 4 },
                        _ => if r < 0.25 { 1 } else if r < 0.52 { 2 } else if r < 0.86 - late { 3 } else { 4 } } };
-        let spi = match tier { 1 => if l.poison && rf(0., 1.) < 0.2 { 7 } else { ri(0, 2) }, 2 => 2 + ri(0, 2), 3 => 4 + ri(0, 2), _ => 6 };
+        let roll = ri(0, 999);
+        let spi = pick_spi_random(tier, l.poison || self.endless_mode, !self.endless_mode, roll);
         let s = SPECIES[spi]; let left = rf(0., 1.) < 0.5; let dir = if left { 1. } else { -1. };
-        let danger = s.tier > pt;
+        let danger = s.tier > pt && !s.ambient;
         let (x, y) = if initial && !danger { (rf(60., self.vw - 60.), rf(HUD_H + 60., self.vh - 80.)) } else {
             let m = if danger && !initial { 280. + s.look.len } else { s.look.len }; (if left { -m } else { self.vw + m }, rf(HUD_H + 50., self.vh - 70.)) };
         if initial && danger { return; }
@@ -351,17 +258,27 @@ impl Game {
         self.score += pts;
         let col = if mult > 1 { rgb(255, 210, 60) } else { WHITE };
         self.ftext(pos, format!("+{}", pts), col, 26. + s.tier as f32 * 4.);
+        self.discovered |= 1u128 << spi;
+        persist::save_discovered(self.discovered);
         self.ability = (self.ability + 0.125).min(1.);
         if s.tier >= 2 { self.sfx(S_BIG) } else { self.sfx(S_EAT) }
         self.add_growth(s.tier as f32);
     }
     fn add_growth(&mut self, g: f32) {
-        let l = self.cur(); if l.boss > 0 || (l.timed > 0. && !self.time_attack) { return; }
+        let l = self.cur(); if l.boss > 0 || (l.timed > 0. && !self.time_attack && !self.endless_mode) { return; }
         self.p.growth += g;
         let nt = if self.p.growth >= T3 { 3 } else if self.p.growth >= T2 { 2 } else { 1 };
         if nt > self.p.tier { self.p.tier = nt; self.say("YOU GREW!", rgb(140, 255, 160)); self.sfx(S_POW); self.p.invuln = self.p.invuln.max(1.); let pp = self.p.pos; self.burst(pp, 20, rgb(255, 255, 200), 200., 2); }
         if self.p.growth >= GOAL {
-            if self.time_attack {
+            if self.endless_mode {
+                self.endless_wave += 1;
+                let bonus = 1500 * (1 + self.endless_wave as i64 / 2);
+                self.score += bonus;
+                self.say(&format!("WAVE {} — +{}pts", self.endless_wave, bonus), rgb(255, 210, 60));
+                self.p.growth = 0.; self.p.tier = 1; self.theme = (self.endless_wave as usize) % 4; self.sfx(S_CHOMP);
+                self.spawn_t = 0.15;
+                for f in self.fish.iter_mut() { if SPECIES[f.sp].tier > 1 && !SPECIES[f.sp].ambient { f.confused = 5.; } }
+            } else if self.time_attack {
                 self.score += 2000; self.ta_cycle += 1; self.say("MAX SIZE! +2000 - NEW REGION", rgb(255, 210, 60));
                 self.p.growth = 0.; self.p.tier = 1; self.theme = (self.ta_cycle as usize) % 4; self.sfx(S_CHOMP);
                 for f in self.fish.iter_mut() { if SPECIES[f.sp].tier > 1 { f.confused = 6.; } }
@@ -424,7 +341,12 @@ impl Game {
         if self.done_t > 0. { self.done_t -= dt; if self.done_t <= 0. { self.sfx(S_POW); self.go(Scene::LevelDone); return; } }
         if l.timed > 0. {
             self.timer -= dt;
-            if self.timer <= 0. { self.timer = 0.; if self.time_attack { self.best_ta = self.best_ta.max(self.score); self.go(Scene::GameOver); } else { self.go(Scene::LevelDone); } self.sfx(S_CHOMP); return; }
+            if self.timer <= 0. {
+                self.timer = 0.;
+                if self.time_attack { self.best_ta = self.best_ta.max(self.score); persist::save_i64(persist::KEY_BEST_TA, self.best_ta); }
+                if self.time_attack { self.go(Scene::GameOver); } else { self.go(Scene::LevelDone); }
+                self.sfx(S_CHOMP); return;
+            }
         }
         // player
         {
@@ -433,7 +355,11 @@ impl Game {
             if p.dead > 0. {
                 p.dead -= dt;
                 if p.dead <= 0. {
-                    if self.lives <= 0 { if self.time_attack { self.best_ta = self.best_ta.max(self.score); } self.go(Scene::GameOver); return; }
+                    if self.lives <= 0 {
+                        if self.time_attack { self.best_ta = self.best_ta.max(self.score); persist::save_i64(persist::KEY_BEST_TA, self.best_ta); }
+                        if self.endless_mode { self.best_endless = self.best_endless.max(self.score); persist::save_i64(persist::KEY_BEST_ENDLESS, self.best_endless); }
+                        self.go(Scene::GameOver); return;
+                    }
                     p.pos = vec2(vw / 2., HUD_H + 80.); p.vel = Vec2::ZERO; p.invuln = 3.; self.target = p.pos;
                 }
             } else {
@@ -456,8 +382,11 @@ impl Game {
         let bonus = l.timed > 0. && !self.time_attack;
         self.spawn_t -= dt;
         if self.spawn_t <= 0. {
-            self.spawn_t = rf(0.45, 1.0) * if l.boss > 0 { 1.8 } else if bonus { 2.0 } else { 1.0 };
-            if self.fish.len() < 22 { self.spawn_fish(false); }
+            let diff = if self.endless_mode { (self.lt / 50.).min(1.2) + self.endless_wave as f32 * 0.06 } else { 0. };
+            let base = if l.boss > 0 { 1.8 } else if bonus { 2.0 } else if self.endless_mode { 0.85 } else { 1.0 };
+            self.spawn_t = rf(0.45, 1.0) * base * (1. - diff * 0.35).max(0.28);
+            let cap = if self.endless_mode { 28 } else { 22 };
+            if self.fish.len() < cap { self.spawn_fish(false); }
         }
         self.pick_t -= dt;
         if self.pick_t <= 0. {
@@ -476,7 +405,7 @@ impl Game {
             let s = SPECIES[f.sp];
             f.phase += dt * (6. + f.vel.length() * 0.03); f.mouth = (f.mouth - dt * 3.).max(0.); f.age += dt; f.confused -= dt;
             if frozen || f.stun > 0. { f.stun -= dt; continue; }
-            let danger = s.tier > ptier; let onscreen = f.pos.x > 0. && f.pos.x < vw;
+            let danger = s.tier > ptier && !s.ambient; let onscreen = f.pos.x > 0. && f.pos.x < vw;
             let mut v = vec2(f.dir * f.speed, (f.phase * 0.25).sin() * 25.);
             if palive && onscreen && f.age < 22. && f.confused <= 0. {
                 let to = ppos - f.pos; let d = to.length();
@@ -602,48 +531,9 @@ impl Game {
         if done { self.boss = None; self.go(Scene::LevelDone); self.sfx(S_POW); }
     }
 
-    // ---------- drawing ----------
     fn draw_bg(&self, th: usize, px: f32) {
-        let t = &THEMES[th]; let (vw, vh) = (self.vw, self.vh); let tm = self.t;
-        let bands = 24;
-        for i in 0..bands { let y0 = vh * i as f32 / bands as f32; draw_rectangle(0., y0, vw, vh / bands as f32 + 1., mix(t.top, t.bot, i as f32 / (bands - 1) as f32)); }
-        if !t.dark {
-            for i in 0..6 { let x = vw * (i as f32 + 0.3) / 6. + (tm * 0.2 + i as f32).sin() * 40. - px * 0.05;
-                draw_triangle(vec2(x - 30., 0.), vec2(x + 40., 0.), vec2(x + 160. + (tm * 0.3 + i as f32).sin() * 60., vh), Color::new(1., 1., 0.9, 0.05)); }
-        }
-        let step = 30.; let n = (vw / step) as i32 + 3;
-        let off = -px * 0.08;
-        for i in -1..n { let x0 = i as f32 * step + off % step; let x1 = x0 + step; let w0 = x0 - off; let w1 = x1 - off;
-            let y0 = vh - 190. - 70. * hn(w0 + 300.); let y1 = vh - 190. - 70. * hn(w1 + 300.);
-            draw_triangle(vec2(x0, y0), vec2(x1, y1), vec2(x0, vh), t.far); draw_triangle(vec2(x1, y1), vec2(x1, vh), vec2(x0, vh), t.far); }
-        let off2 = -px * 0.18;
-        match t.kind {
-            0 => { for i in 0..9 { let x = (i as f32 * 237.) % (vw + 200.) - 100. + off2; let y = vh - 70.; let c = [rgb(240, 120, 150), rgb(250, 170, 90), rgb(200, 110, 210)][i % 3];
-                let cc = mix(c, t.mid, 0.45);
-                for k in 0..5 { let a = -PI / 2. + (k as f32 - 2.) * 0.35 + (tm * 0.6 + i as f32).sin() * 0.04; let l = 50. + (i * 13 % 30) as f32;
-                    draw_line(x, y, x + a.cos() * l, y + a.sin() * l, 7., cc); draw_circle(x + a.cos() * l, y + a.sin() * l, 7., cc); } } }
-            1 => { let x = vw * 0.62 + off2; let y = vh - 45.; let c = mix(t.mid, BLACK, 0.2);
-                draw_triangle(vec2(x - 260., y - 70.), vec2(x + 240., y - 120.), vec2(x + 200., y), c); draw_triangle(vec2(x - 260., y - 70.), vec2(x + 200., y), vec2(x - 200., y + 10.), c);
-                draw_line(x - 40., y - 95., x - 10., y - 300., 10., c); draw_line(x - 120., y - 220., x + 90., y - 250., 6., c); draw_line(x + 120., y - 110., x + 170., y - 200., 8., c);
-                for k in 0..4 { draw_circle(x - 180. + k as f32 * 90., y - 60. - k as f32 * 9., 11., mix(c, BLACK, 0.4)); } }
-            2 => { for i in 0..14 { let x = (i as f32 * 131.) % (vw + 100.) - 50. + off2; let l = 60. + ((i * 37) % 120) as f32;
-                draw_triangle(vec2(x - 30., HUD_H - 5.), vec2(x + 30., HUD_H - 5.), vec2(x + 5., HUD_H + l), t.mid); }
-                draw_circle(-60. + off2, vh * 0.5, 220., t.mid); draw_circle(vw + 80. + off2, vh * 0.45, 240., t.mid); }
-            _ => { for i in 0..30 { let x = ((i as f32 * 97.3 + tm * 8.) % (vw + 40.)) - 20.; let y = HUD_H + ((i as f32 * 53.7) % (vh - HUD_H));
-                draw_circle(x, y + (tm + i as f32).sin() * 6., 1.6, Color::new(0.5, 1., 0.9, 0.5 + 0.4 * (tm * 2. + i as f32).sin())); }
-                for s in [0., 1.] { let mut pts = vec![]; for k in 0..12 { let y = HUD_H + k as f32 * (vh - HUD_H) / 11.; let w = 60. + 40. * hn(k as f32 * 90. + s * 500.); pts.push(vec2(if s == 0. { w } else { vw - w }, y)); }
-                    for k in 0..11 { let ex = if s == 0. { 0. } else { vw }; draw_triangle(pts[k], pts[k + 1], vec2(ex, pts[k].y), t.mid); draw_triangle(pts[k + 1], vec2(ex, pts[k + 1].y), vec2(ex, pts[k].y), t.mid); } } }
-        }
-        for k in 0..((vw / 110.) as i32 + 2) {
-            let bx = k as f32 * 110. + 30. - px * 0.25 % 110.; let mut x = bx; let mut y = vh - 30.; let segs = 8 + (k * 7 % 6);
-            for s in 0..segs { let a = -PI / 2. + (tm * 1.2 + k as f32 + s as f32 * 0.35).sin() * 0.18; let nx = x + a.cos() * 20.; let ny = y + a.sin() * 20.;
-                draw_line(x, y, nx, ny, 7. - s as f32 * 0.4, t.kelp); x = nx; y = ny; }
-        }
-        let step = 40.; let mut prev = vec2(0., self.floor_y());
-        for i in 1..=((vw / step) as i32 + 1) { let x = i as f32 * step; let y = self.floor_y() + 8. * hn(x * 3. + px * 0.4);
-            draw_triangle(prev, vec2(x, y), vec2(prev.x, vh), t.sand); draw_triangle(vec2(x, y), vec2(x, vh), vec2(prev.x, vh), t.sand); prev = vec2(x, y); }
-        for b in self.bubbles.iter() { let y = (b.y - tm * 30. * b.z) .rem_euclid(vh + 40.) - 20.; let x = (b.x % vw) + (tm + b.x).sin() * 6.;
-            draw_circle_lines(x, y, b.z, 1., Color::new(1., 1., 1., 0.35)); }
+        let bubble_triplets: Vec<(f32, f32, f32)> = self.bubbles.iter().map(|b| (b.x, b.y, b.z)).collect();
+        draw_reef_bg(th, px, self.vw, self.vh, self.t, self.floor_y(), &bubble_triplets);
     }
 
     fn draw_world(&self) {
@@ -734,7 +624,7 @@ impl Game {
     fn if_alive_pos(&self) -> Vec2 { if self.p.dead > 0. { vec2(self.vw / 2., HUD_H + 80.) } else { self.p.pos } }
     fn draw_warnings(&self) {
         let tm = self.t;
-        for f in &self.fish { let s = SPECIES[f.sp]; if s.tier > self.p.tier && (f.pos.x < 0. || f.pos.x > self.vw) && f.age < 6. {
+        for f in &self.fish { let s = SPECIES[f.sp]; if s.tier > self.p.tier && !s.ambient && (f.pos.x < 0. || f.pos.x > self.vw) && f.age < 6. {
             let x = if f.pos.x < 0. { 34. } else { self.vw - 34. }; let a = 0.6 + 0.4 * (tm * 10.).sin();
             draw_circle(x, f.pos.y, 24., wa(rgb(230, 40, 40), a)); draw_circle_lines(x, f.pos.y, 24., 3., wa(WHITE, a)); text_c("!", x, f.pos.y + 14., 40., wa(WHITE, a)); } }
     }
@@ -756,11 +646,11 @@ impl Game {
         draw_fish(vec2(34., 38.), 1., 0., tm * 4., 0., &lk, 1., None);
         text_l(&format!("x{}", self.lives.max(0)), 58., 48., 32., WHITE);
         let x0 = 130.; let gw = (vw * 0.30).clamp(260., 440.);
-        let full = l.boss > 0 || (l.timed > 0. && !self.time_attack);
+        let full = l.boss > 0 || (l.timed > 0. && !self.time_attack && !self.endless_mode);
         let frac = if full { 1. } else { (self.p.growth / GOAL).clamp(0., 1.) };
         draw_rectangle(x0, 50., gw, 13., rgb(50, 28, 12));
         draw_rectangle(x0 + 2., 52., (gw - 4.) * frac, 9., mix(rgb(120, 230, 90), rgb(255, 220, 70), frac));
-        for (i, (spi, at)) in [(0usize, 0.0f32), (2, T2 / GOAL), (4, T3 / GOAL)].iter().enumerate() {
+        for (i, (spi, at)) in [(0usize, 0.0f32), (9, T2 / GOAL), (16, T3 / GOAL)].iter().enumerate() {
             let x = x0 + 18. + (gw - 36.) * at; let ok = full || self.p.tier as usize > i;
             if i > 0 { draw_line(x0 + gw * at, 46., x0 + gw * at, 66., 3., rgb(60, 34, 14)); }
             let mut lk = SPECIES[*spi].look; lk.len = [26., 34., 42.][i];
@@ -779,6 +669,7 @@ impl Game {
         self.wood(Rect::new(vw - 66., 8., 56., 56.)); draw_rectangle(vw - 48., 22., 7., 28., WHITE); draw_rectangle(vw - 34., 22., 7., 28., WHITE);
         // under-hud info
         let mut y = HUD_H + 28.;
+        if self.endless_mode { text_c(&format!("WAVE {}", self.endless_wave.max(1)), vw / 2., y + 6., 36., rgb(255, 230, 150)); y += 34.; }
         if l.timed > 0. { let s = self.timer.ceil() as i32; text_c(&format!("{}:{:02}", s / 60, s % 60), vw / 2., y + 6., 40., if s <= 10 { rgb(255, 120, 100) } else { WHITE }); y += 34.; }
         if let Some(b) = &self.boss {
             let w = 420.; let x = vw / 2. - w / 2.;
@@ -803,7 +694,8 @@ impl Game {
         let cam = Camera2D { target: vec2(self.vw / 2., self.vh / 2.) - shake, zoom: vec2(2. / self.vw, 2. / self.vh), ..Default::default() };
         set_camera(&cam);
         let px = self.p.pos.x - self.vw / 2.;
-        self.draw_bg(self.theme, px);
+        let bubble_triplets: Vec<(f32, f32, f32)> = self.bubbles.iter().map(|b| (b.x, b.y, b.z)).collect();
+        draw_reef_bg(self.theme, px, self.vw, self.vh, self.t, self.floor_y(), &bubble_triplets);
         self.draw_world();
         if THEMES[self.theme].dark { self.draw_dark(); }
         for t in &self.texts { text_c(&t.s, t.pos.x, t.pos.y, t.size, wa(t.col, (t.life * 2.).min(1.))); }
@@ -828,7 +720,7 @@ impl Game {
     fn menu_ambient(&mut self, dt: f32) {
         self.lt += dt;
         if self.fish.len() < 12 && rf(0., 1.) < dt * 2. {
-            let spi = ri(0, 7); let s = SPECIES[spi]; let left = rf(0., 1.) < 0.5;
+            let spi = ri(0, SPECIES_COUNT); let s = SPECIES[spi]; let left = rf(0., 1.) < 0.5;
             self.fish.push(Fish { sp: spi, pos: vec2(if left { -s.look.len } else { self.vw + s.look.len }, rf(HUD_H, self.vh - 80.)), vel: Vec2::ZERO, dir: if left { 1. } else { -1. }, speed: s.speed, phase: 0., mouth: 0., stun: 0., confused: 0., age: 0., alive: true });
         }
         let vw = self.vw;
@@ -857,16 +749,21 @@ impl Game {
                 text_c("Eat. Grow. Rule the reef.", cx, 200., 32., rgb(220, 245, 255));
                 for (i, h) in [0usize, 1, 2].iter().enumerate() { let mut lk = hero_look(*h, 2); lk.len = 70.; draw_fish(vec2(cx - 120. + i as f32 * 120., 260. + (tm * 2. + i as f32).sin() * 6.), 1., 0., tm * 6. + i as f32, 0., &lk, 1., None); }
                 let bw = 340.; let bh = 64.;
-                if self.button("PLAY STORY", Rect::new(cx - bw / 2., 320., bw, bh), m, clicked) { self.time_attack = false; self.score = 0; self.lives = 3; self.begin(0); }
-                if self.button("CHAPTERS", Rect::new(cx - bw / 2., 400., bw, bh), m, clicked) { self.go(Scene::Chapters); }
-                if self.button("TIME ATTACK", Rect::new(cx - bw / 2., 480., bw, bh), m, clicked) { self.time_attack = true; self.score = 0; self.lives = 3; self.start_level(0); }
-                let hy = 560.;
+                if self.button("PLAY STORY", Rect::new(cx - bw / 2., 320., bw, bh), m, clicked) { self.time_attack = false; self.endless_mode = false; self.score = 0; self.lives = 3; self.begin(0); }
+                if self.button("CHAPTERS", Rect::new(cx - bw / 2., 392., bw, bh), m, clicked) { self.go(Scene::Chapters); }
+                if self.button("ENDLESS REEF", Rect::new(cx - bw / 2., 464., bw, bh), m, clicked) {
+                    self.time_attack = false; self.endless_mode = true; self.endless_wave = 0; self.score = 0; self.lives = 3; self.hero = self.ta_hero;
+                    self.pending = 0; self.go(Scene::Story);
+                }
+                if self.button("TIME ATTACK", Rect::new(cx - bw / 2., 536., bw, bh), m, clicked) { self.time_attack = true; self.endless_mode = false; self.score = 0; self.lives = 3; self.start_level(0); }
+                let hy = 612.;
                 if self.button("<", Rect::new(cx - bw / 2., hy, 56., 50.), m, clicked) { self.ta_hero = (self.ta_hero + 2) % 3; }
                 if self.button(">", Rect::new(cx + bw / 2. - 56., hy, 56., 50.), m, clicked) { self.ta_hero = (self.ta_hero + 1) % 3; }
                 let h = &HEROES[self.ta_hero]; text_c(&format!("{} ({})", h.name, h.ab), cx, hy + 34., 30., WHITE);
                 text_c("Time Attack hero", cx, hy + 72., 22., rgb(200, 230, 255));
                 if self.button(if self.muted { "SOUND: OFF" } else { "SOUND: ON" }, Rect::new(20., vh - 70., 200., 50.), m, clicked) { self.muted = !self.muted; }
-                if self.best_ta > 0 { text_l(&format!("Best Time Attack: {}", self.best_ta), vw - 380., vh - 30., 26., WHITE); }
+                if self.best_ta > 0 { text_l(&format!("Best Time Attack: {}", self.best_ta), vw - 380., vh - 52., 24., WHITE); }
+                if self.best_endless > 0 { text_l(&format!("Best Endless: {}", self.best_endless), vw - 380., vh - 26., 24., WHITE); }
                 text_c("Move: mouse / finger   Ability: Space, right-click or tap the round button   Pause: P / Esc", cx, vh - 14., 20., Color::new(1., 1., 1., 0.7));
                 if sh > sw { self.panel(Rect::new(cx - 300., vh * 0.5 - 50., 600., 100.)); text_c("Rotate your phone to landscape", cx, vh * 0.5 + 10., 36., WHITE); }
             }
@@ -878,7 +775,7 @@ impl Game {
                 for (i, l) in LEVELS.iter().enumerate() {
                     let r = Rect::new(x0 + (i % cols) as f32 * (bw + gap), 140. + (i / cols) as f32 * (bh + gap + 20.), bw, bh);
                     let label = format!("{}. {}", i + 1, l.name);
-                    if self.button(&label, r, m, clicked) { self.time_attack = false; self.score = 0; self.lives = 3; self.begin(i); }
+                    if self.button(&label, r, m, clicked) { self.time_attack = false; self.endless_mode = false; self.score = 0; self.lives = 3; self.begin(i); }
                     let tag = if l.boss > 0 { "BOSS" } else if l.timed > 0. { "BONUS" } else if THEMES[l.theme].dark { "DARK" } else { "" };
                     text_c(&format!("{} {}", HEROES[l.hero].name, tag), r.x + bw / 2., r.y + bh + 18., 20., rgb(200, 230, 255));
                 }
@@ -886,12 +783,14 @@ impl Game {
             }
             Scene::Story => {
                 let victory = self.pending >= LEVELS.len();
-                let th = if victory { 0 } else { LEVELS[self.pending].theme };
+                let endless_intro = self.endless_mode && self.pending == 0;
+                let th = if victory { 0 } else if endless_intro { 0 } else { LEVELS[self.pending].theme };
                 self.draw_bg(th, (self.t * 20.).sin() * 50.);
-                let text = if victory { VICTORY } else { LEVELS[self.pending].story };
-                let mut it = text.splitn(2, '|'); let title = it.next().unwrap_or(""); let body = it.next().unwrap_or("");
+                let text = if victory { VICTORY } else if endless_intro { ENDLESS_LEVEL.story } else { LEVELS[self.pending].story };
+                let mut it = text.splitn(2, '|'); let mut title = it.next().unwrap_or("").to_string(); let body = it.next().unwrap_or("");
+                if endless_intro { title = "ENDLESS REEF".into(); }
                 let w = (vw * 0.8).min(1000.); let r = Rect::new(cx - w / 2., 90., w, vh - 180.); self.panel(r);
-                text_c(title, cx, r.y + 70., 50., rgb(255, 210, 60));
+                text_c(&title, cx, r.y + 70., 50., rgb(255, 210, 60));
                 let hero = if victory { 0 } else { LEVELS[self.pending].hero };
                 let heroes: Vec<usize> = if victory { vec![0, 1, 2] } else { vec![hero] };
                 for (i, h) in heroes.iter().enumerate() { let mut lk = hero_look(*h, 3); lk.len = 110.; let x = cx + (i as f32 - (heroes.len() - 1) as f32 / 2.) * 150.;
@@ -899,15 +798,44 @@ impl Game {
                 if !victory { let h = &HEROES[hero]; text_c(&format!("{} {}  -  Ability: {}", h.name, h.title, h.ab), cx, r.y + 225., 26., rgb(200, 240, 255)); }
                 for (i, line) in wrap(body, w - 80., 30.).iter().enumerate() { text_c(line, cx, r.y + 280. + i as f32 * 38., 30., WHITE); }
                 text_c("Tap / click to continue", cx, r.y + r.h - 24., 26., wa(rgb(255, 240, 180), 0.6 + 0.4 * (self.t * 4.).sin()));
-                if clicked || is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space) { self.sfx(S_CLICK); if victory { self.go(Scene::Victory); } else { let p = self.pending; self.start_level(p); } }
+                if clicked || is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space) {
+                    self.sfx(S_CLICK);
+                    if victory { self.go(Scene::Victory); }
+                    else if self.endless_mode && self.pending == 0 { self.start_level(0); }
+                    else { let p = self.pending; self.start_level(p); }
+                }
             }
             Scene::Paused => {
                 self.draw_play(); self.set_cam();
                 draw_rectangle(0., 0., vw, vh, Color::new(0., 0., 0., 0.5));
-                self.panel(Rect::new(cx - 220., vh / 2. - 170., 440., 340.)); text_c("PAUSED", cx, vh / 2. - 100., 60., WHITE);
-                if self.button("RESUME", Rect::new(cx - 150., vh / 2. - 60., 300., 60.), m, clicked) || is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::P) { self.go(Scene::Play); }
-                if self.button("MAIN MENU", Rect::new(cx - 150., vh / 2. + 20., 300., 60.), m, clicked) { self.fish.clear(); self.go(Scene::Menu); }
-                if self.button(if self.muted { "SOUND: OFF" } else { "SOUND: ON" }, Rect::new(cx - 150., vh / 2. + 95., 300., 50.), m, clicked) { self.muted = !self.muted; }
+                self.panel(Rect::new(cx - 220., vh / 2. - 190., 440., 400.)); text_c("PAUSED", cx, vh / 2. - 120., 60., WHITE);
+                if self.button("RESUME", Rect::new(cx - 150., vh / 2. - 80., 300., 60.), m, clicked) || is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::P) { self.go(Scene::Play); }
+                if self.discovered.count_ones() > 0 && self.button("REEF GUIDE", Rect::new(cx - 150., vh / 2. - 10., 300., 60.), m, clicked) { self.go(Scene::ReefGuide); }
+                if self.button("MAIN MENU", Rect::new(cx - 150., vh / 2. + 60., 300., 60.), m, clicked) { self.fish.clear(); self.endless_mode = false; self.go(Scene::Menu); }
+                if self.button(if self.muted { "SOUND: OFF" } else { "SOUND: ON" }, Rect::new(cx - 150., vh / 2. + 135., 300., 50.), m, clicked) { self.muted = !self.muted; }
+            }
+            Scene::ReefGuide => {
+                self.draw_play(); self.set_cam();
+                draw_rectangle(0., 0., vw, vh, Color::new(0., 0., 0., 0.55));
+                let cols = 2; let row_h = 56.; let found = (0..SPECIES_COUNT).filter(|i| (self.discovered >> i) & 1 == 1).count();
+                let rows = ((found + cols - 1) / cols).max(1);
+                let ph = (rows as f32 * row_h + 120.).min(vh - 80.);
+                let panel = Rect::new(cx - 420., vh / 2. - ph / 2., 840., ph);
+                self.panel(panel);
+                text_c("REEF GUIDE", cx, panel.y + 48., 52., rgb(255, 210, 60));
+                text_c(&format!("{} Maldivian species catalogued", found), cx, panel.y + 88., 24., rgb(200, 240, 255));
+                let mut idx = 0usize;
+                for spi in 0..SPECIES_COUNT {
+                    if (self.discovered >> spi) & 1 == 0 { continue; }
+                    let col = idx % cols; let row = idx / cols;
+                    let x = panel.x + 40. + col as f32 * 400.;
+                    let y = panel.y + 120. + row as f32 * row_h;
+                    let mut lk = SPECIES[spi].look; lk.len = 34.;
+                    draw_fish(vec2(x + 24., y + 28.), 1., 0., self.t * 4. + spi as f32, 0., &lk, 1., None);
+                    text_l(SPECIES[spi].common, x + 56., y + 34., 22., WHITE);
+                    idx += 1;
+                }
+                if self.button("BACK", Rect::new(cx - 120., panel.y + panel.h - 64., 240., 50.), m, clicked) { self.go(Scene::Paused); }
             }
             Scene::LevelDone => {
                 self.draw_play(); self.set_cam(); draw_rectangle(0., 0., vw, vh, Color::new(0., 0., 0., 0.45));
@@ -926,8 +854,17 @@ impl Game {
                 text_c(if ta_end { "TIME UP!" } else { "GAME OVER" }, cx, vh / 2. - 100., 70., rgb(255, 110, 90));
                 text_c(&format!("Score: {}", self.score), cx, vh / 2. - 30., 40., WHITE);
                 if self.time_attack { text_c(&format!("Best: {}", self.best_ta), cx, vh / 2. + 10., 30., rgb(255, 230, 150)); }
+                if self.endless_mode {
+                    self.best_endless = self.best_endless.max(self.score);
+                    persist::save_i64(persist::KEY_BEST_ENDLESS, self.best_endless);
+                    text_c(&format!("Best Endless: {}", self.best_endless), cx, vh / 2. + 10., 30., rgb(255, 230, 150));
+                }
                 if self.button("RETRY", Rect::new(cx - 260., vh / 2. + 60., 240., 64.), m, clicked) {
-                    self.lives = 3; if self.time_attack { self.score = 0; } else { self.score = self.level_start; } let l = self.level; self.start_level(l); }
+                    self.lives = 3;
+                    if self.time_attack { self.score = 0; self.endless_mode = false; }
+                    else if self.endless_mode { self.score = 0; self.endless_wave = 0; self.start_level(0); }
+                    else { self.score = self.level_start; let l = self.level; self.start_level(l); }
+                }
                 if self.button("MENU", Rect::new(cx + 20., vh / 2. + 60., 240., 64.), m, clicked) { self.fish.clear(); self.go(Scene::Menu); }
             }
             Scene::Victory => {

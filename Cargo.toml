@@ -5,6 +5,24 @@ edition = "2021"
 
 [dependencies]
 macroquad = "0.4"
+quad-storage = { version = "0.1", optional = true }
+
+[features]
+default = ["storage"]
+storage = ["dep:quad-storage"]
+
+[package.metadata.android]
+package_name = "com.chaoticray.reeframpage"
+label = "Reef Rampage"
+min_sdk_version = 24
+build_targets = ["armv7-linux-androideabi", "aarch64-linux-android"]
+res = "android-res"
+icon = "@mipmap/icon"
+opengles_version_major = 3
+opengles_version_minor = 0
+
+[package.metadata.android.activity_attributes]
+"android:screenOrientation" = "landscape"
 
 [profile.release]
 opt-level = 3
