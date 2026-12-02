@@ -7,47 +7,16 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
-  NDK_VERSION: "27.0.12077973"
 
 jobs:
   apk:
     name: Build APK
     runs-on: ubuntu-latest
+    container: notfl3/cargo-apk
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Install Android targets
-        run: |
-          rustup target add aarch64-linux-android armv7-linux-androideabi
-
-      - name: Set up Android SDK and NDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: >-
-            platform-tools platforms;android-34 build-tools;34.0.0
-            ndk;${{ env.NDK_VERSION }}
-
-      - name: Export SDK paths
-        run: |
-          echo "ANDROID_HOME=${ANDROID_SDK_ROOT}" >> "$GITHUB_ENV"
-          echo "NDK_HOME=${ANDROID_SDK_ROOT}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
-
-      - name: Symlink unified NDK archivers
-        run: |
-          LLVM_BIN="${NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          for triple in arm-linux-androideabi aarch64-linux-android; do
-            if [ ! -x "${LLVM_BIN}/${triple}-ar" ]; then
-              ln -sf llvm-ar "${LLVM_BIN}/${triple}-ar"
-            fi
-          done
-
       - uses: Swatinem/rust-cache@v2
-
-      - name: Install cargo-quad-apk
-        run: cargo install cargo-quad-apk --locked
 
       - name: Build release APK
         run: cargo quad-apk build --release
@@ -67,7 +36,7 @@ jobs:
           ls -la "$apk"
 
       - name: Sign with release keystore (optional)
-        if: env.ANDROID_KEYSTORE_B64 != ''
+        if: ${{ secrets.ANDROID_KEYSTORE_B64 != '' }}
         shell: bash
         env:
           ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
@@ -100,7 +69,7 @@ jobs:
           files: ${{ steps.apk.outputs.path }}
           body: |
             Android build from `${{ github.sha }}`.
-            Landscape touch controls; arm64-v8a and armeabi-v7a.
+            Landscape touch; arm64-v8a + armeabi-v7a.
             Optional signing secrets: `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

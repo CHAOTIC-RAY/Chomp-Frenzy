@@ -14,8 +14,6 @@ storage = ["dep:quad-storage"]
 [package.metadata.android]
 package_name = "com.chaoticray.reeframpage"
 label = "Reef Rampage"
-android_version = 34
-target_sdk_version = 34
 min_sdk_version = 24
 build_targets = ["armv7-linux-androideabi", "aarch64-linux-android"]
 res = "android-res"
