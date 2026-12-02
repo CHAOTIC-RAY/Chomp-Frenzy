@@ -4,7 +4,9 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.zip.CRC32;
@@ -35,11 +37,13 @@ public final class FixApkZip {
             System.err.println("Usage: FixApkZip <input.apk> <output.apk>");
             System.exit(2);
         }
-        Path in = Path.of(args[0]);
-        Path out = Path.of(args[1]);
-        List<Item> items = new ArrayList<>();
-        try (InputStream fis = Files.newInputStream(in);
-             ZipInputStream zin = new ZipInputStream(fis)) {
+        // Paths.get for Java 8 (cargo-apk image); Path.of needs 11+.
+        Path in = Paths.get(args[0]);
+        Path out = Paths.get(args[1]);
+        List<Item> items = new ArrayList<Item>();
+        ZipInputStream zin = null;
+        try {
+            zin = new ZipInputStream(Files.newInputStream(in));
             ZipEntry e;
             while ((e = zin.getNextEntry()) != null) {
                 if (e.isDirectory()) {
@@ -53,10 +57,19 @@ public final class FixApkZip {
                 boolean store = name.endsWith(".so") || name.endsWith(".arsc") || name.endsWith(".png");
                 items.add(new Item(name, data, store));
             }
+        } finally {
+            if (zin != null) {
+                zin.close();
+            }
         }
-        items.sort(Comparator.comparing(i -> i.name));
-        try (OutputStream fos = Files.newOutputStream(out);
-             ZipOutputStream zout = new ZipOutputStream(fos)) {
+        Collections.sort(items, new Comparator<Item>() {
+            public int compare(Item a, Item b) {
+                return a.name.compareTo(b.name);
+            }
+        });
+        ZipOutputStream zout = null;
+        try {
+            zout = new ZipOutputStream(Files.newOutputStream(out));
             zout.setLevel(Deflater.BEST_COMPRESSION);
             for (Item item : items) {
                 ZipEntry outEntry = new ZipEntry(item.name);
@@ -71,6 +84,10 @@ public final class FixApkZip {
                 zout.putNextEntry(outEntry);
                 zout.write(item.data);
                 zout.closeEntry();
+            }
+        } finally {
+            if (zout != null) {
+                zout.close();
             }
         }
         System.out.println("repacked " + out + " (" + Files.size(out) + " bytes, " + items.size() + " entries)");
