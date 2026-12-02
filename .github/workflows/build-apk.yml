@@ -57,9 +57,13 @@ jobs:
         run: |
           set -euo pipefail
           RAW="${{ steps.apk_raw.outputs.path }}"
-          FIXED="$(dirname "$RAW")/reef_rampage-installable.apk"
+          # Keep a copy of the raw cargo-apk output, then overwrite reef_rampage.apk
+          # with the installable build so the `latest` release asset name stays stable.
+          RAW_COPY="$(dirname "$RAW")/reef_rampage-raw.apk"
+          FIXED="$(dirname "$RAW")/reef_rampage.apk"
+          cp -f "$RAW" "$RAW_COPY"
           chmod +x scripts/fix-android-apk.sh
-          ./scripts/fix-android-apk.sh "$RAW" "$FIXED"
+          ./scripts/fix-android-apk.sh "$RAW_COPY" "$FIXED"
           echo "path=$FIXED" >> "$GITHUB_OUTPUT"
           ls -la "$FIXED"
 
