@@ -16,6 +16,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install Android Rust targets
+        run: |
+          set -eux
+          # cargo-quad-apk / rustup may sync to a fresh stable without targets.
+          rustup show
+          rustup target add armv7-linux-androideabi aarch64-linux-android
+          rustup target list --installed
+
       - name: Build release APK
         run: cargo quad-apk build --release
 
