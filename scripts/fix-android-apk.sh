@@ -3,6 +3,8 @@
 # - store native libs / resources.arsc uncompressed
 # - page-align (16 KiB) for Android 15+ devices
 # - sign with apksigner (v2/v3)
+#
+# No Python required (cargo-apk CI container has zip/unzip + build-tools).
 set -euo pipefail
 
 if [[ $# -lt 1 ]]; then
@@ -10,44 +12,53 @@ if [[ $# -lt 1 ]]; then
   exit 1
 fi
 
-IN="$(realpath "$1")"
+IN="$1"
+if [[ ! -f "$IN" ]]; then
+  echo "error: input APK not found: $IN" >&2
+  exit 1
+fi
+IN="$(cd "$(dirname "$IN")" && pwd)/$(basename "$IN")"
+
 OUT="${2:-}"
 if [[ -z "$OUT" ]]; then
   OUT="${IN%.apk}-installable.apk"
 fi
-OUT_DIR="$(dirname "$OUT")"
-OUT_NAME="$(basename "$OUT")"
-mkdir -p "$OUT_DIR"
-OUT="$(realpath -m "$OUT_DIR/$OUT_NAME")"
+OUT_DIR="$(cd "$(dirname "$OUT")" && pwd)"
+OUT="$OUT_DIR/$(basename "$OUT")"
 
 find_tool() {
-  local name="$1"
+  local name="$1" found="" root
   if command -v "$name" >/dev/null 2>&1; then
     command -v "$name"
     return
   fi
-  if [[ -n "${ANDROID_HOME:-}${ANDROID_SDK_ROOT:-}" ]]; then
-    local root="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-    local found
-    found="$(find "$root/build-tools" -name "$name" -type f 2>/dev/null | sort -V | tail -n1 || true)"
+  root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+  if [[ -n "$root" && -d "$root/build-tools" ]]; then
+    found="$(find "$root/build-tools" -name "$name" -type f 2>/dev/null | sort | tail -n1 || true)"
     if [[ -n "$found" ]]; then
       echo "$found"
       return
     fi
   fi
-  # Common CI / container locations
-  found="$(find /opt /usr/lib /sdk /android* -name "$name" -type f 2>/dev/null | head -n1 || true)"
-  if [[ -n "$found" ]]; then
-    echo "$found"
-    return
-  fi
-  echo ""
+  found="$(find /opt /usr/lib /sdk -name "$name" -type f 2>/dev/null | head -n1 || true)"
+  echo "${found:-}"
 }
+
+need_cmd() {
+  if ! command -v "$1" >/dev/null 2>&1; then
+    echo "error: required command not found: $1" >&2
+    exit 1
+  fi
+}
+
+need_cmd unzip
+need_cmd zip
+need_cmd keytool
 
 ZIPALIGN="$(find_tool zipalign)"
 APKSIGNER="$(find_tool apksigner)"
 if [[ -z "$ZIPALIGN" || -z "$APKSIGNER" ]]; then
-  echo "error: need zipalign and apksigner on PATH (Android build-tools)" >&2
+  echo "error: need zipalign and apksigner (Android build-tools)" >&2
   exit 1
 fi
 
@@ -56,45 +67,31 @@ trap 'rm -rf "$WORK"' EXIT
 
 echo "Fixing APK for install: $IN -> $OUT"
 
-python3 - "$IN" "$WORK/repacked.apk" <<'PY'
-import sys, zipfile, shutil, os
-from pathlib import Path
+UNPACK="$WORK/unpack"
+mkdir -p "$UNPACK"
+unzip -q "$IN" -d "$UNPACK"
+rm -rf "$UNPACK"/META-INF
 
-src, dst = sys.argv[1], sys.argv[2]
-tmpdir = Path(dst).with_suffix(".unpack")
-if tmpdir.exists():
-    shutil.rmtree(tmpdir)
-tmpdir.mkdir(parents=True)
+REPACKED="$WORK/repacked.apk"
+rm -f "$REPACKED"
 
-with zipfile.ZipFile(src) as zin:
-    for info in zin.infolist():
-        if info.is_dir():
-            continue
-        # Drop old signatures; we resign after zipalign.
-        if info.filename.startswith("META-INF/"):
-            continue
-        target = tmpdir / info.filename
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(zin.read(info.filename))
+(
+  cd "$UNPACK"
+  # Pack everything (deflated). -X omits extra unix attrs that confuse some installers.
+  zip -q -r -X -9 "$REPACKED" .
+  # zip -u won't rewrite same-CRC entries, so delete then re-add as STORED.
+  STORED_LIST="$WORK/stored.list"
+  find . -type f \( -name '*.so' -o -name '*.arsc' -o -name '*.png' \) | sed 's|^\./||' | sort > "$STORED_LIST"
+  if [[ -s "$STORED_LIST" ]]; then
+    # shellcheck disable=SC2046
+    zip -q -d "$REPACKED" $(cat "$STORED_LIST") || true
+    # shellcheck disable=SC2046
+    zip -q -X -0 "$REPACKED" $(cat "$STORED_LIST")
+  fi
+)
 
-def store(name: str) -> bool:
-    return name.endswith(".so") or name.endswith(".arsc") or name.endswith(".png")
-
-with zipfile.ZipFile(dst, "w") as zout:
-    for path in sorted(tmpdir.rglob("*")):
-        if path.is_dir():
-            continue
-        rel = path.relative_to(tmpdir).as_posix()
-        data = path.read_bytes()
-        info = zipfile.ZipInfo(rel)
-        info.create_system = 0  # avoid unix extra attrs that confuse some installers
-        info.compress_type = zipfile.ZIP_STORED if store(rel) else zipfile.ZIP_DEFLATED
-        zout.writestr(info, data)
-
-print(f"repacked {dst} ({Path(dst).stat().st_size} bytes)")
-PY
-
-"$ZIPALIGN" -p -f 16 "$WORK/repacked.apk" "$WORK/aligned.apk"
+ALIGNED="$WORK/aligned.apk"
+"$ZIPALIGN" -p -f 16 "$REPACKED" "$ALIGNED"
 
 KEYSTORE="${ANDROID_KEYSTORE_PATH:-}"
 KS_PASS="${ANDROID_KEYSTORE_PASSWORD:-}"
@@ -126,8 +123,8 @@ fi
   --key-pass "pass:$KEY_PASS" \
   --ks-key-alias "$ALIAS" \
   --out "$OUT" \
-  "$WORK/aligned.apk"
+  "$ALIGNED"
 
-"$APKSIGNER" verify --verbose "$OUT" >/dev/null
+"$APKSIGNER" verify "$OUT" >/dev/null
 "$ZIPALIGN" -c -p 16 "$OUT" >/dev/null
 echo "Installable APK ready: $OUT ($(wc -c <"$OUT") bytes)"
