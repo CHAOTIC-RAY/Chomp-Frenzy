@@ -35,6 +35,15 @@ jobs:
           echo "ANDROID_HOME=${ANDROID_SDK_ROOT}" >> "$GITHUB_ENV"
           echo "NDK_HOME=${ANDROID_SDK_ROOT}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
 
+      - name: Symlink unified NDK archivers
+        run: |
+          LLVM_BIN="${NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          for triple in arm-linux-androideabi aarch64-linux-android; do
+            if [ ! -x "${LLVM_BIN}/${triple}-ar" ]; then
+              ln -sf llvm-ar "${LLVM_BIN}/${triple}-ar"
+            fi
+          done
+
       - uses: Swatinem/rust-cache@v2
 
       - name: Install cargo-quad-apk
