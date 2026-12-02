@@ -12,17 +12,30 @@ Original fish-eating arcade game built in **Rust** with **macroquad**. Eat Maldi
 | Input | Action |
 |--------|--------|
 | Mouse / touch | Swim toward pointer |
-| Space, right-click, or ability button | Hero ability (Dash / Ink / Shock) |
-| P / Esc / pause button | Pause (includes **Reef Guide** for discovered species) |
+| Space, right-click, ability button, or double-tap | Hero ability (Dash / Ink / Shock) |
+| P / Esc / pause button | Pause (**Reef Guide**, Stats, Settings) |
 
 Use landscape on phones.
 
 ## Game modes
 
-- **Story** — 11 levels with bosses and narrative.
-- **Chapters** — Level select.
-- **Endless Reef** — No level end; difficulty and waves ramp up; max-size cycles grant score bonuses and new reef backgrounds; high score saved in local storage.
+- **Story** — 11 levels with bosses and narrative; **Continue** resumes the furthest unlocked level.
+- **Chapters** — Level select (locked levels unlock as you clear story stages).
+- **Endless Reef** — No level end; waves ramp up; max-size cycles grant score bonuses and new reef backgrounds.
 - **Time Attack** — 120 seconds, all hazards.
+- **Stats / Records** — Lifetime stats and local top-5 leaderboards.
+- **Settings** — Sound, music, volume, vibration, and reset save data.
+
+## Saved data
+
+Progress is stored locally (versioned blob `reef_rampage_save_v1`):
+
+| Platform | Backend |
+|----------|---------|
+| Web | `localStorage` via `reef_persist.js` |
+| Android APK | `quad-storage` (on-device) |
+
+Saved: story unlocks/clears, per-level best scores & stars, unlocked heroes, Endless & Time Attack top-5 boards (score + date), Reef Guide discoveries & times eaten, lifetime stats (fish eaten, play time, bosses beaten), and settings. Autosaves on level end, pause, and about every 12s during play.
 
 ## Build (Web)
 
@@ -32,9 +45,7 @@ Requires [Rust](https://rustup.rs/) (stable) and the WASM target:
 ./scripts/build-wasm.sh
 ```
 
-The web WASM build uses `--no-default-features` so it does not link `quad-storage` (Android APK builds keep persistent scores via `quad-storage`). After `mq_js_bundle.js`, you can optionally add `sapp_jsutils.js` and `quad-storage.js` and rebuild with `--features storage` once your linker setup supports those imports.
-
-Serve `web-release/` with any static host (Worker, `python -m http.server`, etc.).
+Serve `web-release/` (includes `reef_persist.js` for saves) with any static host (Worker, `python -m http.server`, etc.).
 
 ## Build (Android APK)
 

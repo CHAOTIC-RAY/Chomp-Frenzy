@@ -48,12 +48,13 @@ const LEVELS: [Level; 11] = [
     lv("Midnight Trench II", 2, 3, 2, true, true, 0, 0., ""),
     lv("Gorgemaw's Abyss", 2, 3, 0, true, false, 2, 0., "FINAL BOSS - GORGEMAW|The ancient anglerfish Gorgemaw swallowed the final shard and uses its glow as a lure. Make it charge, make it crash, then bite! Shock stuns it, and old mines will hurt it too."),
 ];
+const _: () = assert!(LEVELS.len() == persist::N_LEVELS);
 const TA_LEVEL: Level = lv("Time Attack", 0, 0, 1, true, true, 0, 120., "");
 const ENDLESS_LEVEL: Level = lv("Endless Reef", 0, 0, 2, true, true, 0, 0., "ENDLESS — MALDIVIAN DEPTHS|No finish line: eat, grow, and survive wave after wave across turquoise lagoons, reef walls, and midnight drop-offs. When you hit max size you shed your old skin for bonus points and harder seas!");
 const VICTORY: &str = "THE CROWN SHINES AGAIN|With the final shard freed, the Coral Crown blazes back to life and light floods every corner of the sea. Kiko, Rhea and Bramble swim home as heroes - not the biggest fish in the ocean, but the bravest.";
 
 #[derive(Clone, Copy, PartialEq)]
-enum Scene { Menu, Chapters, Story, Play, Paused, ReefGuide, LevelDone, GameOver, Victory }
+enum Scene { Menu, Chapters, Story, Play, Paused, ReefGuide, Stats, Settings, ConfirmReset, LevelDone, GameOver, Victory }
 
 struct Player { pos: Vec2, vel: Vec2, dir: f32, tilt: f32, tier: u8, growth: f32, mouth: f32, phase: f32, invuln: f32, speed: f32, sick: f32, stung: f32, dash: f32, dead: f32 }
 struct Fish { sp: usize, pos: Vec2, vel: Vec2, dir: f32, speed: f32, phase: f32, mouth: f32, stun: f32, confused: f32, age: f32, alive: bool }
@@ -76,7 +77,8 @@ struct Game {
     parts: Vec<Part>, texts: Vec<FText>, bubbles: Vec<Vec3>, rings: Vec<(Vec2, f32, Color)>,
     score: i64, level_start: i64, lives: i32, chomp: u8, chomp_lvl: u8, last_eat: f32, ability: f32,
     freeze: f32, timer: f32, spawn_t: f32, pick_t: f32, mine_t: f32, lt: f32, shake: f32, done_t: f32,
-    target: Vec2, msg: (String, f32, Color), vignette: Texture2D, snd: Vec<Option<Sound>>, muted: bool, best_ta: i64, best_endless: i64, discovered: u128,
+    target: Vec2, msg: (String, f32, Color), vignette: Texture2D, snd: Vec<Option<Sound>>,
+    save: persist::SaveData, save_t: f32, pause_from: Scene,
     last_tap_t: f32, last_tap_pos: Vec2,
 }
 
@@ -166,15 +168,42 @@ impl Game {
             p: Player { pos: vec2(640., 360.), vel: Vec2::ZERO, dir: 1., tilt: 0., tier: 1, growth: 0., mouth: 0., phase: 0., invuln: 0., speed: 0., sick: 0., stung: 0., dash: 0., dead: 0. },
             fish: vec![], pickups: vec![], jellies: vec![], mines: vec![], oysters: vec![], boss: None, parts: vec![], texts: vec![], bubbles: vec![], rings: vec![],
             score: 0, level_start: 0, lives: 3, chomp: 0, chomp_lvl: 0, last_eat: 9., ability: 0., freeze: 0., timer: 0., spawn_t: 0., pick_t: 5., mine_t: 6., lt: 0., shake: 0., done_t: 0.,
-            target: vec2(640., 360.), msg: (String::new(), 0., WHITE), vignette, snd: vec![], muted: false,
-            best_ta: persist::load_i64(persist::KEY_BEST_TA), best_endless: persist::load_i64(persist::KEY_BEST_ENDLESS), discovered: persist::load_discovered(),
+            target: vec2(640., 360.), msg: (String::new(), 0., WHITE), vignette, snd: vec![],
+            save: persist::load(), save_t: 0., pause_from: Scene::Menu,
             last_tap_t: -1., last_tap_pos: Vec2::ZERO,
         };
         for _ in 0..40 { g.bubbles.push(vec3(rf(0., 2400.), rf(0., 1400.), rf(1.5, 5.))); }
         g.snd = make_sounds().await;
+        g.ta_hero = g.save.ta_hero as usize;
         g
     }
-    fn sfx(&self, i: usize) { if self.muted { return; } if let Some(Some(s)) = self.snd.get(i) { play_sound(s, PlaySoundParams { looped: false, volume: 0.45 }); } }
+    fn sfx(&self, i: usize) {
+        if !self.save.sound { return; }
+        let vol = 0.55 * (self.save.volume as f32 / 100.);
+        if let Some(Some(s)) = self.snd.get(i) { play_sound(s, PlaySoundParams { looped: false, volume: vol }); }
+    }
+    fn flush_save(&mut self) {
+        self.save.ta_hero = self.ta_hero as u8;
+        self.save.unlock_heroes_for_progress();
+        persist::save(&self.save);
+        self.save_t = 0.;
+    }
+    fn buzz(&self, ms: u32) {
+        if self.save.vibrate { persist::vibrate(ms); }
+    }
+    fn record_story_clear(&mut self) {
+        if self.time_attack || self.endless_mode { self.flush_save(); return; }
+        let idx = self.level;
+        let level_score = (self.score - self.level_start).max(0);
+        let stars = persist::stars_for(level_score, self.lives);
+        self.save.record_level_clear(idx, level_score, stars);
+        self.flush_save();
+    }
+    fn tick_autosave(&mut self, dt: f32) {
+        self.save.play_time += dt as f64;
+        self.save_t += dt;
+        if self.save_t >= 12. { self.flush_save(); }
+    }
     fn cur(&self) -> Level {
         if self.endless_mode { ENDLESS_LEVEL } else if self.time_attack { TA_LEVEL } else { LEVELS[self.level] }
     }
@@ -238,7 +267,7 @@ impl Game {
         if self.p.dead > 0. || self.p.invuln > 0. { return; }
         self.lives -= 1; self.p.dead = 1.6; let pos = self.p.pos;
         self.burst(pos, 26, rgb(255, 255, 255), 220., 0); self.burst(pos, 14, HEROES[self.hero].body, 160., 1);
-        self.sfx(S_DIE); self.shake = 0.4; self.chomp = 0; self.chomp_lvl = 0;
+        self.sfx(S_DIE); self.shake = 0.4; self.chomp = 0; self.chomp_lvl = 0; self.buzz(40);
     }
 
     fn on_eat(&mut self, spi: usize, pos: Vec2) {
@@ -260,8 +289,9 @@ impl Game {
         self.score += pts;
         let col = if mult > 1 { rgb(255, 210, 60) } else { WHITE };
         self.ftext(pos, format!("+{}", pts), col, 26. + s.tier as f32 * 4.);
-        self.discovered |= 1u128 << spi;
-        persist::save_discovered(self.discovered);
+        self.save.discovered |= 1u128 << spi;
+        if spi < self.save.species_eaten.len() { self.save.species_eaten[spi] = self.save.species_eaten[spi].saturating_add(1); }
+        self.save.fish_eaten = self.save.fish_eaten.saturating_add(1);
         self.ability = (self.ability + 0.125).min(1.);
         if s.tier >= 2 { self.sfx(S_BIG) } else { self.sfx(S_EAT) }
         self.add_growth(s.tier as f32);
@@ -326,13 +356,13 @@ impl Game {
         let dead = b.hp <= 0;
         self.score += 500 * mult; self.ftext(bp - vec2(0., 60.), format!("+{}", 500 * mult), rgb(255, 120, 90), 36.);
         self.burst(bp, 24, rgb(255, 120, 90), 240., 1); self.sfx(S_HIT); self.shake = 0.3;
-        if dead { self.say("BOSS DEFEATED!", rgb(255, 230, 120)); self.sfx(S_CHOMP); }
+        if dead { self.save.bosses_beaten = self.save.bosses_beaten.saturating_add(1); self.say("BOSS DEFEATED!", rgb(255, 230, 120)); self.sfx(S_CHOMP); self.flush_save(); }
     }
 
     fn update_play(&mut self, dt: f32) {
         let l = self.cur(); self.lt += dt;
         let m = self.mouse(); let clicked = is_mouse_button_pressed(MouseButton::Left) && self.block <= 0.;
-        if is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::P) || (clicked && Rect::new(self.vw - 66., 8., 56., 56.).contains(m)) { self.sfx(S_CLICK); self.go(Scene::Paused); return; }
+        if is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::P) || (clicked && Rect::new(self.vw - 66., 8., 56., 56.).contains(m)) { self.sfx(S_CLICK); self.flush_save(); self.go(Scene::Paused); return; }
         let abc = self.ab_center(); let on_ab = m.distance(abc) < 66.;
         let mut used_ability = false;
         if is_key_pressed(KeyCode::Space) || is_mouse_button_pressed(MouseButton::Right) || (clicked && on_ab) {
@@ -353,13 +383,19 @@ impl Game {
         // timers
         self.freeze -= dt; self.shake = (self.shake - dt).max(0.); self.last_eat += dt;
         if self.last_eat > 2.6 && (self.chomp > 0 || self.chomp_lvl > 0) { self.chomp = 0; self.chomp_lvl = 0; }
-        if self.done_t > 0. { self.done_t -= dt; if self.done_t <= 0. { self.sfx(S_POW); self.go(Scene::LevelDone); return; } }
+        if self.done_t > 0. { self.done_t -= dt; if self.done_t <= 0. { self.sfx(S_POW); self.record_story_clear(); self.go(Scene::LevelDone); return; } }
         if l.timed > 0. {
             self.timer -= dt;
             if self.timer <= 0. {
                 self.timer = 0.;
-                if self.time_attack { self.best_ta = self.best_ta.max(self.score); persist::save_i64(persist::KEY_BEST_TA, self.best_ta); }
-                if self.time_attack { self.go(Scene::GameOver); } else { self.go(Scene::LevelDone); }
+                if self.time_attack {
+                    persist::SaveData::push_board(&mut self.save.ta_board, self.score, persist::now_secs());
+                    self.flush_save();
+                    self.go(Scene::GameOver);
+                } else {
+                    self.record_story_clear();
+                    self.go(Scene::LevelDone);
+                }
                 self.sfx(S_CHOMP); return;
             }
         }
@@ -371,8 +407,9 @@ impl Game {
                 p.dead -= dt;
                 if p.dead <= 0. {
                     if self.lives <= 0 {
-                        if self.time_attack { self.best_ta = self.best_ta.max(self.score); persist::save_i64(persist::KEY_BEST_TA, self.best_ta); }
-                        if self.endless_mode { self.best_endless = self.best_endless.max(self.score); persist::save_i64(persist::KEY_BEST_ENDLESS, self.best_endless); }
+                        if self.time_attack { persist::SaveData::push_board(&mut self.save.ta_board, self.score, persist::now_secs()); }
+                        if self.endless_mode { persist::SaveData::push_board(&mut self.save.endless_board, self.score, persist::now_secs()); }
+                        self.flush_save();
                         self.go(Scene::GameOver); return;
                     }
                     p.pos = vec2(vw / 2., HUD_H + 80.); p.vel = Vec2::ZERO; p.invuln = 3.; self.target = p.pos;
@@ -543,7 +580,7 @@ impl Game {
         if crash { self.shake = 0.5; self.sfx(S_BOOM); let bp = self.boss.as_ref().unwrap().pos; self.ftext(bp - vec2(0., 80.), "DIZZY! BITE NOW!".into(), rgb(255, 240, 120), 34.); self.burst(bp, 20, rgb(200, 200, 200), 200., 0); }
         if kill && self.p.invuln <= 0. { self.kill_player(); }
         if bite { self.p.mouth = 1.; self.damage_boss(false); }
-        if done { self.boss = None; self.go(Scene::LevelDone); self.sfx(S_POW); }
+        if done { self.boss = None; self.record_story_clear(); self.go(Scene::LevelDone); self.sfx(S_POW); }
     }
 
     fn draw_bg(&self, th: usize, px: f32) {
@@ -747,54 +784,99 @@ impl Game {
         let (sw, sh) = (screen_width(), screen_height()); let asp = sw / sh.max(1.);
         if asp >= 1.25 { self.vh = 720.; self.vw = 720. * asp; } else { self.vw = 900.; self.vh = 900. / asp; }
         let dt = get_frame_time().min(0.05); self.t += dt; self.block -= dt;
-        if is_key_pressed(KeyCode::M) { self.muted = !self.muted; }
+        if is_key_pressed(KeyCode::M) { self.save.sound = !self.save.sound; self.flush_save(); }
         clear_background(BLACK);
         self.set_cam();
         let m = self.mouse(); let clicked = is_mouse_button_pressed(MouseButton::Left) && self.block <= 0.;
         let (vw, vh) = (self.vw, self.vh); let cx = vw / 2.;
         match self.scene {
-            Scene::Play => { self.update_play(dt); if self.scene == Scene::Play || self.scene == Scene::Paused { self.draw_play(); } else { self.draw_play(); } }
+            Scene::Play => {
+                self.tick_autosave(dt);
+                self.update_play(dt);
+                self.draw_play();
+            }
             Scene::Menu => {
                 self.menu_ambient(dt);
                 self.draw_bg(0, (m.x - cx) * 0.5);
                 for f in &self.fish { draw_fish(f.pos, f.dir, 0., f.phase, 0., &species_get(f.sp).look, 1., None); }
-                let tm = self.t; let title = "REEF RAMPAGE"; let size = 110.; let d = mtext(title, size); let mut x = cx - d.width / 2.;
-                for (i, ch) in title.chars().enumerate() { let s = ch.to_string(); let w = mtext(&s, size).width; let y = 150. + (tm * 3. + i as f32 * 0.5).sin() * 8.;
+                let tm = self.t; let title = "REEF RAMPAGE"; let size = 96.; let d = mtext(title, size); let mut x = cx - d.width / 2.;
+                for (i, ch) in title.chars().enumerate() { let s = ch.to_string(); let w = mtext(&s, size).width; let y = 118. + (tm * 3. + i as f32 * 0.5).sin() * 7.;
                     dtext(&s, x + 5., y + 6., size, Color::new(0., 0.1, 0.2, 0.5)); dtext(&s, x, y, size, mix(rgb(255, 210, 60), rgb(255, 120, 60), i as f32 / 12.)); x += w; }
-                text_c("Eat. Grow. Rule the reef.", cx, 200., 32., rgb(220, 245, 255));
-                for (i, h) in [0usize, 1, 2].iter().enumerate() { let mut lk = hero_look(*h, 2); lk.len = 70.; draw_fish(vec2(cx - 120. + i as f32 * 120., 260. + (tm * 2. + i as f32).sin() * 6.), 1., 0., tm * 6. + i as f32, 0., &lk, 1., None); }
-                let bw = 340.; let bh = 64.;
-                if self.button("PLAY STORY", Rect::new(cx - bw / 2., 320., bw, bh), m, clicked) { self.time_attack = false; self.endless_mode = false; self.score = 0; self.lives = 3; self.begin(0); }
-                if self.button("CHAPTERS", Rect::new(cx - bw / 2., 392., bw, bh), m, clicked) { self.go(Scene::Chapters); }
-                if self.button("ENDLESS REEF", Rect::new(cx - bw / 2., 464., bw, bh), m, clicked) {
+                text_c("Eat. Grow. Rule the reef.", cx, 168., 28., rgb(220, 245, 255));
+                for (i, h) in [0usize, 1, 2].iter().enumerate() {
+                    let unlocked = self.save.hero_unlocked(*h);
+                    let mut lk = hero_look(*h, 2); lk.len = 58.;
+                    let alpha = if unlocked { 1. } else { 0.35 };
+                    draw_fish(vec2(cx - 110. + i as f32 * 110., 220. + (tm * 2. + i as f32).sin() * 5.), 1., 0., tm * 6. + i as f32, 0., &lk, alpha, None);
+                }
+                let bw = 300.; let bh = 52.; let mut y = 268.;
+                if self.save.has_continue() {
+                    if self.button("CONTINUE", Rect::new(cx - bw / 2., y, bw, bh), m, clicked) {
+                        self.time_attack = false; self.endless_mode = false; self.score = 0; self.lives = 3;
+                        let idx = self.save.continue_level(); self.begin(idx);
+                    }
+                    y += 58.;
+                }
+                if self.button("PLAY STORY", Rect::new(cx - bw / 2., y, bw, bh), m, clicked) {
+                    self.time_attack = false; self.endless_mode = false; self.score = 0; self.lives = 3; self.begin(0);
+                }
+                y += 58.;
+                if self.button("CHAPTERS", Rect::new(cx - bw / 2., y, bw, bh), m, clicked) { self.go(Scene::Chapters); }
+                y += 58.;
+                if self.button("ENDLESS REEF", Rect::new(cx - bw / 2., y, bw, bh), m, clicked) {
+                    if !self.save.hero_unlocked(self.ta_hero) { self.ta_hero = 0; }
                     self.time_attack = false; self.endless_mode = true; self.endless_wave = 0; self.score = 0; self.lives = 3; self.hero = self.ta_hero;
                     self.pending = 0; self.go(Scene::Story);
                 }
-                if self.button("TIME ATTACK", Rect::new(cx - bw / 2., 536., bw, bh), m, clicked) { self.time_attack = true; self.endless_mode = false; self.score = 0; self.lives = 3; self.start_level(0); }
-                let hy = 612.;
-                if self.button("<", Rect::new(cx - bw / 2., hy, 56., 50.), m, clicked) { self.ta_hero = (self.ta_hero + 2) % 3; }
-                if self.button(">", Rect::new(cx + bw / 2. - 56., hy, 56., 50.), m, clicked) { self.ta_hero = (self.ta_hero + 1) % 3; }
-                let h = &HEROES[self.ta_hero]; text_c(&format!("{} ({})", h.name, h.ab), cx, hy + 34., 30., WHITE);
-                text_c("Time Attack hero", cx, hy + 72., 22., rgb(200, 230, 255));
-                if self.button(if self.muted { "SOUND: OFF" } else { "SOUND: ON" }, Rect::new(20., vh - 70., 200., 50.), m, clicked) { self.muted = !self.muted; }
-                if self.best_ta > 0 { text_l(&format!("Best Time Attack: {}", self.best_ta), vw - 380., vh - 52., 24., WHITE); }
-                if self.best_endless > 0 { text_l(&format!("Best Endless: {}", self.best_endless), vw - 380., vh - 26., 24., WHITE); }
-                text_c("Move: mouse / finger   Ability/Dash: Space, right-click, ability button, or double-tap   Pause: P / Esc", cx, vh - 14., 20., Color::new(1., 1., 1., 0.7));
+                y += 58.;
+                if self.button("TIME ATTACK", Rect::new(cx - bw / 2., y, bw, bh), m, clicked) {
+                    if !self.save.hero_unlocked(self.ta_hero) { self.ta_hero = 0; }
+                    self.time_attack = true; self.endless_mode = false; self.score = 0; self.lives = 3; self.start_level(0);
+                }
+                y += 58.;
+                let half = (bw - 12.) / 2.;
+                if self.button("STATS", Rect::new(cx - bw / 2., y, half, bh), m, clicked) { self.pause_from = Scene::Menu; self.go(Scene::Stats); }
+                if self.button("SETTINGS", Rect::new(cx - bw / 2. + half + 12., y, half, bh), m, clicked) { self.pause_from = Scene::Menu; self.go(Scene::Settings); }
+                y += 58.;
+                if self.button("<", Rect::new(cx - bw / 2., y, 52., 44.), m, clicked) {
+                    for _ in 0..3 { self.ta_hero = (self.ta_hero + 2) % 3; if self.save.hero_unlocked(self.ta_hero) { break; } }
+                    self.flush_save();
+                }
+                if self.button(">", Rect::new(cx + bw / 2. - 52., y, 52., 44.), m, clicked) {
+                    for _ in 0..3 { self.ta_hero = (self.ta_hero + 1) % 3; if self.save.hero_unlocked(self.ta_hero) { break; } }
+                    self.flush_save();
+                }
+                let h = &HEROES[self.ta_hero];
+                let lock = if self.save.hero_unlocked(self.ta_hero) { "" } else { " (locked)" };
+                text_c(&format!("{} ({}){}", h.name, h.ab, lock), cx, y + 30., 26., WHITE);
+                text_c("Endless / Time Attack hero", cx, y + 56., 18., rgb(200, 230, 255));
+                if self.save.best_ta() > 0 { text_l(&format!("Best Time Attack: {}", self.save.best_ta()), vw - 380., vh - 52., 22., WHITE); }
+                if self.save.best_endless() > 0 { text_l(&format!("Best Endless: {}", self.save.best_endless()), vw - 380., vh - 28., 22., WHITE); }
+                text_c("Move: mouse / finger   Ability/Dash: Space, right-click, ability button, or double-tap   Pause: P / Esc", cx, vh - 12., 18., Color::new(1., 1., 1., 0.7));
                 if sh > sw { self.panel(Rect::new(cx - 300., vh * 0.5 - 50., 600., 100.)); text_c("Rotate your phone to landscape", cx, vh * 0.5 + 10., 36., WHITE); }
             }
             Scene::Chapters => {
                 self.menu_ambient(dt); self.draw_bg(2, 0.);
                 for f in &self.fish { draw_fish(f.pos, f.dir, 0., f.phase, 0., &species_get(f.sp).look, 1., None); }
-                text_c("CHAPTERS", cx, 90., 70., rgb(255, 210, 60));
-                let cols = 4; let bw = 290.; let bh = 70.; let gap = 18.; let total = cols as f32 * bw + (cols - 1) as f32 * gap; let x0 = cx - total / 2.;
+                text_c("CHAPTERS", cx, 80., 64., rgb(255, 210, 60));
+                let cols = 4; let bw = 290.; let bh = 64.; let gap = 16.; let total = cols as f32 * bw + (cols - 1) as f32 * gap; let x0 = cx - total / 2.;
                 for (i, l) in LEVELS.iter().enumerate() {
-                    let r = Rect::new(x0 + (i % cols) as f32 * (bw + gap), 140. + (i / cols) as f32 * (bh + gap + 20.), bw, bh);
-                    let label = format!("{}. {}", i + 1, l.name);
-                    if self.button(&label, r, m, clicked) { self.time_attack = false; self.endless_mode = false; self.score = 0; self.lives = 3; self.begin(i); }
-                    let tag = if l.boss > 0 { "BOSS" } else if l.timed > 0. { "BONUS" } else if THEMES[l.theme].dark { "DARK" } else { "" };
-                    text_c(&format!("{} {}", HEROES[l.hero].name, tag), r.x + bw / 2., r.y + bh + 18., 20., rgb(200, 230, 255));
+                    let r = Rect::new(x0 + (i % cols) as f32 * (bw + gap), 130. + (i / cols) as f32 * (bh + gap + 28.), bw, bh);
+                    let unlocked = self.save.level_unlocked(i);
+                    let stars = self.save.level_stars[i];
+                    let star_s = if stars > 0 { format!(" {}", "*".repeat(stars as usize)) } else { String::new() };
+                    let label = if unlocked { format!("{}. {}{}", i + 1, l.name, star_s) } else { format!("{}. Locked", i + 1) };
+                    if unlocked {
+                        if self.button(&label, r, m, clicked) { self.time_attack = false; self.endless_mode = false; self.score = 0; self.lives = 3; self.begin(i); }
+                    } else {
+                        self.wood(r); text_c(&label, r.x + r.w / 2., r.y + r.h / 2. + 12., 28., Color::new(1., 1., 1., 0.45));
+                    }
+                    let tag = if !unlocked { "—" } else if l.boss > 0 { "BOSS" } else if l.timed > 0. { "BONUS" } else if THEMES[l.theme].dark { "DARK" } else { "" };
+                    let best = self.save.level_best[i];
+                    let sub = if unlocked && best > 0 { format!("{}  best {}", tag, best) } else { format!("{} {}", HEROES[l.hero].name, tag) };
+                    text_c(&sub, r.x + bw / 2., r.y + bh + 16., 18., rgb(200, 230, 255));
                 }
-                if self.button("BACK", Rect::new(cx - 120., vh - 100., 240., 60.), m, clicked) { self.go(Scene::Menu); }
+                if self.button("BACK", Rect::new(cx - 120., vh - 90., 240., 56.), m, clicked) { self.go(Scene::Menu); }
             }
             Scene::Story => {
                 let victory = self.pending >= LEVELS.len();
@@ -806,7 +888,7 @@ impl Game {
                 if endless_intro { title = "ENDLESS REEF".into(); }
                 let w = (vw * 0.8).min(1000.); let r = Rect::new(cx - w / 2., 90., w, vh - 180.); self.panel(r);
                 text_c(&title, cx, r.y + 70., 50., rgb(255, 210, 60));
-                let hero = if victory { 0 } else { LEVELS[self.pending].hero };
+                let hero = if victory { 0 } else if endless_intro { self.ta_hero } else { LEVELS[self.pending].hero };
                 let heroes: Vec<usize> = if victory { vec![0, 1, 2] } else { vec![hero] };
                 for (i, h) in heroes.iter().enumerate() { let mut lk = hero_look(*h, 3); lk.len = 110.; let x = cx + (i as f32 - (heroes.len() - 1) as f32 / 2.) * 150.;
                     draw_fish(vec2(x, r.y + 150. + (self.t * 2. + i as f32).sin() * 6.), 1., 0., self.t * 6., 0., &lk, 1., None); }
@@ -815,7 +897,7 @@ impl Game {
                 text_c("Tap / click to continue", cx, r.y + r.h - 24., 26., wa(rgb(255, 240, 180), 0.6 + 0.4 * (self.t * 4.).sin()));
                 if clicked || is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space) {
                     self.sfx(S_CLICK);
-                    if victory { self.go(Scene::Victory); }
+                    if victory { self.flush_save(); self.go(Scene::Victory); }
                     else if self.endless_mode && self.pending == 0 { self.start_level(0); }
                     else { let p = self.pending; self.start_level(p); }
                 }
@@ -823,41 +905,110 @@ impl Game {
             Scene::Paused => {
                 self.draw_play(); self.set_cam();
                 draw_rectangle(0., 0., vw, vh, Color::new(0., 0., 0., 0.5));
-                self.panel(Rect::new(cx - 220., vh / 2. - 190., 440., 400.)); text_c("PAUSED", cx, vh / 2. - 120., 60., WHITE);
-                if self.button("RESUME", Rect::new(cx - 150., vh / 2. - 80., 300., 60.), m, clicked) || is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::P) { self.go(Scene::Play); }
-                if self.discovered.count_ones() > 0 && self.button("REEF GUIDE", Rect::new(cx - 150., vh / 2. - 10., 300., 60.), m, clicked) { self.go(Scene::ReefGuide); }
-                if self.button("MAIN MENU", Rect::new(cx - 150., vh / 2. + 60., 300., 60.), m, clicked) { self.fish.clear(); self.endless_mode = false; self.go(Scene::Menu); }
-                if self.button(if self.muted { "SOUND: OFF" } else { "SOUND: ON" }, Rect::new(cx - 150., vh / 2. + 135., 300., 50.), m, clicked) { self.muted = !self.muted; }
+                self.panel(Rect::new(cx - 220., vh / 2. - 210., 440., 440.)); text_c("PAUSED", cx, vh / 2. - 150., 56., WHITE);
+                if self.button("RESUME", Rect::new(cx - 150., vh / 2. - 100., 300., 54.), m, clicked) || is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::P) { self.go(Scene::Play); }
+                if self.save.discovered.count_ones() > 0 && self.button("REEF GUIDE", Rect::new(cx - 150., vh / 2. - 38., 300., 54.), m, clicked) { self.pause_from = Scene::Paused; self.go(Scene::ReefGuide); }
+                if self.button("STATS", Rect::new(cx - 150., vh / 2. + 24., 300., 54.), m, clicked) { self.pause_from = Scene::Paused; self.go(Scene::Stats); }
+                if self.button("SETTINGS", Rect::new(cx - 150., vh / 2. + 86., 300., 54.), m, clicked) { self.pause_from = Scene::Paused; self.go(Scene::Settings); }
+                if self.button("MAIN MENU", Rect::new(cx - 150., vh / 2. + 148., 300., 54.), m, clicked) { self.flush_save(); self.fish.clear(); self.endless_mode = false; self.go(Scene::Menu); }
             }
             Scene::ReefGuide => {
                 self.draw_play(); self.set_cam();
                 draw_rectangle(0., 0., vw, vh, Color::new(0., 0., 0., 0.55));
-                let cols = 2; let row_h = 56.; let found = (0..SPECIES_COUNT).filter(|i| (self.discovered >> i) & 1 == 1).count();
+                let cols = 2; let row_h = 56.; let found = (0..SPECIES_COUNT).filter(|i| (self.save.discovered >> i) & 1 == 1).count();
                 let rows = ((found + cols - 1) / cols).max(1);
-                let ph = (rows as f32 * row_h + 120.).min(vh - 80.);
+                let ph = (rows as f32 * row_h + 130.).min(vh - 80.);
                 let panel = Rect::new(cx - 420., vh / 2. - ph / 2., 840., ph);
                 self.panel(panel);
-                text_c("REEF GUIDE", cx, panel.y + 48., 52., rgb(255, 210, 60));
-                text_c(&format!("{} Maldivian species catalogued", found), cx, panel.y + 88., 24., rgb(200, 240, 255));
+                text_c("REEF GUIDE", cx, panel.y + 44., 48., rgb(255, 210, 60));
+                text_c(&format!("{} Maldivian species catalogued", found), cx, panel.y + 82., 22., rgb(200, 240, 255));
                 let mut idx = 0usize;
                 for spi in 0..SPECIES_COUNT {
-                    if (self.discovered >> spi) & 1 == 0 { continue; }
+                    if (self.save.discovered >> spi) & 1 == 0 { continue; }
                     let col = idx % cols; let row = idx / cols;
                     let x = panel.x + 40. + col as f32 * 400.;
-                    let y = panel.y + 120. + row as f32 * row_h;
+                    let y = panel.y + 118. + row as f32 * row_h;
                     let mut lk = species_get(spi).look; lk.len = 34.;
                     draw_fish(vec2(x + 24., y + 28.), 1., 0., self.t * 4. + spi as f32, 0., &lk, 1., None);
-                    text_l(species_get(spi).common, x + 56., y + 34., 22., WHITE);
+                    text_l(species_get(spi).common, x + 56., y + 26., 22., WHITE);
+                    text_l(&format!("eaten {}", self.save.species_eaten[spi]), x + 56., y + 46., 16., rgb(180, 220, 240));
                     idx += 1;
                 }
-                if self.button("BACK", Rect::new(cx - 120., panel.y + panel.h - 64., 240., 50.), m, clicked) { self.go(Scene::Paused); }
+                let back = if self.pause_from == Scene::Paused { Scene::Paused } else { Scene::Menu };
+                if self.button("BACK", Rect::new(cx - 120., panel.y + panel.h - 58., 240., 46.), m, clicked) { self.go(back); }
+            }
+            Scene::Stats => {
+                self.menu_ambient(dt); self.draw_bg(1, 0.);
+                self.panel(Rect::new(cx - 460., 50., 920., vh - 100.));
+                text_c("STATS / RECORDS", cx, 110., 52., rgb(255, 210, 60));
+                let mut y = 160.;
+                text_l(&format!("Fish eaten: {}", self.save.fish_eaten), cx - 400., y, 28., WHITE); y += 36.;
+                text_l(&format!("Play time: {}", persist::format_play_time(self.save.play_time)), cx - 400., y, 28., WHITE); y += 36.;
+                text_l(&format!("Bosses beaten: {}", self.save.bosses_beaten), cx - 400., y, 28., WHITE); y += 36.;
+                text_l(&format!("Species found: {} / {}", self.save.discovered.count_ones(), SPECIES_COUNT), cx - 400., y, 28., WHITE); y += 48.;
+                text_c("Time Attack top 5", cx - 220., y, 28., rgb(255, 230, 150)); text_c("Endless top 5", cx + 220., y, 28., rgb(255, 230, 150)); y += 34.;
+                for i in 0..persist::N_BOARD {
+                    let ta = self.save.ta_board[i]; let en = self.save.endless_board[i];
+                    let ta_s = if ta.score > 0 { format!("{}. {}  {}", i + 1, ta.score, persist::format_date(ta.at)) } else { format!("{}. —", i + 1) };
+                    let en_s = if en.score > 0 { format!("{}. {}  {}", i + 1, en.score, persist::format_date(en.at)) } else { format!("{}. —", i + 1) };
+                    text_l(&ta_s, cx - 400., y, 24., WHITE); text_l(&en_s, cx + 40., y, 24., WHITE); y += 30.;
+                }
+                y += 16.;
+                text_c("Story level bests", cx, y, 28., rgb(200, 240, 255)); y += 34.;
+                for i in 0..LEVELS.len() {
+                    if self.save.level_best[i] <= 0 && self.save.level_stars[i] == 0 { continue; }
+                    let stars = "*".repeat(self.save.level_stars[i] as usize);
+                    text_l(&format!("{}. {}  {}  {}", i + 1, LEVELS[i].name, self.save.level_best[i], stars), cx - 400., y, 22., WHITE);
+                    y += 26.;
+                    if y > vh - 120. { break; }
+                }
+                let back = self.pause_from;
+                if self.button("BACK", Rect::new(cx - 120., vh - 90., 240., 54.), m, clicked) { self.go(back); }
+            }
+            Scene::Settings => {
+                self.menu_ambient(dt); self.draw_bg(3, 0.);
+                self.panel(Rect::new(cx - 320., vh / 2. - 240., 640., 480.));
+                text_c("SETTINGS", cx, vh / 2. - 180., 52., rgb(255, 210, 60));
+                let bx = cx - 200.; let mut y = vh / 2. - 110.; let bw = 400.; let bh = 50.;
+                if self.button(if self.save.sound { "SOUND: ON" } else { "SOUND: OFF" }, Rect::new(bx, y, bw, bh), m, clicked) { self.save.sound = !self.save.sound; self.flush_save(); }
+                y += 58.;
+                if self.button(if self.save.music { "MUSIC: ON" } else { "MUSIC: OFF" }, Rect::new(bx, y, bw, bh), m, clicked) { self.save.music = !self.save.music; self.flush_save(); }
+                y += 58.;
+                text_c(&format!("VOLUME: {}%", self.save.volume), cx, y + 18., 26., WHITE);
+                if self.button("-", Rect::new(bx, y, 70., bh), m, clicked) { self.save.volume = self.save.volume.saturating_sub(10); self.flush_save(); }
+                if self.button("+", Rect::new(bx + bw - 70., y, 70., bh), m, clicked) { self.save.volume = (self.save.volume + 10).min(100); self.flush_save(); }
+                y += 58.;
+                if self.button(if self.save.vibrate { "VIBRATION: ON" } else { "VIBRATION: OFF" }, Rect::new(bx, y, bw, bh), m, clicked) { self.save.vibrate = !self.save.vibrate; self.flush_save(); if self.save.vibrate { self.buzz(25); } }
+                y += 70.;
+                if self.button("RESET SAVE DATA", Rect::new(bx, y, bw, bh), m, clicked) { self.go(Scene::ConfirmReset); }
+                y += 70.;
+                let back = self.pause_from;
+                if self.button("BACK", Rect::new(cx - 120., y, 240., bh), m, clicked) { self.flush_save(); self.go(back); }
+            }
+            Scene::ConfirmReset => {
+                self.menu_ambient(dt); self.draw_bg(3, 0.);
+                self.panel(Rect::new(cx - 340., vh / 2. - 160., 680., 320.));
+                text_c("RESET SAVE DATA?", cx, vh / 2. - 80., 46., rgb(255, 120, 90));
+                text_c("This erases story progress, scores, and the Reef Guide.", cx, vh / 2. - 20., 24., WHITE);
+                text_c("This cannot be undone.", cx, vh / 2. + 16., 24., rgb(255, 210, 160));
+                if self.button("YES, RESET", Rect::new(cx - 280., vh / 2. + 70., 240., 56.), m, clicked) {
+                    self.save = persist::reset();
+                    self.ta_hero = 0;
+                    self.sfx(S_DIE);
+                    self.go(Scene::Settings);
+                }
+                if self.button("CANCEL", Rect::new(cx + 40., vh / 2. + 70., 240., 56.), m, clicked) { self.go(Scene::Settings); }
             }
             Scene::LevelDone => {
                 self.draw_play(); self.set_cam(); draw_rectangle(0., 0., vw, vh, Color::new(0., 0., 0., 0.45));
                 self.panel(Rect::new(cx - 300., vh / 2. - 180., 600., 360.));
                 let l = self.cur(); text_c("LEVEL CLEAR!", cx, vh / 2. - 110., 64., rgb(255, 210, 60)); text_c(l.name, cx, vh / 2. - 60., 32., rgb(200, 240, 255));
-                text_c(&format!("Level score: {}", self.score - self.level_start), cx, vh / 2., 36., WHITE); text_c(&format!("Total: {}", self.score), cx, vh / 2. + 44., 36., WHITE);
-                if self.button("CONTINUE", Rect::new(cx - 150., vh / 2. + 80., 300., 64.), m, clicked) {
+                let ls = self.score - self.level_start;
+                let stars = self.save.level_stars.get(self.level).copied().unwrap_or(0);
+                text_c(&format!("Level score: {}", ls), cx, vh / 2. - 10., 34., WHITE);
+                text_c(&format!("Stars: {}", "*".repeat(stars.max(1) as usize)), cx, vh / 2. + 28., 30., rgb(255, 230, 120));
+                text_c(&format!("Total: {}", self.score), cx, vh / 2. + 64., 30., WHITE);
+                if self.button("CONTINUE", Rect::new(cx - 150., vh / 2. + 110., 300., 58.), m, clicked) {
                     let next = self.level + 1;
                     if next >= LEVELS.len() { self.pending = LEVELS.len(); self.fish.clear(); self.go(Scene::Story); } else { self.begin(next); }
                 }
@@ -868,19 +1019,15 @@ impl Game {
                 let ta_end = self.time_attack && self.lives > 0;
                 text_c(if ta_end { "TIME UP!" } else { "GAME OVER" }, cx, vh / 2. - 100., 70., rgb(255, 110, 90));
                 text_c(&format!("Score: {}", self.score), cx, vh / 2. - 30., 40., WHITE);
-                if self.time_attack { text_c(&format!("Best: {}", self.best_ta), cx, vh / 2. + 10., 30., rgb(255, 230, 150)); }
-                if self.endless_mode {
-                    self.best_endless = self.best_endless.max(self.score);
-                    persist::save_i64(persist::KEY_BEST_ENDLESS, self.best_endless);
-                    text_c(&format!("Best Endless: {}", self.best_endless), cx, vh / 2. + 10., 30., rgb(255, 230, 150));
-                }
+                if self.time_attack { text_c(&format!("Best: {}", self.save.best_ta()), cx, vh / 2. + 10., 30., rgb(255, 230, 150)); }
+                if self.endless_mode { text_c(&format!("Best Endless: {}", self.save.best_endless()), cx, vh / 2. + 10., 30., rgb(255, 230, 150)); }
                 if self.button("RETRY", Rect::new(cx - 260., vh / 2. + 60., 240., 64.), m, clicked) {
                     self.lives = 3;
-                    if self.time_attack { self.score = 0; self.endless_mode = false; }
+                    if self.time_attack { self.score = 0; self.endless_mode = false; self.start_level(0); }
                     else if self.endless_mode { self.score = 0; self.endless_wave = 0; self.start_level(0); }
                     else { self.score = self.level_start; let l = self.level; self.start_level(l); }
                 }
-                if self.button("MENU", Rect::new(cx + 20., vh / 2. + 60., 240., 64.), m, clicked) { self.fish.clear(); self.go(Scene::Menu); }
+                if self.button("MENU", Rect::new(cx + 20., vh / 2. + 60., 240., 64.), m, clicked) { self.flush_save(); self.fish.clear(); self.go(Scene::Menu); }
             }
             Scene::Victory => {
                 self.menu_ambient(dt); self.draw_bg(0, 0.);
@@ -888,7 +1035,7 @@ impl Game {
                 text_c("THE END", cx, vh * 0.3, 100., rgb(255, 210, 60));
                 text_c(&format!("Final score: {}", self.score), cx, vh * 0.3 + 70., 44., WHITE);
                 text_c("Thanks for playing Reef Rampage!", cx, vh * 0.3 + 120., 32., rgb(200, 240, 255));
-                if self.button("MAIN MENU", Rect::new(cx - 150., vh * 0.62, 300., 64.), m, clicked) { self.go(Scene::Menu); }
+                if self.button("MAIN MENU", Rect::new(cx - 150., vh * 0.62, 300., 64.), m, clicked) { self.flush_save(); self.go(Scene::Menu); }
             }
         }
     }
