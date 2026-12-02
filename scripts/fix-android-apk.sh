@@ -4,7 +4,7 @@
 # - page-align (16 KiB) for Android 15+ devices
 # - sign with apksigner (v2/v3)
 #
-# No Python required (cargo-apk CI container has zip/unzip + build-tools).
+# Uses Java for zip rebuild (cargo-apk CI image has JDK + apksigner, but not zip/python/apt).
 set -euo pipefail
 
 if [[ $# -lt 1 ]]; then
@@ -26,6 +26,8 @@ fi
 OUT_DIR="$(cd "$(dirname "$OUT")" && pwd)"
 OUT="$OUT_DIR/$(basename "$OUT")"
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 find_tool() {
   local name="$1" found="" root
   if command -v "$name" >/dev/null 2>&1; then
@@ -40,7 +42,7 @@ find_tool() {
       return
     fi
   fi
-  found="$(find /opt /usr/lib /sdk -name "$name" -type f 2>/dev/null | head -n1 || true)"
+  found="$(find /opt /usr/lib /sdk /android* -name "$name" -type f 2>/dev/null | head -n1 || true)"
   echo "${found:-}"
 }
 
@@ -51,8 +53,8 @@ need_cmd() {
   fi
 }
 
-need_cmd unzip
-need_cmd zip
+need_cmd javac
+need_cmd java
 need_cmd keytool
 
 ZIPALIGN="$(find_tool zipalign)"
@@ -67,28 +69,9 @@ trap 'rm -rf "$WORK"' EXIT
 
 echo "Fixing APK for install: $IN -> $OUT"
 
-UNPACK="$WORK/unpack"
-mkdir -p "$UNPACK"
-unzip -q "$IN" -d "$UNPACK"
-rm -rf "$UNPACK"/META-INF
-
+javac -d "$WORK" "$SCRIPT_DIR/FixApkZip.java"
 REPACKED="$WORK/repacked.apk"
-rm -f "$REPACKED"
-
-(
-  cd "$UNPACK"
-  # Pack everything (deflated). -X omits extra unix attrs that confuse some installers.
-  zip -q -r -X -9 "$REPACKED" .
-  # zip -u won't rewrite same-CRC entries, so delete then re-add as STORED.
-  STORED_LIST="$WORK/stored.list"
-  find . -type f \( -name '*.so' -o -name '*.arsc' -o -name '*.png' \) | sed 's|^\./||' | sort > "$STORED_LIST"
-  if [[ -s "$STORED_LIST" ]]; then
-    # shellcheck disable=SC2046
-    zip -q -d "$REPACKED" $(cat "$STORED_LIST") || true
-    # shellcheck disable=SC2046
-    zip -q -X -0 "$REPACKED" $(cat "$STORED_LIST")
-  fi
-)
+java -cp "$WORK" FixApkZip "$IN" "$REPACKED"
 
 ALIGNED="$WORK/aligned.apk"
 "$ZIPALIGN" -p -f 16 "$REPACKED" "$ALIGNED"

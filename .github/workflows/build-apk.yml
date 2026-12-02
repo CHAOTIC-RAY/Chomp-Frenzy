@@ -56,12 +56,6 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
           set -euo pipefail
-          # notfl3/cargo-apk image has unzip/apksigner/keytool but not zip/python3.
-          if ! command -v zip >/dev/null 2>&1; then
-            export DEBIAN_FRONTEND=noninteractive
-            apt-get update -qq
-            apt-get install -y -qq zip
-          fi
           RAW="${{ steps.apk_raw.outputs.path }}"
           FIXED="$(dirname "$RAW")/reef_rampage-installable.apk"
           chmod +x scripts/fix-android-apk.sh
