@@ -1,0 +1,954 @@
+// Reef Rampage - an original fish-eating arcade game. All art is procedural, all sounds synthesized.
+use macroquad::audio::{load_sound_from_bytes, play_sound, PlaySoundParams, Sound};
+use macroquad::prelude::*;
+use std::f32::consts::PI;
+
+const HUD_H: f32 = 72.0;
+const GOAL: f32 = 50.0;
+const T2: f32 = 12.0;
+const T3: f32 = 28.0;
+
+const fn rgb(r: u8, g: u8, b: u8) -> Color {
+    Color { r: r as f32 / 255.0, g: g as f32 / 255.0, b: b as f32 / 255.0, a: 1.0 }
+}
+fn wa(c: Color, a: f32) -> Color { Color { a: c.a * a, ..c } }
+fn mix(a: Color, b: Color, t: f32) -> Color {
+    Color::new(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t)
+}
+fn rf(a: f32, b: f32) -> f32 { macroquad::rand::gen_range(a, b) }
+fn ri(a: usize, b: usize) -> usize { macroquad::rand::gen_range(a, b) }
+
+#[derive(Clone, Copy, PartialEq)]
+enum Ability { Dash, Ink, Shock }
+
+struct Hero { name: &'static str, title: &'static str, body: Color, belly: Color, fin: Color, stripe: Color, ability: Ability, ab: &'static str }
+const HEROES: [Hero; 3] = [
+    Hero { name: "Kiko", title: "the Brave Fry", body: rgb(255, 170, 40), belly: rgb(255, 232, 160), fin: rgb(240, 90, 40), stripe: rgb(255, 255, 255), ability: Ability::Dash, ab: "DASH" },
+    Hero { name: "Rhea", title: "the Cavern Scout", body: rgb(40, 200, 190), belly: rgb(190, 255, 240), fin: rgb(20, 120, 160), stripe: rgb(250, 240, 120), ability: Ability::Ink, ab: "INK" },
+    Hero { name: "Bramble", title: "the Deep Warden", body: rgb(210, 60, 100), belly: rgb(255, 175, 175), fin: rgb(120, 30, 90), stripe: rgb(255, 220, 90), ability: Ability::Shock, ab: "SHOCK" },
+];
+
+#[derive(Clone, Copy)]
+struct Look { len: f32, h: f32, body: Color, belly: Color, fin: Color, stripe: Color, stripes: u8, style: u8 }
+#[derive(Clone, Copy)]
+struct Species { tier: u8, look: Look, speed: f32, poison: bool }
+const fn sp(tier: u8, len: f32, h: f32, body: Color, belly: Color, fin: Color, stripe: Color, stripes: u8, style: u8, speed: f32, poison: bool) -> Species {
+    Species { tier, look: Look { len, h, body, belly, fin, stripe, stripes, style }, speed, poison }
+}
+// style: 0 round, 1 shark, 2 puffer, 3 long, 4 angler
+const SPECIES: [Species; 8] = [
+    sp(1, 28., 0.45, rgb(170, 205, 215), rgb(235, 245, 250), rgb(120, 160, 180), rgb(90, 130, 160), 0, 0, 90., false),
+    sp(1, 30., 0.55, rgb(240, 90, 110), rgb(255, 200, 200), rgb(200, 50, 80), rgb(255, 240, 240), 1, 0, 80., false),
+    sp(2, 54., 0.62, rgb(250, 210, 50), rgb(255, 245, 180), rgb(60, 90, 200), rgb(40, 60, 140), 2, 0, 95., false),
+    sp(2, 60., 0.40, rgb(90, 150, 230), rgb(200, 225, 255), rgb(40, 80, 170), rgb(250, 250, 255), 0, 3, 110., false),
+    sp(3, 92., 0.55, rgb(150, 90, 200), rgb(220, 190, 240), rgb(100, 50, 160), rgb(255, 200, 60), 3, 0, 100., false),
+    sp(3, 100., 0.40, rgb(110, 150, 120), rgb(200, 215, 190), rgb(70, 100, 80), rgb(60, 80, 60), 4, 3, 120., false),
+    sp(4, 185., 0.36, rgb(110, 120, 140), rgb(220, 225, 230), rgb(80, 90, 110), rgb(60, 70, 90), 0, 1, 115., false),
+    sp(1, 34., 0.80, rgb(140, 200, 60), rgb(220, 250, 150), rgb(90, 150, 40), rgb(60, 100, 30), 0, 2, 60., true),
+];
+fn plen(t: u8) -> f32 { [0., 40., 66., 104.][t as usize] }
+
+struct Theme { top: Color, bot: Color, far: Color, mid: Color, sand: Color, kelp: Color, dark: bool, kind: u8 }
+const THEMES: [Theme; 4] = [
+    Theme { top: rgb(80, 200, 235), bot: rgb(20, 90, 150), far: rgb(50, 135, 180), mid: rgb(35, 100, 145), sand: rgb(225, 200, 140), kelp: rgb(60, 160, 90), dark: false, kind: 0 },
+    Theme { top: rgb(80, 170, 135), bot: rgb(15, 70, 60), far: rgb(45, 115, 95), mid: rgb(30, 80, 65), sand: rgb(150, 140, 90), kelp: rgb(80, 140, 50), dark: false, kind: 1 },
+    Theme { top: rgb(35, 90, 180), bot: rgb(5, 20, 70), far: rgb(25, 55, 125), mid: rgb(15, 35, 90), sand: rgb(70, 80, 120), kelp: rgb(40, 100, 150), dark: false, kind: 2 },
+    Theme { top: rgb(20, 35, 75), bot: rgb(2, 4, 15), far: rgb(18, 24, 50), mid: rgb(10, 12, 30), sand: rgb(40, 40, 60), kelp: rgb(30, 70, 90), dark: true, kind: 3 },
+];
+
+#[derive(Clone, Copy)]
+struct Level { name: &'static str, hero: usize, theme: usize, jelly: u8, mines: bool, poison: bool, boss: u8, timed: f32, story: &'static str }
+const fn lv(name: &'static str, hero: usize, theme: usize, jelly: u8, mines: bool, poison: bool, boss: u8, timed: f32, story: &'static str) -> Level {
+    Level { name, hero, theme, jelly, mines, poison, boss, timed, story }
+}
+const LEVELS: [Level; 11] = [
+    lv("Sunlit Shallows I", 0, 0, 0, false, false, 0, 0., "CHAPTER 1 - SUNLIT SHALLOWS|A storm called the Great Churn has shattered the Coral Crown and scattered its glowing shards across the sea. Without its light, raiders roam the reef. Kiko, the smallest fry of the Shallows, is done hiding. Eat, grow, and become strong enough to bring the Crown home!"),
+    lv("Sunlit Shallows II", 0, 0, 2, false, false, 0, 0., ""),
+    lv("Wreck Bay I", 0, 1, 0, true, false, 0, 0., "CHAPTER 2 - WRECK BAY|An old iron ship rests in the green bay, and forgotten sea-mines still bob around its hull. Kiko hears a shard glimmering inside the wreck. Mind the mines... and the spiky puffers that are not as tasty as they look."),
+    lv("Wreck Bay II", 0, 1, 1, true, true, 0, 0., ""),
+    lv("Pearl Rush", 0, 1, 0, false, false, 0, 40., "BONUS - PEARL RUSH|The oysters of the wreck are grateful! Grab every pearl and starfish you can before the tide turns."),
+    lv("Blue Hollow I", 1, 2, 2, false, true, 0, 0., "CHAPTER 3 - BLUE HOLLOW|The trail leads into a vast blue cavern, where Kiko meets Rhea, a scout who knows every tunnel. Rhea can puff a cloud of ink that leaves hunters lost and confused. Something big patrols these caves..."),
+    lv("Blue Hollow II", 1, 2, 2, true, true, 0, 0., ""),
+    lv("Rustfang's Lair", 1, 2, 0, false, false, 1, 0., "BOSS - RUSTFANG|The barracuda Rustfang hoards the second shard. When he lines up a charge - dodge! If he slams into the cave wall he gets dizzy. That is your moment to bite."),
+    lv("Midnight Trench I", 2, 3, 3, false, false, 0, 0., "CHAPTER 4 - MIDNIGHT TRENCH|The last shard sank into the black deep. Bramble, a warden fish with a crackling shock, joins the quest. Down here the only light is your own - stay close to it, and watch for glowing eyes."),
+    lv("Midnight Trench II", 2, 3, 2, true, true, 0, 0., ""),
+    lv("Gorgemaw's Abyss", 2, 3, 0, true, false, 2, 0., "FINAL BOSS - GORGEMAW|The ancient anglerfish Gorgemaw swallowed the final shard and uses its glow as a lure. Make it charge, make it crash, then bite! Shock stuns it, and old mines will hurt it too."),
+];
+const TA_LEVEL: Level = lv("Time Attack", 0, 0, 1, true, true, 0, 120., "");
+const VICTORY: &str = "THE CROWN SHINES AGAIN|With the final shard freed, the Coral Crown blazes back to life and light floods every corner of the sea. Kiko, Rhea and Bramble swim home as heroes - not the biggest fish in the ocean, but the bravest.";
+
+#[derive(Clone, Copy, PartialEq)]
+enum Scene { Menu, Chapters, Story, Play, Paused, LevelDone, GameOver, Victory }
+
+struct Player { pos: Vec2, vel: Vec2, dir: f32, tilt: f32, tier: u8, growth: f32, mouth: f32, phase: f32, invuln: f32, speed: f32, sick: f32, stung: f32, dash: f32, dead: f32 }
+struct Fish { sp: usize, pos: Vec2, vel: Vec2, dir: f32, speed: f32, phase: f32, mouth: f32, stun: f32, confused: f32, age: f32, alive: bool }
+struct Pickup { kind: u8, pos: Vec2, ph: f32, alive: bool }
+struct Jelly { pos: Vec2, ph: f32 }
+struct Mine { pos: Vec2, fuse: f32, alive: bool }
+struct Oyster { x: f32, t: f32, pearl: bool }
+struct Boss { kind: u8, pos: Vec2, vel: Vec2, dir: f32, hp: i32, maxhp: i32, state: u8, t: f32, target: Vec2, flash: f32, phase: f32, mouth: f32, confused: f32 }
+struct Part { pos: Vec2, vel: Vec2, life: f32, max: f32, size: f32, col: Color, kind: u8 }
+struct FText { pos: Vec2, s: String, life: f32, col: Color, size: f32 }
+
+// sound ids
+const S_EAT: usize = 0; const S_BIG: usize = 1; const S_POW: usize = 2; const S_DIE: usize = 3; const S_BOOM: usize = 4;
+const S_CHOMP: usize = 5; const S_CLICK: usize = 6; const S_HIT: usize = 7; const S_ZAP: usize = 8;
+
+struct Game {
+    scene: Scene, vw: f32, vh: f32, t: f32, block: f32,
+    level: usize, pending: usize, time_attack: bool, ta_hero: usize, hero: usize, theme: usize, ta_cycle: u32,
+    p: Player, fish: Vec<Fish>, pickups: Vec<Pickup>, jellies: Vec<Jelly>, mines: Vec<Mine>, oysters: Vec<Oyster>, boss: Option<Boss>,
+    parts: Vec<Part>, texts: Vec<FText>, bubbles: Vec<Vec3>, rings: Vec<(Vec2, f32, Color)>,
+    score: i64, level_start: i64, lives: i32, chomp: u8, chomp_lvl: u8, last_eat: f32, ability: f32,
+    freeze: f32, timer: f32, spawn_t: f32, pick_t: f32, mine_t: f32, lt: f32, shake: f32, done_t: f32,
+    target: Vec2, msg: (String, f32, Color), vignette: Texture2D, snd: Vec<Option<Sound>>, muted: bool, best_ta: i64,
+}
+
+fn wav(dur: f32, f: impl Fn(f32, &mut u32) -> f32) -> Vec<u8> {
+    let sr = 22050u32; let n = (dur * sr as f32) as u32; let mut seed = 12345u32;
+    let mut v = Vec::with_capacity(44 + n as usize * 2);
+    v.extend_from_slice(b"RIFF"); v.extend_from_slice(&(36 + n * 2).to_le_bytes()); v.extend_from_slice(b"WAVEfmt ");
+    v.extend_from_slice(&16u32.to_le_bytes()); v.extend_from_slice(&1u16.to_le_bytes()); v.extend_from_slice(&1u16.to_le_bytes());
+    v.extend_from_slice(&sr.to_le_bytes()); v.extend_from_slice(&(sr * 2).to_le_bytes()); v.extend_from_slice(&2u16.to_le_bytes());
+    v.extend_from_slice(&16u16.to_le_bytes()); v.extend_from_slice(b"data"); v.extend_from_slice(&(n * 2).to_le_bytes());
+    for i in 0..n {
+        let t = i as f32 / sr as f32;
+        let s = (f(t, &mut seed).clamp(-1., 1.) * 0.8 * 32767.) as i16;
+        v.extend_from_slice(&s.to_le_bytes());
+    }
+    v
+}
+fn noise(seed: &mut u32) -> f32 { *seed = seed.wrapping_mul(1664525).wrapping_add(1013904223); (*seed >> 9) as f32 / (1u32 << 23) as f32 * 2. - 1. }
+fn sweep(t: f32, f0: f32, f1: f32, dur: f32) -> f32 { let k = (f1 - f0) / dur; (2. * PI * (f0 * t + 0.5 * k * t * t)).sin() }
+
+async fn make_sounds() -> Vec<Option<Sound>> {
+    let defs: Vec<Vec<u8>> = vec![
+        wav(0.09, |t, _| sweep(t, 320., 900., 0.09) * (1. - t / 0.09)),
+        wav(0.16, |t, _| sweep(t, 160., 520., 0.16).signum() * 0.35 * (1. - t / 0.16)),
+        wav(0.36, |t, _| { let n = [523., 659., 784., 1047.][((t / 0.09) as usize).min(3)]; (2. * PI * n * t).sin() * 0.6 * (1. - t / 0.36) }),
+        wav(0.55, |t, _| { let ph = sweep(t, 600., 90., 0.55); ph * 0.6 * (1. - t / 0.55) }),
+        wav(0.6, |t, s| { noise(s) * (1. - t / 0.6).powi(2) }),
+        wav(0.5, |t, _| ([392., 494., 587.].iter().map(|f| (2. * PI * f * t).sin()).sum::<f32>() / 3.) * (1. - t / 0.5)),
+        wav(0.04, |t, _| (2. * PI * 1200. * t).sin() * (1. - t / 0.04)),
+        wav(0.22, |t, _| sweep(t, 220., 70., 0.22).signum() * 0.4 * (1. - t / 0.22)),
+        wav(0.3, |t, s| ((2. * PI * 1500. * t).sin() * (t * 60.).sin().abs() + noise(s) * 0.2) * (1. - t / 0.3)),
+    ];
+    let mut out = vec![];
+    for d in defs { out.push(load_sound_from_bytes(&d).await.ok()); }
+    out
+}
+
+// ---------- drawing helpers ----------
+fn xf(pos: Vec2, dir: f32, ang: f32, l: Vec2) -> Vec2 {
+    let x = l.x * dir; let (s, c) = ang.sin_cos();
+    pos + vec2(x * c - l.y * s, x * s + l.y * c)
+}
+fn fan(c: Vec2, pts: &[Vec2], col: Color) {
+    for i in 0..pts.len() { draw_triangle(c, pts[i], pts[(i + 1) % pts.len()], col); }
+}
+fn draw_star(c: Vec2, r: f32, rot: f32, col: Color) {
+    let mut pts = vec![];
+    for i in 0..10 { let a = rot + i as f32 * PI / 5. - PI / 2.; let rr = if i % 2 == 0 { r } else { r * 0.45 }; pts.push(c + vec2(a.cos(), a.sin()) * rr); }
+    fan(c, &pts, col);
+}
+
+const BASES: [u16; 6] = [24, 32, 48, 64, 96, 128];
+fn qs(size: f32) -> (u16, f32) { let b = *BASES.iter().find(|b| **b as f32 >= size).unwrap_or(&128); (b, size / b as f32) }
+fn mtext(s: &str, size: f32) -> TextDimensions { let (b, k) = qs(size); measure_text(s, None, b, k) }
+fn dtext(s: &str, x: f32, y: f32, size: f32, col: Color) { let (b, k) = qs(size); draw_text_ex(s, x, y, TextParams { font_size: b, font_scale: k, color: col, ..Default::default() }); }
+fn prewarm() { let all: String = (32u8..127).map(|c| c as char).collect(); for b in BASES { measure_text(&all, None, b, 1.0); } }
+fn text_c(s: &str, x: f32, y: f32, size: f32, col: Color) {
+    let d = mtext(s, size);
+    dtext(s, x - d.width / 2. + 2., y + 2., size, Color::new(0., 0., 0., 0.45 * col.a));
+    dtext(s, x - d.width / 2., y, size, col);
+}
+fn text_l(s: &str, x: f32, y: f32, size: f32, col: Color) {
+    dtext(s, x + 2., y + 2., size, Color::new(0., 0., 0., 0.45 * col.a));
+    dtext(s, x, y, size, col);
+}
+fn wrap(s: &str, width: f32, size: f32) -> Vec<String> {
+    let mut lines = vec![]; let mut cur = String::new();
+    for w in s.split_whitespace() {
+        let tryl = if cur.is_empty() { w.to_string() } else { format!("{} {}", cur, w) };
+        if mtext(&tryl, size).width > width && !cur.is_empty() { lines.push(cur); cur = w.to_string(); } else { cur = tryl; }
+    }
+    if !cur.is_empty() { lines.push(cur); }
+    lines
+}
+
+fn draw_fish(pos: Vec2, dir: f32, tilt: f32, phase: f32, mouth: f32, lk: &Look, alpha: f32, tint: Option<Color>) {
+    let l = lk.len; let h = l * lk.h; let ang = tilt * dir;
+    let p = |x: f32, y: f32| xf(pos, dir, ang, vec2(x, y));
+    let tc = |c: Color| { let c = match tint { Some(t) => mix(c, t, 0.55), None => c }; wa(c, alpha) };
+    let body = tc(lk.body); let fin = tc(lk.fin); let belly = tc(lk.belly);
+    let sw = phase.sin() * h * 0.2;
+    let tl = if lk.style == 3 { 0.62 } else { 0.66 };
+    let tb = p(-l * 0.40, 0.); let tm = p(-l * (tl - 0.08), sw * 0.8);
+    draw_triangle(tb, p(-l * tl, -h * 0.55 + sw), tm, fin);
+    draw_triangle(tb, tm, p(-l * tl, h * 0.55 + sw), fin);
+    if lk.style == 1 {
+        draw_triangle(p(-l * 0.08, -h * 0.4), p(-l * 0.02, -h * 1.0), p(l * 0.14, -h * 0.4), fin);
+    } else {
+        draw_triangle(p(-l * 0.28, -h * 0.4), p(-l * 0.08, -h * 0.75 + sw * 0.3), p(l * 0.14, -h * 0.42), fin);
+    }
+    draw_triangle(p(-l * 0.12, h * 0.4), p(-l * 0.22, h * 0.7 - sw * 0.3), p(0., h * 0.42), fin);
+    if lk.style == 2 {
+        for i in 0..12 { let a = i as f32 * PI / 6.; let r1 = h * 0.5; let r2 = h * 0.68;
+            draw_triangle(p(a.cos() * r1 * 0.95 - 0.06 * l * a.sin(), a.sin() * r1), p(a.cos() * r2, a.sin() * r2), p(a.cos() * r1 * 0.95 + 0.06 * l * a.sin(), a.sin() * r1), fin); }
+    }
+    let n = 24; let mut pts = Vec::with_capacity(n);
+    for i in 0..n {
+        let a = i as f32 / n as f32 * 2. * PI; let (s, c) = a.sin_cos();
+        let shape = match lk.style { 1 => 1.0 - 0.45 * c.max(0.), 4 => 1.0 + 0.25 * c, _ => 1.0 + 0.12 * c };
+        let xs = if lk.style == 1 { 1.0 + 0.08 * c.max(0.) } else { 1.0 };
+        pts.push(p(c * l * 0.5 * xs, s * h * 0.5 * shape));
+    }
+    fan(p(0., 0.), &pts, body);
+    let mut bp = Vec::with_capacity(13);
+    for i in 0..=12 { let a = i as f32 / 12. * PI; bp.push(p(a.cos() * l * 0.40, h * 0.10 + a.sin() * h * 0.30)); }
+    fan(p(0., h * 0.12), &bp, belly);
+    for k in 0..lk.stripes {
+        let x = l * (0.16 - k as f32 * 0.15); let r = (x / (l * 0.5)).clamp(-1., 1.);
+        let hh = h * 0.47 * (1. - r * r).sqrt();
+        draw_line(p(x, -hh).x, p(x, -hh).y, p(x, hh).x, p(x, hh).y, l * 0.055, tc(lk.stripe));
+    }
+    let pf = (phase * 1.7).sin();
+    draw_triangle(p(l * 0.06, h * 0.05), p(-l * 0.14, h * (0.22 + 0.12 * pf)), p(-l * 0.04, -h * 0.02), wa(fin, 0.85));
+    if lk.style == 4 {
+        let b = p(l * 0.22, -h * 0.48); let tip = p(l * 0.55, -h * 0.9 + (phase * 0.5).sin() * 4.);
+        draw_line(b.x, b.y, tip.x, tip.y, 3., fin);
+        draw_circle(tip.x, tip.y, 14., wa(rgb(255, 240, 150), 0.3 * alpha));
+        draw_circle(tip.x, tip.y, 7., wa(rgb(255, 250, 200), alpha));
+    }
+    let e = p(l * 0.28, -h * 0.12); let er = (h * 0.12).max(2.5);
+    draw_circle(e.x, e.y, er, wa(WHITE, alpha));
+    draw_circle(e.x + dir * er * 0.3, e.y, er * 0.6, wa(BLACK, alpha));
+    draw_circle(e.x + dir * er * 0.1, e.y - er * 0.35, er * 0.22, wa(WHITE, alpha));
+    if mouth > 0.05 {
+        let m = mouth.min(1.);
+        let nose = p(l * 0.52, h * 0.06);
+        let a = p(l * 0.30, h * 0.06 - h * 0.24 * m); let b = p(l * 0.30, h * 0.06 + h * 0.24 * m);
+        draw_triangle(nose, a, b, wa(rgb(90, 10, 30), alpha));
+        if lk.style == 1 || lk.style == 3 || lk.style == 4 {
+            for k in 0..3 { let fx = 0.33 + k as f32 * 0.055;
+                draw_triangle(p(l * fx, h * 0.06 - h * 0.2 * m * (0.52 - fx) / 0.22), p(l * (fx + 0.025), h * 0.06 - h * 0.08 * m), p(l * (fx + 0.05), h * 0.06 - h * 0.2 * m * (0.47 - fx) / 0.22), wa(WHITE, alpha)); }
+        }
+    } else {
+        let a = p(l * 0.48, h * 0.1); let b = p(l * 0.38, h * 0.13);
+        draw_line(a.x, a.y, b.x, b.y, (l * 0.025).max(1.2), wa(rgb(60, 20, 30), alpha * 0.7));
+    }
+}
+
+fn hero_look(h: usize, tier: u8) -> Look {
+    let hd = &HEROES[h];
+    Look { len: plen(tier), h: [0.55, 0.5, 0.6][h], body: hd.body, belly: hd.belly, fin: hd.fin, stripe: hd.stripe, stripes: [2, 1, 3][h], style: 0 }
+}
+fn boss_look(kind: u8) -> Look {
+    if kind == 1 { Look { len: 290., h: 0.3, body: rgb(160, 110, 80), belly: rgb(225, 205, 180), fin: rgb(130, 70, 50), stripe: rgb(100, 60, 40), stripes: 5, style: 3 } }
+    else { Look { len: 330., h: 0.62, body: rgb(70, 55, 85), belly: rgb(120, 100, 130), fin: rgb(50, 35, 65), stripe: rgb(90, 70, 100), stripes: 0, style: 4 } }
+}
+
+fn hn(x: f32) -> f32 { (x * 0.013).sin() * 0.5 + (x * 0.031 + 1.7).sin() * 0.3 + (x * 0.071 + 0.4).sin() * 0.2 }
+
+impl Game {
+    async fn new() -> Game {
+        let n = 256u16; let mut img = Image::gen_image_color(n, n, Color::new(0., 0., 0., 0.));
+        for y in 0..n { for x in 0..n {
+            let d = vec2(x as f32 - 128., y as f32 - 128.).length() / 128.;
+            let t = ((d - 0.35) / 0.65).clamp(0., 1.); let a = t * t * (3. - 2. * t) * 0.96;
+            img.set_pixel(x as u32, y as u32, Color::new(0., 0., 0., a));
+        } }
+        prewarm(); let vignette = Texture2D::from_image(&img); vignette.set_filter(FilterMode::Linear);
+        let mut g = Game {
+            scene: Scene::Menu, vw: 1280., vh: 720., t: 0., block: 0., level: 0, pending: 0, time_attack: false, ta_hero: 0, hero: 0, theme: 0, ta_cycle: 0,
+            p: Player { pos: vec2(640., 360.), vel: Vec2::ZERO, dir: 1., tilt: 0., tier: 1, growth: 0., mouth: 0., phase: 0., invuln: 0., speed: 0., sick: 0., stung: 0., dash: 0., dead: 0. },
+            fish: vec![], pickups: vec![], jellies: vec![], mines: vec![], oysters: vec![], boss: None, parts: vec![], texts: vec![], bubbles: vec![], rings: vec![],
+            score: 0, level_start: 0, lives: 3, chomp: 0, chomp_lvl: 0, last_eat: 9., ability: 0., freeze: 0., timer: 0., spawn_t: 0., pick_t: 5., mine_t: 6., lt: 0., shake: 0., done_t: 0.,
+            target: vec2(640., 360.), msg: (String::new(), 0., WHITE), vignette, snd: vec![], muted: false, best_ta: 0,
+        };
+        for _ in 0..40 { g.bubbles.push(vec3(rf(0., 2400.), rf(0., 1400.), rf(1.5, 5.))); }
+        g.snd = make_sounds().await;
+        g
+    }
+    fn sfx(&self, i: usize) { if self.muted { return; } if let Some(Some(s)) = self.snd.get(i) { play_sound(s, PlaySoundParams { looped: false, volume: 0.45 }); } }
+    fn cur(&self) -> Level { if self.time_attack { TA_LEVEL } else { LEVELS[self.level] } }
+    fn mouse(&self) -> Vec2 { let (x, y) = mouse_position(); vec2(x * self.vw / screen_width(), y * self.vh / screen_height()) }
+    fn ab_center(&self) -> Vec2 { vec2(self.vw - 84., self.vh - 84.) }
+    fn floor_y(&self) -> f32 { self.vh - 40. }
+    fn say(&mut self, s: &str, c: Color) { self.msg = (s.to_string(), 1.8, c); }
+    fn ftext(&mut self, pos: Vec2, s: String, c: Color, size: f32) { self.texts.push(FText { pos, s, life: 1.1, col: c, size }); }
+    fn burst(&mut self, pos: Vec2, n: usize, col: Color, spd: f32, kind: u8) {
+        for _ in 0..n { let a = rf(0., 2. * PI); let v = rf(0.3, 1.) * spd;
+            self.parts.push(Part { pos, vel: vec2(a.cos(), a.sin()) * v, life: rf(0.4, 0.9), max: 0.9, size: rf(2., 6.), col, kind }); }
+    }
+    fn go(&mut self, s: Scene) { self.scene = s; self.block = 0.25; }
+
+    fn start_level(&mut self, idx: usize) {
+        if !self.time_attack { self.level = idx; }
+        let l = self.cur();
+        self.hero = if self.time_attack { self.ta_hero } else { l.hero };
+        self.theme = l.theme;
+        self.fish.clear(); self.pickups.clear(); self.jellies.clear(); self.mines.clear(); self.oysters.clear(); self.parts.clear(); self.texts.clear(); self.rings.clear();
+        let boss = l.boss > 0;
+        self.p = Player { pos: vec2(self.vw / 2., self.vh / 2.), vel: Vec2::ZERO, dir: 1., tilt: 0., tier: if boss { 3 } else { 1 }, growth: if boss { GOAL } else { 0. }, mouth: 0., phase: 0., invuln: 2., speed: 0., sick: 0., stung: 0., dash: 0., dead: 0. };
+        self.target = self.p.pos;
+        for _ in 0..l.jelly { self.jellies.push(Jelly { pos: vec2(rf(150., self.vw - 150.), rf(HUD_H + 100., self.vh - 120.)), ph: rf(0., 6.) }); }
+        if !boss { let n = if l.timed > 0. && !self.time_attack { 3 } else { 1 + ri(0, 2) };
+            for i in 0..n { self.oysters.push(Oyster { x: self.vw * (i as f32 + 0.5) / n as f32 + rf(-60., 60.), t: rf(0., 7.), pearl: true }); } }
+        self.boss = if boss { let k = l.boss; Some(Boss { kind: k, pos: vec2(self.vw - 220., self.vh * 0.55), vel: Vec2::ZERO, dir: -1., hp: if k == 1 { 6 } else { 9 }, maxhp: if k == 1 { 6 } else { 9 }, state: 0, t: 3., target: Vec2::ZERO, flash: 0., phase: 0., mouth: 0., confused: 0. }) } else { None };
+        self.chomp = 0; self.chomp_lvl = 0; self.last_eat = 9.; self.ability = 0.35; self.freeze = 0.;
+        self.timer = l.timed; self.spawn_t = 0.5; self.pick_t = rf(5., 8.); self.mine_t = rf(4., 7.); self.lt = 0.; self.done_t = 0.; self.ta_cycle = 0;
+        self.level_start = self.score;
+        for _ in 0..6 { self.spawn_fish(true); }
+        let name = l.name.to_uppercase(); self.say(&name, rgb(255, 240, 180));
+        self.go(Scene::Play);
+    }
+    fn begin(&mut self, idx: usize) {
+        if !self.time_attack && !LEVELS[idx].story.is_empty() { self.pending = idx; self.go(Scene::Story); } else { self.start_level(idx); }
+    }
+
+    fn spawn_fish(&mut self, initial: bool) {
+        let l = self.cur(); let pt = self.p.tier; let r = rf(0., 1.);
+        let bonus = l.timed > 0. && !self.time_attack;
+        let tier: u8 = if l.boss > 0 || bonus { if r < 0.7 { 1 } else { 2 } } else {
+            let late = if self.time_attack { (self.lt / 120.).min(0.08) } else { 0. };
+            match pt { 1 => if r < 0.68 - late { 1 } else if r < 0.87 { 2 } else if r < 0.96 { 3 } else { 4 },
+                       2 => if r < 0.38 { 1 } else if r < 0.74 - late { 2 } else if r < 0.92 { 3 } else { 4 },
+                       _ => if r < 0.25 { 1 } else if r < 0.52 { 2 } else if r < 0.86 - late { 3 } else { 4 } } };
+        let spi = match tier { 1 => if l.poison && rf(0., 1.) < 0.2 { 7 } else { ri(0, 2) }, 2 => 2 + ri(0, 2), 3 => 4 + ri(0, 2), _ => 6 };
+        let s = SPECIES[spi]; let left = rf(0., 1.) < 0.5; let dir = if left { 1. } else { -1. };
+        let danger = s.tier > pt;
+        let (x, y) = if initial && !danger { (rf(60., self.vw - 60.), rf(HUD_H + 60., self.vh - 80.)) } else {
+            let m = if danger && !initial { 280. + s.look.len } else { s.look.len }; (if left { -m } else { self.vw + m }, rf(HUD_H + 50., self.vh - 70.)) };
+        if initial && danger { return; }
+        let speed = s.speed * rf(0.8, 1.25);
+        self.fish.push(Fish { sp: spi, pos: vec2(x, y), vel: vec2(dir * speed, 0.), dir, speed, phase: rf(0., 6.), mouth: 0., stun: 0., confused: 0., age: 0., alive: true });
+    }
+
+    fn kill_player(&mut self) {
+        if self.p.dead > 0. || self.p.invuln > 0. { return; }
+        self.lives -= 1; self.p.dead = 1.6; let pos = self.p.pos;
+        self.burst(pos, 26, rgb(255, 255, 255), 220., 0); self.burst(pos, 14, HEROES[self.hero].body, 160., 1);
+        self.sfx(S_DIE); self.shake = 0.4; self.chomp = 0; self.chomp_lvl = 0;
+    }
+
+    fn on_eat(&mut self, spi: usize, pos: Vec2) {
+        let s = SPECIES[spi]; self.p.mouth = 1.0;
+        self.burst(pos, 8, Color::new(1., 1., 1., 0.8), 90., 0);
+        if s.poison {
+            self.p.sick = 4.; self.p.growth = (self.p.growth - 2.).max(0.); self.chomp = 0; self.chomp_lvl = 0;
+            self.ftext(pos, "YUCK! Poison".into(), rgb(170, 255, 80), 28.); self.sfx(S_ZAP); return;
+        }
+        self.last_eat = 0.; self.chomp += 1;
+        if self.chomp >= 5 {
+            self.chomp = 0;
+            if self.chomp_lvl < 2 { self.chomp_lvl += 1; let m = if self.chomp_lvl == 1 { "CHOMP FRENZY x2!" } else { "MEGA CHOMP x3!" }; self.say(m, rgb(255, 210, 60)); }
+            else { self.score += 500; self.ftext(pos - vec2(0., 30.), "+500 STREAK".into(), rgb(255, 210, 60), 30.); }
+            self.sfx(S_CHOMP);
+        }
+        let mult = 1 + self.chomp_lvl as i64;
+        let pts = [0, 10, 25, 50, 100][s.tier as usize] * mult;
+        self.score += pts;
+        let col = if mult > 1 { rgb(255, 210, 60) } else { WHITE };
+        self.ftext(pos, format!("+{}", pts), col, 26. + s.tier as f32 * 4.);
+        self.ability = (self.ability + 0.125).min(1.);
+        if s.tier >= 2 { self.sfx(S_BIG) } else { self.sfx(S_EAT) }
+        self.add_growth(s.tier as f32);
+    }
+    fn add_growth(&mut self, g: f32) {
+        let l = self.cur(); if l.boss > 0 || (l.timed > 0. && !self.time_attack) { return; }
+        self.p.growth += g;
+        let nt = if self.p.growth >= T3 { 3 } else if self.p.growth >= T2 { 2 } else { 1 };
+        if nt > self.p.tier { self.p.tier = nt; self.say("YOU GREW!", rgb(140, 255, 160)); self.sfx(S_POW); self.p.invuln = self.p.invuln.max(1.); let pp = self.p.pos; self.burst(pp, 20, rgb(255, 255, 200), 200., 2); }
+        if self.p.growth >= GOAL {
+            if self.time_attack {
+                self.score += 2000; self.ta_cycle += 1; self.say("MAX SIZE! +2000 - NEW REGION", rgb(255, 210, 60));
+                self.p.growth = 0.; self.p.tier = 1; self.theme = (self.ta_cycle as usize) % 4; self.sfx(S_CHOMP);
+                for f in self.fish.iter_mut() { if SPECIES[f.sp].tier > 1 { f.confused = 6.; } }
+            } else if self.done_t <= 0. { self.done_t = 1.2; self.say("LEVEL CLEAR!", rgb(255, 230, 120)); self.sfx(S_CHOMP); }
+        }
+    }
+
+    fn use_ability(&mut self) {
+        if self.ability < 1. || self.p.dead > 0. { return; }
+        self.ability = 0.; let pos = self.p.pos; let ab = HEROES[self.hero].ability;
+        match ab {
+            Ability::Dash => { self.p.dash = 0.7; self.p.invuln = self.p.invuln.max(0.75); self.burst(pos, 16, rgb(255, 230, 150), 260., 2); }
+            Ability::Ink => {
+                for f in self.fish.iter_mut() { if f.pos.distance(pos) < 500. { f.confused = 5.; } }
+                if let Some(b) = self.boss.as_mut() { b.confused = 4.; if b.state == 1 || b.state == 2 { b.state = 0; b.t = 3.; } }
+                for _ in 0..40 { let a = rf(0., 2. * PI); let v = rf(20., 160.);
+                    self.parts.push(Part { pos, vel: vec2(a.cos(), a.sin()) * v, life: rf(1.2, 2.2), max: 2.2, size: rf(14., 34.), col: rgb(40, 20, 60), kind: 3 }); }
+            }
+            Ability::Shock => {
+                for f in self.fish.iter_mut() { if f.pos.distance(pos) < 300. { f.stun = 3.; } }
+                if let Some(b) = self.boss.as_mut() { if b.pos.distance(pos) < 380. && b.state != 4 { b.state = 3; b.t = 2.4; b.vel *= 0.2; } }
+                self.rings.push((pos, 0., rgb(140, 220, 255))); self.shake = 0.2;
+            }
+        }
+        self.say(HEROES[self.hero].ab, rgb(160, 230, 255)); self.sfx(S_ZAP);
+    }
+
+    fn explode(&mut self, i: usize) {
+        let pos = self.mines[i].pos; self.mines[i].alive = false;
+        self.burst(pos, 40, rgb(255, 180, 60), 300., 1); self.burst(pos, 20, rgb(255, 255, 255), 200., 0);
+        self.rings.push((pos, 0., rgb(255, 160, 60))); self.sfx(S_BOOM); self.shake = 0.5;
+        for f in self.fish.iter_mut() { if f.pos.distance(pos) < 140. { f.alive = false; } }
+        if self.p.dead <= 0. && self.p.pos.distance(pos) < 120. { self.kill_player(); }
+        let mut hit = false;
+        if let Some(b) = self.boss.as_mut() { if b.state != 4 && b.pos.distance(pos) < 200. { hit = true; } }
+        if hit { self.damage_boss(true); }
+    }
+    fn damage_boss(&mut self, mine: bool) {
+        let mult = 1 + self.chomp_lvl as i64; let pp = self.p.pos;
+        let Some(b) = self.boss.as_mut() else { return };
+        b.hp -= 1; b.flash = 0.35; let bp = b.pos;
+        if b.hp <= 0 { b.state = 4; b.t = 2.6; } else { b.state = 3; b.t = if mine { 2.2 } else { 0.6 }; if !mine { b.vel = (bp - pp).normalize_or_zero() * 320.; } }
+        let dead = b.hp <= 0;
+        self.score += 500 * mult; self.ftext(bp - vec2(0., 60.), format!("+{}", 500 * mult), rgb(255, 120, 90), 36.);
+        self.burst(bp, 24, rgb(255, 120, 90), 240., 1); self.sfx(S_HIT); self.shake = 0.3;
+        if dead { self.say("BOSS DEFEATED!", rgb(255, 230, 120)); self.sfx(S_CHOMP); }
+    }
+
+    fn update_play(&mut self, dt: f32) {
+        let l = self.cur(); self.lt += dt;
+        let m = self.mouse(); let clicked = is_mouse_button_pressed(MouseButton::Left) && self.block <= 0.;
+        if is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::P) || (clicked && Rect::new(self.vw - 66., 8., 56., 56.).contains(m)) { self.sfx(S_CLICK); self.go(Scene::Paused); return; }
+        let abc = self.ab_center(); let on_ab = m.distance(abc) < 66.;
+        if is_key_pressed(KeyCode::Space) || is_mouse_button_pressed(MouseButton::Right) || (clicked && on_ab) { self.use_ability(); }
+        if !on_ab && m.y > HUD_H { self.target = m; }
+        let (vw, vh, fy) = (self.vw, self.vh, self.floor_y());
+        // timers
+        self.freeze -= dt; self.shake = (self.shake - dt).max(0.); self.last_eat += dt;
+        if self.last_eat > 2.6 && (self.chomp > 0 || self.chomp_lvl > 0) { self.chomp = 0; self.chomp_lvl = 0; }
+        if self.done_t > 0. { self.done_t -= dt; if self.done_t <= 0. { self.sfx(S_POW); self.go(Scene::LevelDone); return; } }
+        if l.timed > 0. {
+            self.timer -= dt;
+            if self.timer <= 0. { self.timer = 0.; if self.time_attack { self.best_ta = self.best_ta.max(self.score); self.go(Scene::GameOver); } else { self.go(Scene::LevelDone); } self.sfx(S_CHOMP); return; }
+        }
+        // player
+        {
+            let p = &mut self.p;
+            p.mouth = (p.mouth - dt * 3.).max(0.); p.invuln -= dt; p.speed -= dt; p.sick -= dt; p.stung -= dt; p.dash -= dt;
+            if p.dead > 0. {
+                p.dead -= dt;
+                if p.dead <= 0. {
+                    if self.lives <= 0 { if self.time_attack { self.best_ta = self.best_ta.max(self.score); } self.go(Scene::GameOver); return; }
+                    p.pos = vec2(vw / 2., HUD_H + 80.); p.vel = Vec2::ZERO; p.invuln = 3.; self.target = p.pos;
+                }
+            } else {
+                let mut maxs: f32 = 440.; if p.speed > 0. { maxs *= 1.45; } if p.dash > 0. { maxs *= 2.4; } if p.sick > 0. { maxs *= 0.55; }
+                if p.stung > 0. { p.vel *= 1. - (dt * 3.).min(1.); } else {
+                    let d = self.target - p.pos; let len = d.length();
+                    let mut desired = if len > 4. { d / len * maxs.min(len * 6.) } else { Vec2::ZERO };
+                    if p.dash > 0. && desired.length() < maxs * 0.5 { desired = vec2(p.dir * maxs, 0.); }
+                    p.vel += (desired - p.vel) * (1. - (-8. * dt).exp());
+                }
+                p.pos += p.vel * dt;
+                p.pos.x = p.pos.x.clamp(20., vw - 20.); p.pos.y = p.pos.y.clamp(HUD_H + 20., fy - 10.);
+                if p.vel.x.abs() > 15. { p.dir = p.vel.x.signum(); }
+                let tt = (p.vel.y / (p.vel.x.abs() + 120.)).atan().clamp(-0.6, 0.6);
+                p.tilt += (tt - p.tilt) * (dt * 8.).min(1.);
+                p.phase += dt * (6. + p.vel.length() * 0.02);
+            }
+        }
+        // spawning
+        let bonus = l.timed > 0. && !self.time_attack;
+        self.spawn_t -= dt;
+        if self.spawn_t <= 0. {
+            self.spawn_t = rf(0.45, 1.0) * if l.boss > 0 { 1.8 } else if bonus { 2.0 } else { 1.0 };
+            if self.fish.len() < 22 { self.spawn_fish(false); }
+        }
+        self.pick_t -= dt;
+        if self.pick_t <= 0. {
+            self.pick_t = if bonus { rf(0.25, 0.45) } else { rf(6., 10.) };
+            let r = rf(0., 1.);
+            let kind = if bonus { if r < 0.7 { 0 } else { 1 } } else if r < 0.35 { 1 } else if r < 0.55 { 0 } else if r < 0.75 { 2 } else if r < 0.9 { 4 } else { 3 };
+            self.pickups.push(Pickup { kind, pos: vec2(rf(80., vw - 80.), vh + 30.), ph: rf(0., 6.), alive: true });
+        }
+        if l.mines && (!self.time_attack || self.lt > 30.) {
+            self.mine_t -= dt;
+            if self.mine_t <= 0. { self.mine_t = rf(5., 9.) * if l.boss > 0 { 0.7 } else { 1. }; self.mines.push(Mine { pos: vec2(rf(100., vw - 100.), HUD_H - 20.), fuse: 5., alive: true }); }
+        }
+        // fish
+        let ptier = self.p.tier; let ppos = self.p.pos; let palive = self.p.dead <= 0.; let frozen = self.freeze > 0.;
+        for f in self.fish.iter_mut() {
+            let s = SPECIES[f.sp];
+            f.phase += dt * (6. + f.vel.length() * 0.03); f.mouth = (f.mouth - dt * 3.).max(0.); f.age += dt; f.confused -= dt;
+            if frozen || f.stun > 0. { f.stun -= dt; continue; }
+            let danger = s.tier > ptier; let onscreen = f.pos.x > 0. && f.pos.x < vw;
+            let mut v = vec2(f.dir * f.speed, (f.phase * 0.25).sin() * 25.);
+            if palive && onscreen && f.age < 22. && f.confused <= 0. {
+                let to = ppos - f.pos; let d = to.length();
+                if danger && d < 430. { v = to.normalize_or_zero() * f.speed * 1.4; }
+                else if !danger && d < 140. { v += -to.normalize_or_zero() * f.speed * 0.9; }
+            }
+            if f.confused > 0. { v = vec2(f.dir * f.speed * 0.5, (f.phase * 0.7).sin() * 70.); }
+            f.vel = f.vel.lerp(v, (dt * 3.).min(1.)); f.pos += f.vel * dt;
+            f.pos.y = f.pos.y.clamp(HUD_H + 20., fy - 15.);
+            if f.vel.x.abs() > 8. { f.dir = f.vel.x.signum(); }
+        }
+        self.fish.retain(|f| f.alive && f.pos.x > -700. && f.pos.x < vw + 700.);
+        // collisions with fish
+        if palive {
+            let pl = plen(ptier); let mouth = ppos + vec2(self.p.dir * pl * 0.42, 0.);
+            let mut eaten = vec![]; let mut killed = false;
+            for (i, f) in self.fish.iter_mut().enumerate() {
+                let s = SPECIES[f.sp];
+                if s.tier <= ptier { if mouth.distance(f.pos) < s.look.len * 0.4 + pl * 0.2 { f.alive = false; eaten.push((f.sp, f.pos)); let _ = i; } }
+                else if self.p.invuln <= 0. && f.stun <= 0. && !frozen {
+                    let fm = f.pos + vec2(f.dir * s.look.len * 0.4, 0.);
+                    if fm.distance(ppos) < pl * 0.35 + s.look.len * 0.12 { f.mouth = 1.; killed = true; }
+                }
+            }
+            for (s, p) in eaten { self.on_eat(s, p); }
+            if killed { self.kill_player(); }
+        }
+        // jellies
+        for j in self.jellies.iter_mut() { j.ph += dt; j.pos.y -= dt * (18. + (j.ph * 2.).sin() * 30.); j.pos.x += (j.ph * 0.5).sin() * dt * 20.; if j.pos.y < HUD_H - 60. { j.pos.y = vh + 60.; j.pos.x = rf(100., vw - 100.); } }
+        if self.p.dead <= 0. && self.p.invuln <= 0. && self.p.stung <= 0. {
+            let pl = plen(self.p.tier);
+            if let Some(j) = self.jellies.iter().find(|j| j.pos.distance(self.p.pos) < 30. + pl * 0.3) {
+                let away = (self.p.pos - j.pos).normalize_or_zero();
+                self.p.stung = 1.3; self.p.vel = away * 350.; self.p.invuln = 1.6; self.chomp = 0;
+                let pp = self.p.pos; self.ftext(pp, "ZAP!".into(), rgb(255, 140, 220), 32.); self.sfx(S_ZAP); self.burst(pp, 12, rgb(255, 160, 230), 150., 2);
+            }
+        }
+        // mines
+        let mut boom = vec![];
+        let bosspos = self.boss.as_ref().filter(|b| b.state == 2).map(|b| b.pos);
+        for (i, mn) in self.mines.iter_mut().enumerate() {
+            if mn.pos.y < fy - 30. { mn.pos.y += dt * 45.; } else { mn.fuse -= dt; if mn.fuse <= 0. { boom.push(i); continue; } }
+            if self.p.dead <= 0. && mn.pos.distance(self.p.pos) < 26. + plen(self.p.tier) * 0.3 { boom.push(i); continue; }
+            if let Some(bp) = bosspos { if mn.pos.distance(bp) < 120. { boom.push(i); continue; } }
+            if self.fish.iter().any(|f| SPECIES[f.sp].tier >= 3 && f.pos.distance(mn.pos) < 40.) { boom.push(i); }
+        }
+        for i in boom { if self.mines[i].alive { self.explode(i); } }
+        self.mines.retain(|m| m.alive);
+        // oysters
+        let pm = self.p.pos + vec2(self.p.dir * plen(self.p.tier) * 0.42, 0.);
+        let mut pearl_at = None;
+        for o in self.oysters.iter_mut() {
+            let prev = o.t % 7.; o.t += dt; if o.t % 7. < prev { o.pearl = true; }
+            let open = o.t % 7. > 4.2;
+            if open && o.pearl && palive && pm.distance(vec2(o.x, fy - 14.)) < 30. + plen(self.p.tier) * 0.15 { o.pearl = false; pearl_at = Some(vec2(o.x, fy - 14.)); }
+        }
+        if let Some(pp) = pearl_at { let pts = 250 * (1 + self.chomp_lvl as i64); self.score += pts; self.ftext(pp - vec2(0., 20.), format!("PEARL +{}", pts), rgb(240, 240, 255), 30.); self.sfx(S_POW); self.burst(pp, 14, WHITE, 120., 2); self.add_growth(1.); }
+        // pickups
+        let mut got = vec![];
+        for (i, k) in self.pickups.iter_mut().enumerate() {
+            k.ph += dt; k.pos.y -= dt * 60.; k.pos.x += (k.ph * 2.).sin() * dt * 30.;
+            if k.pos.y < HUD_H - 40. { k.alive = false; }
+            if palive && k.alive && k.pos.distance(self.p.pos) < 26. + plen(self.p.tier) * 0.35 { k.alive = false; got.push(i); }
+        }
+        for i in got {
+            let (kind, pos) = (self.pickups[i].kind, self.pickups[i].pos);
+            self.burst(pos, 12, Color::new(0.8, 0.95, 1., 0.9), 120., 0); self.sfx(S_POW);
+            let mult = 1 + self.chomp_lvl as i64;
+            match kind {
+                0 => { self.score += 50 * mult; self.ftext(pos, format!("+{}", 50 * mult), WHITE, 26.); }
+                1 => { self.score += 100 * mult; self.ftext(pos, format!("STAR +{}", 100 * mult), rgb(255, 200, 80), 28.); self.add_growth(2.); }
+                2 => { self.p.speed = 7.; self.ftext(pos, "SPEED UP!".into(), rgb(120, 255, 200), 28.); }
+                3 => { self.lives += 1; self.ftext(pos, "EXTRA LIFE!".into(), rgb(255, 120, 160), 30.); }
+                _ => { self.freeze = 5.; self.ftext(pos, "FREEZE!".into(), rgb(160, 220, 255), 30.); }
+            }
+        }
+        self.pickups.retain(|k| k.alive);
+        // boss
+        self.update_boss(dt);
+        // fx
+        for pt in self.parts.iter_mut() { pt.life -= dt; pt.pos += pt.vel * dt; pt.vel *= 1. - (dt * 2.).min(1.); if pt.kind == 0 { pt.vel.y -= dt * 40.; } }
+        self.parts.retain(|p| p.life > 0.);
+        for t in self.texts.iter_mut() { t.life -= dt; t.pos.y -= dt * 50.; }
+        self.texts.retain(|t| t.life > 0.);
+        for r in self.rings.iter_mut() { r.1 += dt; }
+        self.rings.retain(|r| r.1 < 0.6);
+        self.msg.1 -= dt;
+    }
+
+    fn update_boss(&mut self, dt: f32) {
+        let (vw, fy) = (self.vw, self.floor_y()); let ppos = self.p.pos; let palive = self.p.dead <= 0.;
+        let pl = plen(self.p.tier); let pmouth = ppos + vec2(self.p.dir * pl * 0.42, 0.);
+        let mut kill = false; let mut bite = false; let mut crash = false; let mut done = false;
+        if let Some(b) = self.boss.as_mut() {
+            let bl = boss_look(b.kind).len; let missing = (b.maxhp - b.hp) as f32;
+            b.t -= dt; b.flash -= dt; b.confused -= dt; b.phase += dt * 5.; b.mouth = (b.mouth - dt * 2.).max(0.);
+            match b.state {
+                0 => {
+                    let to = ppos - b.pos;
+                    let desired = if b.confused > 0. || !palive { vec2(b.dir * 80., (b.phase * 0.3).sin() * 50.) } else { to.normalize_or_zero() * (110. + 14. * missing) };
+                    b.vel = b.vel.lerp(desired, (dt * 2.).min(1.));
+                    if to.x.abs() > 40. && b.confused <= 0. { b.dir = to.x.signum(); }
+                    if b.t <= 0. && b.confused <= 0. && palive { b.state = 1; b.t = 0.9 - missing * 0.04; b.target = ppos; b.mouth = 1.; }
+                }
+                1 => { b.vel *= 1. - (dt * 6.).min(1.); b.dir = (b.target.x - b.pos.x).signum(); if b.t <= 0. { b.state = 2; let d = (b.target - b.pos).normalize_or_zero(); b.vel = d * (640. + 45. * missing); b.t = 2.2; } }
+                2 => { b.mouth = 1.; if b.t <= 0. { b.state = 0; b.t = 2.; } }
+                3 => { b.vel *= 1. - (dt * 3.).min(1.); if b.t <= 0. { b.state = 0; b.t = rf(1.8, 3.2) - missing * 0.1; } }
+                _ => { b.vel = vec2(0., 40.); if b.t <= 0. { done = true; } }
+            }
+            b.pos += b.vel * dt;
+            let (minx, maxx, miny, maxy) = (bl * 0.35, vw - bl * 0.35, HUD_H + bl * boss_look(b.kind).h * 0.5 + 60., fy - 40.);
+            let hitwall = b.pos.x < minx || b.pos.x > maxx || b.pos.y < miny || b.pos.y > maxy;
+            b.pos.x = b.pos.x.clamp(minx, maxx); b.pos.y = b.pos.y.clamp(miny, maxy);
+            if b.state == 2 && hitwall { b.state = 3; b.t = 2.6; b.vel = -b.vel * 0.2; crash = true; }
+            let bmouth = b.pos + vec2(b.dir * bl * 0.45, bl * 0.03);
+            if palive && b.state < 3 && bmouth.distance(ppos) < 40. + pl * 0.3 { kill = true; b.mouth = 1.; }
+            if palive && b.state == 3 && b.flash <= 0. && (pmouth - b.pos).abs().x < bl * 0.42 && (pmouth.y - b.pos.y).abs() < bl * boss_look(b.kind).h * 0.45 { bite = true; }
+            for f in self.fish.iter_mut() { if b.state < 3 && f.pos.distance(bmouth) < 40. { f.alive = false; b.mouth = 1.; } }
+        }
+        if crash { self.shake = 0.5; self.sfx(S_BOOM); let bp = self.boss.as_ref().unwrap().pos; self.ftext(bp - vec2(0., 80.), "DIZZY! BITE NOW!".into(), rgb(255, 240, 120), 34.); self.burst(bp, 20, rgb(200, 200, 200), 200., 0); }
+        if kill && self.p.invuln <= 0. { self.kill_player(); }
+        if bite { self.p.mouth = 1.; self.damage_boss(false); }
+        if done { self.boss = None; self.go(Scene::LevelDone); self.sfx(S_POW); }
+    }
+
+    // ---------- drawing ----------
+    fn draw_bg(&self, th: usize, px: f32) {
+        let t = &THEMES[th]; let (vw, vh) = (self.vw, self.vh); let tm = self.t;
+        let bands = 24;
+        for i in 0..bands { let y0 = vh * i as f32 / bands as f32; draw_rectangle(0., y0, vw, vh / bands as f32 + 1., mix(t.top, t.bot, i as f32 / (bands - 1) as f32)); }
+        if !t.dark {
+            for i in 0..6 { let x = vw * (i as f32 + 0.3) / 6. + (tm * 0.2 + i as f32).sin() * 40. - px * 0.05;
+                draw_triangle(vec2(x - 30., 0.), vec2(x + 40., 0.), vec2(x + 160. + (tm * 0.3 + i as f32).sin() * 60., vh), Color::new(1., 1., 0.9, 0.05)); }
+        }
+        let step = 30.; let n = (vw / step) as i32 + 3;
+        let off = -px * 0.08;
+        for i in -1..n { let x0 = i as f32 * step + off % step; let x1 = x0 + step; let w0 = x0 - off; let w1 = x1 - off;
+            let y0 = vh - 190. - 70. * hn(w0 + 300.); let y1 = vh - 190. - 70. * hn(w1 + 300.);
+            draw_triangle(vec2(x0, y0), vec2(x1, y1), vec2(x0, vh), t.far); draw_triangle(vec2(x1, y1), vec2(x1, vh), vec2(x0, vh), t.far); }
+        let off2 = -px * 0.18;
+        match t.kind {
+            0 => { for i in 0..9 { let x = (i as f32 * 237.) % (vw + 200.) - 100. + off2; let y = vh - 70.; let c = [rgb(240, 120, 150), rgb(250, 170, 90), rgb(200, 110, 210)][i % 3];
+                let cc = mix(c, t.mid, 0.45);
+                for k in 0..5 { let a = -PI / 2. + (k as f32 - 2.) * 0.35 + (tm * 0.6 + i as f32).sin() * 0.04; let l = 50. + (i * 13 % 30) as f32;
+                    draw_line(x, y, x + a.cos() * l, y + a.sin() * l, 7., cc); draw_circle(x + a.cos() * l, y + a.sin() * l, 7., cc); } } }
+            1 => { let x = vw * 0.62 + off2; let y = vh - 45.; let c = mix(t.mid, BLACK, 0.2);
+                draw_triangle(vec2(x - 260., y - 70.), vec2(x + 240., y - 120.), vec2(x + 200., y), c); draw_triangle(vec2(x - 260., y - 70.), vec2(x + 200., y), vec2(x - 200., y + 10.), c);
+                draw_line(x - 40., y - 95., x - 10., y - 300., 10., c); draw_line(x - 120., y - 220., x + 90., y - 250., 6., c); draw_line(x + 120., y - 110., x + 170., y - 200., 8., c);
+                for k in 0..4 { draw_circle(x - 180. + k as f32 * 90., y - 60. - k as f32 * 9., 11., mix(c, BLACK, 0.4)); } }
+            2 => { for i in 0..14 { let x = (i as f32 * 131.) % (vw + 100.) - 50. + off2; let l = 60. + ((i * 37) % 120) as f32;
+                draw_triangle(vec2(x - 30., HUD_H - 5.), vec2(x + 30., HUD_H - 5.), vec2(x + 5., HUD_H + l), t.mid); }
+                draw_circle(-60. + off2, vh * 0.5, 220., t.mid); draw_circle(vw + 80. + off2, vh * 0.45, 240., t.mid); }
+            _ => { for i in 0..30 { let x = ((i as f32 * 97.3 + tm * 8.) % (vw + 40.)) - 20.; let y = HUD_H + ((i as f32 * 53.7) % (vh - HUD_H));
+                draw_circle(x, y + (tm + i as f32).sin() * 6., 1.6, Color::new(0.5, 1., 0.9, 0.5 + 0.4 * (tm * 2. + i as f32).sin())); }
+                for s in [0., 1.] { let mut pts = vec![]; for k in 0..12 { let y = HUD_H + k as f32 * (vh - HUD_H) / 11.; let w = 60. + 40. * hn(k as f32 * 90. + s * 500.); pts.push(vec2(if s == 0. { w } else { vw - w }, y)); }
+                    for k in 0..11 { let ex = if s == 0. { 0. } else { vw }; draw_triangle(pts[k], pts[k + 1], vec2(ex, pts[k].y), t.mid); draw_triangle(pts[k + 1], vec2(ex, pts[k + 1].y), vec2(ex, pts[k].y), t.mid); } } }
+        }
+        for k in 0..((vw / 110.) as i32 + 2) {
+            let bx = k as f32 * 110. + 30. - px * 0.25 % 110.; let mut x = bx; let mut y = vh - 30.; let segs = 8 + (k * 7 % 6);
+            for s in 0..segs { let a = -PI / 2. + (tm * 1.2 + k as f32 + s as f32 * 0.35).sin() * 0.18; let nx = x + a.cos() * 20.; let ny = y + a.sin() * 20.;
+                draw_line(x, y, nx, ny, 7. - s as f32 * 0.4, t.kelp); x = nx; y = ny; }
+        }
+        let step = 40.; let mut prev = vec2(0., self.floor_y());
+        for i in 1..=((vw / step) as i32 + 1) { let x = i as f32 * step; let y = self.floor_y() + 8. * hn(x * 3. + px * 0.4);
+            draw_triangle(prev, vec2(x, y), vec2(prev.x, vh), t.sand); draw_triangle(vec2(x, y), vec2(x, vh), vec2(prev.x, vh), t.sand); prev = vec2(x, y); }
+        for b in self.bubbles.iter() { let y = (b.y - tm * 30. * b.z) .rem_euclid(vh + 40.) - 20.; let x = (b.x % vw) + (tm + b.x).sin() * 6.;
+            draw_circle_lines(x, y, b.z, 1., Color::new(1., 1., 1., 0.35)); }
+    }
+
+    fn draw_world(&self) {
+        let fy = self.floor_y(); let tm = self.t;
+        for o in &self.oysters {
+            let ph = o.t % 7.; let open = if ph > 4.2 { ((ph - 4.2) * 4.).min(1.) * ((7. - ph) * 4.).min(1.) } else { 0. };
+            let c = rgb(150, 120, 140);
+            let mut lo = vec![]; for i in 0..=10 { let a = i as f32 / 10. * PI; lo.push(vec2(o.x + a.cos() * 34., fy - 6. + a.sin() * 12.)); }
+            fan(vec2(o.x, fy - 6.), &lo, c);
+            if open > 0.05 && o.pearl { draw_circle(o.x, fy - 14., 9., rgb(245, 245, 255)); draw_circle(o.x - 3., fy - 17., 3., WHITE); }
+            let ang = -open * 0.7; let hinge = vec2(o.x - 34., fy - 8.);
+            let mut up = vec![]; for i in 0..=10 { let a = i as f32 / 10. * PI; let lp = vec2(34. - a.cos() * 34., -a.sin() * 16.); let (s, cc) = ang.sin_cos(); up.push(hinge + vec2(lp.x * cc - lp.y * s, lp.x * s + lp.y * cc)); }
+            fan(hinge + vec2(34. * ang.cos(), 34. * ang.sin()), &up, mix(c, WHITE, 0.2));
+        }
+        for mn in &self.mines {
+            let p = mn.pos; let wob = (tm * 2. + p.x).sin() * 3.;
+            for k in 0..8 { let a = k as f32 * PI / 4.; draw_line(p.x, p.y + wob, p.x + a.cos() * 26., p.y + wob + a.sin() * 26., 4., rgb(60, 60, 70)); }
+            draw_circle(p.x, p.y + wob, 20., rgb(50, 52, 62)); draw_circle(p.x - 6., p.y + wob - 6., 5., rgb(100, 100, 115));
+            let blink = if mn.fuse < 5. { (tm * (14. - mn.fuse * 2.)).sin() > 0. } else { (tm * 3.).sin() > 0. };
+            draw_circle(p.x, p.y + wob - 14., 4., if blink { rgb(255, 60, 50) } else { rgb(90, 20, 20) });
+        }
+        for k in &self.pickups { self.draw_pickup(k); }
+        let ptier = self.p.tier;
+        for f in &self.fish {
+            let s = SPECIES[f.sp]; let danger = s.tier > ptier;
+            draw_fish(f.pos, f.dir, (f.vel.y / (f.vel.x.abs() + 100.)).atan() * 0.6, f.phase, f.mouth, &s.look, 1., if self.freeze > 0. { Some(rgb(180, 230, 255)) } else { None });
+            if f.stun > 0. || f.confused > 0. { for k in 0..3 { let a = tm * 4. + k as f32 * 2.1; draw_star(f.pos + vec2(a.cos() * 16., -s.look.len * 0.3 + a.sin() * 5.), 5., a, rgb(255, 240, 120)); } }
+            let _ = danger;
+        }
+        for j in &self.jellies { self.draw_jelly(j); }
+        if let Some(b) = &self.boss { self.draw_boss(b, 1.); }
+        let p = &self.p;
+        if p.dead <= 0. {
+            let blink = p.invuln > 0. && (tm * 18.).sin() > 0.;
+            let tint = if p.sick > 0. { Some(rgb(120, 220, 60)) } else if p.stung > 0. { Some(rgb(255, 150, 220)) } else { None };
+            if p.speed > 0. || p.dash > 0. { for k in 1..4 { let off = p.vel * -0.03 * k as f32; draw_fish(p.pos + off, p.dir, p.tilt, p.phase, 0., &hero_look(self.hero, p.tier), 0.18, None); } }
+            draw_fish(p.pos, p.dir, p.tilt, p.phase, p.mouth, &hero_look(self.hero, p.tier), if blink { 0.45 } else { 1. }, tint);
+        }
+        for pt in &self.parts {
+            let a = (pt.life / pt.max).clamp(0., 1.);
+            match pt.kind { 0 => draw_circle_lines(pt.pos.x, pt.pos.y, pt.size, 1.2, wa(pt.col, a)), 2 => draw_star(pt.pos, pt.size * 1.3, tm * 5., wa(pt.col, a)),
+                3 => draw_circle(pt.pos.x, pt.pos.y, pt.size * (1.6 - a * 0.6), wa(pt.col, a * 0.75)), _ => draw_circle(pt.pos.x, pt.pos.y, pt.size * a, wa(pt.col, a)) }
+        }
+        for r in &self.rings { draw_circle_lines(r.0.x, r.0.y, r.1 * 600., 6. * (1. - r.1 / 0.6), wa(r.2, 1. - r.1 / 0.6)); }
+    }
+    fn draw_pickup(&self, k: &Pickup) {
+        let p = k.pos; let tm = self.t;
+        draw_circle(p.x, p.y, 22., Color::new(0.8, 0.95, 1., 0.18)); draw_circle_lines(p.x, p.y, 22., 2., Color::new(1., 1., 1., 0.7));
+        draw_circle(p.x - 8., p.y - 9., 4., Color::new(1., 1., 1., 0.6));
+        match k.kind {
+            0 => { draw_circle(p.x, p.y, 10., rgb(245, 240, 255)); draw_circle(p.x - 3., p.y - 3., 3., WHITE); }
+            1 => draw_star(p, 15., (tm + k.ph).sin() * 0.3, rgb(255, 170, 60)),
+            2 => { let c = rgb(120, 255, 200); draw_triangle(p + vec2(-12., -9.), p + vec2(0., 0.), p + vec2(-12., 9.), c); draw_triangle(p + vec2(0., -9.), p + vec2(12., 0.), p + vec2(0., 9.), c); }
+            3 => { let mut lk = hero_look(self.hero, 1); lk.len = 26.; draw_fish(p, 1., 0., tm * 6., 0., &lk, 1., None); }
+            _ => { for i in 0..3 { let a = i as f32 * PI / 3. + tm; draw_line(p.x - a.cos() * 13., p.y - a.sin() * 13., p.x + a.cos() * 13., p.y + a.sin() * 13., 3., rgb(180, 230, 255)); } }
+        }
+    }
+    fn draw_jelly(&self, j: &Jelly) {
+        let p = j.pos; let pulse = (j.ph * 3.).sin() * 0.12; let c = Color::new(1., 0.5, 0.85, 0.65);
+        for k in 0..5 { let x0 = p.x - 16. + k as f32 * 8.; let mut prev = vec2(x0, p.y);
+            for s in 1..8 { let pt = vec2(x0 + (j.ph * 3. + s as f32 * 0.8 + k as f32).sin() * 5., p.y + s as f32 * 7.); draw_line(prev.x, prev.y, pt.x, pt.y, 2., wa(c, 0.8)); prev = pt; } }
+        let mut pts = vec![]; for i in 0..=12 { let a = PI + i as f32 / 12. * PI; pts.push(vec2(p.x + a.cos() * 26. * (1. + pulse), p.y + a.sin() * 22. * (1. - pulse))); }
+        fan(vec2(p.x, p.y), &pts, c); draw_circle(p.x - 7., p.y - 10., 5., Color::new(1., 1., 1., 0.4));
+    }
+    fn draw_boss(&self, b: &Boss, alpha: f32) {
+        let lk = boss_look(b.kind); let tm = self.t;
+        let shake = if b.state == 1 { vec2((tm * 60.).sin() * 4., 0.) } else { Vec2::ZERO };
+        let tilt = if b.state == 4 { 0.5 } else { (b.vel.y / (b.vel.x.abs() + 150.)).atan() * 0.5 };
+        let a = if b.state == 4 { alpha * (b.t / 2.6).clamp(0., 1.) } else { alpha };
+        draw_fish(b.pos + shake, b.dir, tilt, b.phase, b.mouth, &lk, a, if b.flash > 0. { Some(rgb(255, 80, 60)) } else { None });
+        if b.state == 3 { for k in 0..4 { let ang = tm * 3. + k as f32 * PI / 2.; draw_star(b.pos + vec2(ang.cos() * 50., -lk.len * lk.h * 0.6 + ang.sin() * 12.), 9., ang, rgb(255, 240, 120)); } }
+        if b.state == 1 { text_c("!", b.pos.x, b.pos.y - lk.len * lk.h * 0.7, 70., rgb(255, 70, 60)); }
+    }
+    fn draw_dark(&self) {
+        let (vw, vh) = (self.vw, self.vh); let c = self.if_alive_pos();
+        let r = 180. + self.p.tier as f32 * 45.; let col = Color::new(0., 0., 0., 0.96);
+        draw_texture_ex(&self.vignette, c.x - r, c.y - r, WHITE, DrawTextureParams { dest_size: Some(vec2(r * 2., r * 2.)), ..Default::default() });
+        draw_rectangle(0., 0., vw, (c.y - r).max(0.), col); draw_rectangle(0., c.y + r, vw, vh, col);
+        draw_rectangle(0., c.y - r, (c.x - r).max(0.), r * 2., col); draw_rectangle(c.x + r, c.y - r, vw, r * 2., col);
+        let tm = self.t;
+        for j in &self.jellies { draw_circle(j.pos.x, j.pos.y - 6., 30., Color::new(1., 0.4, 0.8, 0.18)); self.draw_jelly(j); }
+        for f in &self.fish { let s = SPECIES[f.sp]; if s.tier > self.p.tier { let e = f.pos + vec2(f.dir * s.look.len * 0.28, -s.look.len * s.look.h * 0.12);
+            draw_circle(e.x, e.y, 6., Color::new(1., 0.9, 0.3, 0.35)); draw_circle(e.x, e.y, 2.5, rgb(255, 240, 120)); } }
+        for k in &self.pickups { draw_circle(k.pos.x, k.pos.y, 26., Color::new(0.7, 0.9, 1., 0.12 + 0.05 * (tm * 4.).sin())); self.draw_pickup(k); }
+        for m in &self.mines { draw_circle(m.pos.x, m.pos.y - 14., 6., Color::new(1., 0.2, 0.2, 0.5 + 0.5 * (tm * 6.).sin())); }
+        if let Some(b) = &self.boss { self.draw_boss(b, 0.55); }
+    }
+    fn if_alive_pos(&self) -> Vec2 { if self.p.dead > 0. { vec2(self.vw / 2., HUD_H + 80.) } else { self.p.pos } }
+    fn draw_warnings(&self) {
+        let tm = self.t;
+        for f in &self.fish { let s = SPECIES[f.sp]; if s.tier > self.p.tier && (f.pos.x < 0. || f.pos.x > self.vw) && f.age < 6. {
+            let x = if f.pos.x < 0. { 34. } else { self.vw - 34. }; let a = 0.6 + 0.4 * (tm * 10.).sin();
+            draw_circle(x, f.pos.y, 24., wa(rgb(230, 40, 40), a)); draw_circle_lines(x, f.pos.y, 24., 3., wa(WHITE, a)); text_c("!", x, f.pos.y + 14., 40., wa(WHITE, a)); } }
+    }
+    fn wood(&self, r: Rect) {
+        let base = rgb(130, 82, 42);
+        draw_rectangle(r.x, r.y, r.w, r.h, base);
+        let planks = ((r.h / 24.).round() as i32).max(1); let ph = r.h / planks as f32;
+        for i in 0..planks { let y = r.y + i as f32 * ph; let c = mix(base, if i % 2 == 0 { rgb(150, 98, 52) } else { rgb(115, 70, 36) }, 0.6);
+            draw_rectangle(r.x, y, r.w, ph, c);
+            for g in 0..((r.w / 70.) as i32) { let gx = r.x + g as f32 * 70. + (i * 23 % 40) as f32; draw_line(gx, y + ph * 0.35, gx + 50., y + ph * 0.45, 1.2, Color::new(0.25, 0.13, 0.05, 0.35)); }
+            draw_line(r.x, y + ph, r.x + r.w, y + ph, 2., rgb(70, 40, 18));
+            for nx in [r.x + 10., r.x + r.w - 10.] { draw_circle(nx, y + ph / 2., 2.6, rgb(200, 190, 170)); } }
+        draw_rectangle_lines(r.x, r.y, r.w, r.h, 3., rgb(60, 34, 14));
+    }
+    fn draw_hud(&self) {
+        let l = self.cur(); let vw = self.vw; let tm = self.t;
+        self.wood(Rect::new(0., 0., vw, HUD_H));
+        let mut lk = hero_look(self.hero, 1); lk.len = 38.;
+        draw_fish(vec2(34., 38.), 1., 0., tm * 4., 0., &lk, 1., None);
+        text_l(&format!("x{}", self.lives.max(0)), 58., 48., 32., WHITE);
+        let x0 = 130.; let gw = (vw * 0.30).clamp(260., 440.);
+        let full = l.boss > 0 || (l.timed > 0. && !self.time_attack);
+        let frac = if full { 1. } else { (self.p.growth / GOAL).clamp(0., 1.) };
+        draw_rectangle(x0, 50., gw, 13., rgb(50, 28, 12));
+        draw_rectangle(x0 + 2., 52., (gw - 4.) * frac, 9., mix(rgb(120, 230, 90), rgb(255, 220, 70), frac));
+        for (i, (spi, at)) in [(0usize, 0.0f32), (2, T2 / GOAL), (4, T3 / GOAL)].iter().enumerate() {
+            let x = x0 + 18. + (gw - 36.) * at; let ok = full || self.p.tier as usize > i;
+            if i > 0 { draw_line(x0 + gw * at, 46., x0 + gw * at, 66., 3., rgb(60, 34, 14)); }
+            let mut lk = SPECIES[*spi].look; lk.len = [26., 34., 42.][i];
+            draw_fish(vec2(x, 26.), 1., 0., tm * 3. + i as f32, 0., &lk, if ok { 1. } else { 0.4 }, if ok { None } else { Some(rgb(60, 40, 40)) });
+        }
+        let x1 = x0 + gw + 26.; let letters = ["C", "H", "O", "M", "P"];
+        for (i, s) in letters.iter().enumerate() {
+            let lit = (i as u8) < self.chomp; let x = x1 + i as f32 * 30.;
+            draw_circle(x + 12., 30., 14., if lit { rgb(255, 200, 50) } else { rgb(80, 48, 22) });
+            text_c(s, x + 12., 40., 28., if lit { rgb(120, 40, 10) } else { rgb(150, 110, 80) });
+        }
+        if self.chomp_lvl > 0 { text_c(&format!("x{}", self.chomp_lvl + 1), x1 + 72., 66., 24., rgb(255, 220, 80)); }
+        let sc = format!("{}", self.score);
+        let d = mtext(&sc, 40.);
+        text_l("SCORE", vw - 90. - d.width - 70., 46., 22., rgb(255, 230, 180)); text_l(&sc, vw - 84. - d.width, 50., 40., WHITE);
+        self.wood(Rect::new(vw - 66., 8., 56., 56.)); draw_rectangle(vw - 48., 22., 7., 28., WHITE); draw_rectangle(vw - 34., 22., 7., 28., WHITE);
+        // under-hud info
+        let mut y = HUD_H + 28.;
+        if l.timed > 0. { let s = self.timer.ceil() as i32; text_c(&format!("{}:{:02}", s / 60, s % 60), vw / 2., y + 6., 40., if s <= 10 { rgb(255, 120, 100) } else { WHITE }); y += 34.; }
+        if let Some(b) = &self.boss {
+            let w = 420.; let x = vw / 2. - w / 2.;
+            text_c(if b.kind == 1 { "RUSTFANG" } else { "GORGEMAW" }, vw / 2., y + 4., 26., rgb(255, 200, 180));
+            draw_rectangle(x, y + 10., w, 16., rgb(40, 10, 10)); draw_rectangle(x + 2., y + 12., (w - 4.) * (b.hp.max(0) as f32 / b.maxhp as f32), 12., rgb(230, 50, 40));
+            draw_rectangle_lines(x, y + 10., w, 16., 2., rgb(255, 220, 200));
+        }
+        let mut sx = 16.; let sy = HUD_H + 26.;
+        for (on, s, c) in [(self.p.speed > 0., "SPEED", rgb(120, 255, 200)), (self.freeze > 0., "FREEZE", rgb(160, 220, 255)), (self.p.sick > 0., "SICK", rgb(170, 255, 80))] {
+            if on { text_l(s, sx, sy, 24., c); sx += 100.; } }
+        // ability button
+        let c = self.ab_center(); let r = 52.; let full = self.ability >= 1.;
+        draw_circle(c.x, c.y, r + 4., Color::new(0., 0., 0., 0.35));
+        let n = 32; let k = (self.ability * n as f32) as usize;
+        for i in 0..k { let a0 = -PI / 2. + i as f32 / n as f32 * 2. * PI; let a1 = a0 + 2. * PI / n as f32;
+            draw_triangle(c, c + vec2(a0.cos(), a0.sin()) * r, c + vec2(a1.cos(), a1.sin()) * r, if full { rgb(120, 220, 255) } else { Color::new(0.4, 0.75, 1., 0.55) }); }
+        draw_circle_lines(c.x, c.y, r, 3., if full { mix(WHITE, rgb(120, 220, 255), (tm * 6.).sin() * 0.5 + 0.5) } else { Color::new(1., 1., 1., 0.6) });
+        text_c(HEROES[self.hero].ab, c.x, c.y + 8., 26., WHITE);
+    }
+    fn draw_play(&self) {
+        let shake = if self.shake > 0. { vec2(rf(-6., 6.), rf(-6., 6.)) * self.shake * 2. } else { Vec2::ZERO };
+        let cam = Camera2D { target: vec2(self.vw / 2., self.vh / 2.) - shake, zoom: vec2(2. / self.vw, 2. / self.vh), ..Default::default() };
+        set_camera(&cam);
+        let px = self.p.pos.x - self.vw / 2.;
+        self.draw_bg(self.theme, px);
+        self.draw_world();
+        if THEMES[self.theme].dark { self.draw_dark(); }
+        for t in &self.texts { text_c(&t.s, t.pos.x, t.pos.y, t.size, wa(t.col, (t.life * 2.).min(1.))); }
+        self.draw_warnings();
+        self.set_cam();
+        self.draw_hud();
+        if self.msg.1 > 0. { let a = self.msg.1.min(1.); let sz = 64. + (1.8 - self.msg.1).max(0.) * 4.; text_c(&self.msg.0, self.vw / 2., self.vh * 0.42, sz, wa(self.msg.2, a)); }
+    }
+    fn set_cam(&self) { set_camera(&Camera2D { target: vec2(self.vw / 2., self.vh / 2.), zoom: vec2(2. / self.vw, 2. / self.vh), ..Default::default() }); }
+
+    fn button(&self, label: &str, r: Rect, m: Vec2, clicked: bool) -> bool {
+        let hover = r.contains(m);
+        self.wood(r); if hover { draw_rectangle(r.x, r.y, r.w, r.h, Color::new(1., 1., 0.8, 0.15)); }
+        text_c(label, r.x + r.w / 2., r.y + r.h / 2. + 12., (r.h * 0.55).min(38.), if hover { rgb(255, 240, 160) } else { WHITE });
+        if hover && clicked { self.sfx(S_CLICK); true } else { false }
+    }
+    fn panel(&self, r: Rect) {
+        draw_rectangle(r.x + 6., r.y + 8., r.w, r.h, Color::new(0., 0., 0., 0.35));
+        draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.06, 0.16, 0.26, 0.88));
+        draw_rectangle_lines(r.x, r.y, r.w, r.h, 4., rgb(230, 200, 140));
+    }
+    fn menu_ambient(&mut self, dt: f32) {
+        self.lt += dt;
+        if self.fish.len() < 12 && rf(0., 1.) < dt * 2. {
+            let spi = ri(0, 7); let s = SPECIES[spi]; let left = rf(0., 1.) < 0.5;
+            self.fish.push(Fish { sp: spi, pos: vec2(if left { -s.look.len } else { self.vw + s.look.len }, rf(HUD_H, self.vh - 80.)), vel: Vec2::ZERO, dir: if left { 1. } else { -1. }, speed: s.speed, phase: 0., mouth: 0., stun: 0., confused: 0., age: 0., alive: true });
+        }
+        let vw = self.vw;
+        for f in self.fish.iter_mut() { f.vel = vec2(f.dir * f.speed, (f.phase * 0.3).sin() * 20.); f.pos += f.vel * dt; f.phase += dt * 7.; }
+        self.fish.retain(|f| f.pos.x > -300. && f.pos.x < vw + 300.);
+    }
+
+    fn frame(&mut self) {
+        let (sw, sh) = (screen_width(), screen_height()); let asp = sw / sh.max(1.);
+        if asp >= 1.25 { self.vh = 720.; self.vw = 720. * asp; } else { self.vw = 900.; self.vh = 900. / asp; }
+        let dt = get_frame_time().min(0.05); self.t += dt; self.block -= dt;
+        if is_key_pressed(KeyCode::M) { self.muted = !self.muted; }
+        clear_background(BLACK);
+        self.set_cam();
+        let m = self.mouse(); let clicked = is_mouse_button_pressed(MouseButton::Left) && self.block <= 0.;
+        let (vw, vh) = (self.vw, self.vh); let cx = vw / 2.;
+        match self.scene {
+            Scene::Play => { self.update_play(dt); if self.scene == Scene::Play || self.scene == Scene::Paused { self.draw_play(); } else { self.draw_play(); } }
+            Scene::Menu => {
+                self.menu_ambient(dt);
+                self.draw_bg(0, (m.x - cx) * 0.5);
+                for f in &self.fish { draw_fish(f.pos, f.dir, 0., f.phase, 0., &SPECIES[f.sp].look, 1., None); }
+                let tm = self.t; let title = "REEF RAMPAGE"; let size = 110.; let d = mtext(title, size); let mut x = cx - d.width / 2.;
+                for (i, ch) in title.chars().enumerate() { let s = ch.to_string(); let w = mtext(&s, size).width; let y = 150. + (tm * 3. + i as f32 * 0.5).sin() * 8.;
+                    dtext(&s, x + 5., y + 6., size, Color::new(0., 0.1, 0.2, 0.5)); dtext(&s, x, y, size, mix(rgb(255, 210, 60), rgb(255, 120, 60), i as f32 / 12.)); x += w; }
+                text_c("Eat. Grow. Rule the reef.", cx, 200., 32., rgb(220, 245, 255));
+                for (i, h) in [0usize, 1, 2].iter().enumerate() { let mut lk = hero_look(*h, 2); lk.len = 70.; draw_fish(vec2(cx - 120. + i as f32 * 120., 260. + (tm * 2. + i as f32).sin() * 6.), 1., 0., tm * 6. + i as f32, 0., &lk, 1., None); }
+                let bw = 340.; let bh = 64.;
+                if self.button("PLAY STORY", Rect::new(cx - bw / 2., 320., bw, bh), m, clicked) { self.time_attack = false; self.score = 0; self.lives = 3; self.begin(0); }
+                if self.button("CHAPTERS", Rect::new(cx - bw / 2., 400., bw, bh), m, clicked) { self.go(Scene::Chapters); }
+                if self.button("TIME ATTACK", Rect::new(cx - bw / 2., 480., bw, bh), m, clicked) { self.time_attack = true; self.score = 0; self.lives = 3; self.start_level(0); }
+                let hy = 560.;
+                if self.button("<", Rect::new(cx - bw / 2., hy, 56., 50.), m, clicked) { self.ta_hero = (self.ta_hero + 2) % 3; }
+                if self.button(">", Rect::new(cx + bw / 2. - 56., hy, 56., 50.), m, clicked) { self.ta_hero = (self.ta_hero + 1) % 3; }
+                let h = &HEROES[self.ta_hero]; text_c(&format!("{} ({})", h.name, h.ab), cx, hy + 34., 30., WHITE);
+                text_c("Time Attack hero", cx, hy + 72., 22., rgb(200, 230, 255));
+                if self.button(if self.muted { "SOUND: OFF" } else { "SOUND: ON" }, Rect::new(20., vh - 70., 200., 50.), m, clicked) { self.muted = !self.muted; }
+                if self.best_ta > 0 { text_l(&format!("Best Time Attack: {}", self.best_ta), vw - 380., vh - 30., 26., WHITE); }
+                text_c("Move: mouse / finger   Ability: Space, right-click or tap the round button   Pause: P / Esc", cx, vh - 14., 20., Color::new(1., 1., 1., 0.7));
+                if sh > sw { self.panel(Rect::new(cx - 300., vh * 0.5 - 50., 600., 100.)); text_c("Rotate your phone to landscape", cx, vh * 0.5 + 10., 36., WHITE); }
+            }
+            Scene::Chapters => {
+                self.menu_ambient(dt); self.draw_bg(2, 0.);
+                for f in &self.fish { draw_fish(f.pos, f.dir, 0., f.phase, 0., &SPECIES[f.sp].look, 1., None); }
+                text_c("CHAPTERS", cx, 90., 70., rgb(255, 210, 60));
+                let cols = 4; let bw = 290.; let bh = 70.; let gap = 18.; let total = cols as f32 * bw + (cols - 1) as f32 * gap; let x0 = cx - total / 2.;
+                for (i, l) in LEVELS.iter().enumerate() {
+                    let r = Rect::new(x0 + (i % cols) as f32 * (bw + gap), 140. + (i / cols) as f32 * (bh + gap + 20.), bw, bh);
+                    let label = format!("{}. {}", i + 1, l.name);
+                    if self.button(&label, r, m, clicked) { self.time_attack = false; self.score = 0; self.lives = 3; self.begin(i); }
+                    let tag = if l.boss > 0 { "BOSS" } else if l.timed > 0. { "BONUS" } else if THEMES[l.theme].dark { "DARK" } else { "" };
+                    text_c(&format!("{} {}", HEROES[l.hero].name, tag), r.x + bw / 2., r.y + bh + 18., 20., rgb(200, 230, 255));
+                }
+                if self.button("BACK", Rect::new(cx - 120., vh - 100., 240., 60.), m, clicked) { self.go(Scene::Menu); }
+            }
+            Scene::Story => {
+                let victory = self.pending >= LEVELS.len();
+                let th = if victory { 0 } else { LEVELS[self.pending].theme };
+                self.draw_bg(th, (self.t * 20.).sin() * 50.);
+                let text = if victory { VICTORY } else { LEVELS[self.pending].story };
+                let mut it = text.splitn(2, '|'); let title = it.next().unwrap_or(""); let body = it.next().unwrap_or("");
+                let w = (vw * 0.8).min(1000.); let r = Rect::new(cx - w / 2., 90., w, vh - 180.); self.panel(r);
+                text_c(title, cx, r.y + 70., 50., rgb(255, 210, 60));
+                let hero = if victory { 0 } else { LEVELS[self.pending].hero };
+                let heroes: Vec<usize> = if victory { vec![0, 1, 2] } else { vec![hero] };
+                for (i, h) in heroes.iter().enumerate() { let mut lk = hero_look(*h, 3); lk.len = 110.; let x = cx + (i as f32 - (heroes.len() - 1) as f32 / 2.) * 150.;
+                    draw_fish(vec2(x, r.y + 150. + (self.t * 2. + i as f32).sin() * 6.), 1., 0., self.t * 6., 0., &lk, 1., None); }
+                if !victory { let h = &HEROES[hero]; text_c(&format!("{} {}  -  Ability: {}", h.name, h.title, h.ab), cx, r.y + 225., 26., rgb(200, 240, 255)); }
+                for (i, line) in wrap(body, w - 80., 30.).iter().enumerate() { text_c(line, cx, r.y + 280. + i as f32 * 38., 30., WHITE); }
+                text_c("Tap / click to continue", cx, r.y + r.h - 24., 26., wa(rgb(255, 240, 180), 0.6 + 0.4 * (self.t * 4.).sin()));
+                if clicked || is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space) { self.sfx(S_CLICK); if victory { self.go(Scene::Victory); } else { let p = self.pending; self.start_level(p); } }
+            }
+            Scene::Paused => {
+                self.draw_play(); self.set_cam();
+                draw_rectangle(0., 0., vw, vh, Color::new(0., 0., 0., 0.5));
+                self.panel(Rect::new(cx - 220., vh / 2. - 170., 440., 340.)); text_c("PAUSED", cx, vh / 2. - 100., 60., WHITE);
+                if self.button("RESUME", Rect::new(cx - 150., vh / 2. - 60., 300., 60.), m, clicked) || is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::P) { self.go(Scene::Play); }
+                if self.button("MAIN MENU", Rect::new(cx - 150., vh / 2. + 20., 300., 60.), m, clicked) { self.fish.clear(); self.go(Scene::Menu); }
+                if self.button(if self.muted { "SOUND: OFF" } else { "SOUND: ON" }, Rect::new(cx - 150., vh / 2. + 95., 300., 50.), m, clicked) { self.muted = !self.muted; }
+            }
+            Scene::LevelDone => {
+                self.draw_play(); self.set_cam(); draw_rectangle(0., 0., vw, vh, Color::new(0., 0., 0., 0.45));
+                self.panel(Rect::new(cx - 300., vh / 2. - 180., 600., 360.));
+                let l = self.cur(); text_c("LEVEL CLEAR!", cx, vh / 2. - 110., 64., rgb(255, 210, 60)); text_c(l.name, cx, vh / 2. - 60., 32., rgb(200, 240, 255));
+                text_c(&format!("Level score: {}", self.score - self.level_start), cx, vh / 2., 36., WHITE); text_c(&format!("Total: {}", self.score), cx, vh / 2. + 44., 36., WHITE);
+                if self.button("CONTINUE", Rect::new(cx - 150., vh / 2. + 80., 300., 64.), m, clicked) {
+                    let next = self.level + 1;
+                    if next >= LEVELS.len() { self.pending = LEVELS.len(); self.fish.clear(); self.go(Scene::Story); } else { self.begin(next); }
+                }
+            }
+            Scene::GameOver => {
+                self.draw_play(); self.set_cam(); draw_rectangle(0., 0., vw, vh, Color::new(0., 0., 0., 0.55));
+                self.panel(Rect::new(cx - 300., vh / 2. - 180., 600., 360.));
+                let ta_end = self.time_attack && self.lives > 0;
+                text_c(if ta_end { "TIME UP!" } else { "GAME OVER" }, cx, vh / 2. - 100., 70., rgb(255, 110, 90));
+                text_c(&format!("Score: {}", self.score), cx, vh / 2. - 30., 40., WHITE);
+                if self.time_attack { text_c(&format!("Best: {}", self.best_ta), cx, vh / 2. + 10., 30., rgb(255, 230, 150)); }
+                if self.button("RETRY", Rect::new(cx - 260., vh / 2. + 60., 240., 64.), m, clicked) {
+                    self.lives = 3; if self.time_attack { self.score = 0; } else { self.score = self.level_start; } let l = self.level; self.start_level(l); }
+                if self.button("MENU", Rect::new(cx + 20., vh / 2. + 60., 240., 64.), m, clicked) { self.fish.clear(); self.go(Scene::Menu); }
+            }
+            Scene::Victory => {
+                self.menu_ambient(dt); self.draw_bg(0, 0.);
+                for f in &self.fish { draw_fish(f.pos, f.dir, 0., f.phase, 0., &SPECIES[f.sp].look, 1., None); }
+                text_c("THE END", cx, vh * 0.3, 100., rgb(255, 210, 60));
+                text_c(&format!("Final score: {}", self.score), cx, vh * 0.3 + 70., 44., WHITE);
+                text_c("Thanks for playing Reef Rampage!", cx, vh * 0.3 + 120., 32., rgb(200, 240, 255));
+                if self.button("MAIN MENU", Rect::new(cx - 150., vh * 0.62, 300., 64.), m, clicked) { self.go(Scene::Menu); }
+            }
+        }
+    }
+}
+
+fn window_conf() -> Conf {
+    Conf { window_title: "Reef Rampage".to_owned(), window_width: 1280, window_height: 720, high_dpi: true, ..Default::default() }
+}
+
+#[macroquad::main(window_conf)]
+async fn main() {
+    macroquad::rand::srand((miniquad::date::now() * 1000.) as u64);
+    let mut g = Game::new().await;
+    loop { g.frame(); next_frame().await; }
+}

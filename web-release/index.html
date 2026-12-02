@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0b3d5c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.json"><link rel="icon" href="data:,">
+<title>Reef Rampage</title>
+<style>
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#04121f;touch-action:none;-webkit-user-select:none;user-select:none}
+canvas{margin:0;padding:0;width:100%;height:100%;display:block;outline:none;touch-action:none}
+#fs{position:fixed;left:50%;transform:translateX(-50%);bottom:6px;z-index:5;background:rgba(0,0,0,.35);color:#fff;border:1px solid rgba(255,255,255,.4);border-radius:14px;font:13px sans-serif;padding:5px 12px;display:none}
+@media (pointer:coarse){#fs{display:block}}
+</style>
+</head>
+<body>
+<canvas id="glcanvas" tabindex="1"></canvas>
+<button id="fs">Fullscreen</button>
+<script src="mq_js_bundle.js"></script>
+<script>
+document.getElementById('fs').onclick=async e=>{e.stopPropagation();try{await document.documentElement.requestFullscreen();await screen.orientation.lock('landscape')}catch(_){};e.target.style.display='none'};
+document.addEventListener('contextmenu',e=>e.preventDefault());
+load("reef.wasm");
+</script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+name = "reef-rampage"
+compatibility_date = "2025-01-01"
+workers_dev = true
+
+[assets]
+directory = "./web-release"
+not_found_handling = "single-page-application"
