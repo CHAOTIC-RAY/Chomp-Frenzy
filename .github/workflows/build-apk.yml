@@ -7,15 +7,42 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  NDK_VERSION: "27.0.12077973"
 
 jobs:
   apk:
+    name: Build APK
     runs-on: ubuntu-latest
-    container: notfl3/cargo-apk
     steps:
       - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Android targets
+        run: |
+          rustup target add aarch64-linux-android armv7-linux-androideabi
+
+      - name: Set up Android SDK and NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: >-
+            platform-tools platforms;android-34 build-tools;34.0.0
+            ndk;${{ env.NDK_VERSION }}
+
+      - name: Export SDK paths
+        run: |
+          echo "ANDROID_HOME=${ANDROID_SDK_ROOT}" >> "$GITHUB_ENV"
+          echo "NDK_HOME=${ANDROID_SDK_ROOT}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-quad-apk
+        run: cargo install cargo-quad-apk --locked
+
       - name: Build release APK
         run: cargo quad-apk build --release
+
       - name: Locate APK
         id: apk
         shell: bash
@@ -24,51 +51,54 @@ jobs:
           apk="$(find target/android-artifacts -path '*/apk/*.apk' ! -name '*_unaligned.apk' -print -quit)"
           if [ -z "$apk" ]; then
             echo "::error::APK not found"
-            find target -type f -name '*.apk' || true
+            find target -name '*.apk' || true
             exit 1
           fi
           echo "path=$apk" >> "$GITHUB_OUTPUT"
           ls -la "$apk"
+
       - name: Sign with release keystore (optional)
+        if: env.ANDROID_KEYSTORE_B64 != ''
         shell: bash
-        run: |
-          set -euo pipefail
-          APK="${{ steps.apk.outputs.path }}"
-          if [ -n "${ANDROID_KEYSTORE_B64:-}" ]; then
-            echo "$ANDROID_KEYSTORE_B64" | base64 -d > /tmp/release.keystore
-            apksigner sign --ks /tmp/release.keystore \
-              --ks-pass "pass:${ANDROID_KEYSTORE_PASSWORD}" \
-              --ks-key-alias "${ANDROID_KEY_ALIAS}" \
-              "$APK"
-          fi
         env:
           ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          APK="${{ steps.apk.outputs.path }}"
+          echo "$ANDROID_KEYSTORE_B64" | base64 -d > /tmp/release.keystore
+          apksigner sign --ks /tmp/release.keystore \
+            --ks-pass "pass:${ANDROID_KEYSTORE_PASSWORD}" \
+            --ks-key-alias "${ANDROID_KEY_ALIAS}" \
+            "$APK"
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: reef-rampage-apk
           path: ${{ steps.apk.outputs.path }}
           if-no-files-found: error
-      - name: Publish prerelease (latest tag)
-        uses: softprops/action-gh-release@v2
+
+      - name: Publish prerelease (latest tag) on main
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
           name: Reef Rampage APK (latest)
           prerelease: true
-          make_latest: false
+          make_latest: true
           files: ${{ steps.apk.outputs.path }}
           body: |
-            Android build from commit ${{ github.sha }}.
-            Install the APK on arm64 or armeabi-v7a devices (landscape).
-            For release signing, set repository secrets `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, and `ANDROID_KEY_ALIAS`.
+            Android build from `${{ github.sha }}`.
+            Landscape touch controls; arm64-v8a and armeabi-v7a.
+            Optional signing secrets: `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Publish commit-tagged release
-        uses: softprops/action-gh-release@v2
+
+      - name: Publish per-commit APK release
         if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
         with:
           tag_name: apk-${{ github.sha }}
           name: Reef Rampage APK (${{ github.sha }})
