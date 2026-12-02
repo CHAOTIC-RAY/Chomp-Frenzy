@@ -12,7 +12,6 @@ default = ["storage"]
 storage = ["dep:quad-storage"]
 
 [package.metadata.android]
-package = "com.chaoticray.reeframpage"
 apk_label = "Reef Rampage"
 android_version = 30
 target_sdk_version = 30
