@@ -69,7 +69,7 @@ trap 'rm -rf "$WORK"' EXIT
 
 echo "Fixing APK for install: $IN -> $OUT"
 
-javac -d "$WORK" "$SCRIPT_DIR/FixApkZip.java"
+javac -source 8 -target 8 -Xlint:-options -d "$WORK" "$SCRIPT_DIR/FixApkZip.java"
 REPACKED="$WORK/repacked.apk"
 java -cp "$WORK" FixApkZip "$IN" "$REPACKED"
 
