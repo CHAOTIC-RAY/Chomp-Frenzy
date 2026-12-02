@@ -1,0 +1,78 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    container: notfl3/cargo-apk
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build release APK
+        run: cargo quad-apk build --release
+      - name: Locate APK
+        id: apk
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="$(find target/android-artifacts -path '*/apk/*.apk' ! -name '*_unaligned.apk' -print -quit)"
+          if [ -z "$apk" ]; then
+            echo "::error::APK not found"
+            find target -type f -name '*.apk' || true
+            exit 1
+          fi
+          echo "path=$apk" >> "$GITHUB_OUTPUT"
+          ls -la "$apk"
+      - name: Sign with release keystore (optional)
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="${{ steps.apk.outputs.path }}"
+          if [ -n "${ANDROID_KEYSTORE_B64:-}" ]; then
+            echo "$ANDROID_KEYSTORE_B64" | base64 -d > /tmp/release.keystore
+            apksigner sign --ks /tmp/release.keystore \
+              --ks-pass "pass:${ANDROID_KEYSTORE_PASSWORD}" \
+              --ks-key-alias "${ANDROID_KEY_ALIAS}" \
+              "$APK"
+          fi
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: reef-rampage-apk
+          path: ${{ steps.apk.outputs.path }}
+          if-no-files-found: error
+      - name: Publish prerelease (latest tag)
+        uses: softprops/action-gh-release@v2
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          tag_name: latest
+          name: Reef Rampage APK (latest)
+          prerelease: true
+          make_latest: false
+          files: ${{ steps.apk.outputs.path }}
+          body: |
+            Android build from commit ${{ github.sha }}.
+            Install the APK on arm64 or armeabi-v7a devices (landscape).
+            For release signing, set repository secrets `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, and `ANDROID_KEY_ALIAS`.
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish commit-tagged release
+        uses: softprops/action-gh-release@v2
+        if: github.event_name == 'push'
+        with:
+          tag_name: apk-${{ github.sha }}
+          name: Reef Rampage APK (${{ github.sha }})
+          prerelease: true
+          files: ${{ steps.apk.outputs.path }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
