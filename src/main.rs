@@ -1,10 +1,12 @@
 // Reef Rampage - an original fish-eating arcade game. All art is procedural, all sounds synthesized.
 mod art;
+mod ascii;
 mod persist;
 mod reef;
 mod species;
 
 use art::{draw_fish, draw_star, mix, rgb, wa, Look};
+use ascii::AsciiFx;
 use macroquad::audio::{load_sound_from_bytes, play_sound, PlaySoundParams, Sound};
 use macroquad::prelude::*;
 use reef::{draw_reef_bg, THEMES};
@@ -80,6 +82,10 @@ struct Game {
     target: Vec2, msg: (String, f32, Color), vignette: Texture2D, snd: Vec<Option<Sound>>,
     save: persist::SaveData, save_t: f32, pause_from: Scene,
     last_tap_t: f32, last_tap_pos: Vec2,
+    ascii: Option<AsciiFx>,
+    touch_mode: bool,
+    stick_id: Option<u64>, stick_origin: Vec2, stick_knob: Vec2, stick_active: bool,
+    special_pressed: bool,
 }
 
 fn wav(dur: f32, f: impl Fn(f32, &mut u32) -> f32) -> Vec<u8> {
@@ -171,6 +177,10 @@ impl Game {
             target: vec2(640., 360.), msg: (String::new(), 0., WHITE), vignette, snd: vec![],
             save: persist::load(), save_t: 0., pause_from: Scene::Menu,
             last_tap_t: -1., last_tap_pos: Vec2::ZERO,
+            ascii: AsciiFx::try_new(1280, 720),
+            touch_mode: cfg!(target_os = "android"),
+            stick_id: None, stick_origin: Vec2::ZERO, stick_knob: Vec2::ZERO, stick_active: false,
+            special_pressed: false,
         };
         for _ in 0..40 { g.bubbles.push(vec3(rf(0., 2400.), rf(0., 1400.), rf(1.5, 5.))); }
         g.snd = make_sounds().await;
@@ -203,6 +213,143 @@ impl Game {
         self.save.play_time += dt as f64;
         self.save_t += dt;
         if self.save_t >= 12. { self.flush_save(); }
+    }
+    fn touch_controls_on(&self) -> bool {
+        self.save.joystick && (self.touch_mode || cfg!(target_os = "android"))
+    }
+    fn stick_radius(&self) -> f32 { 92. }
+    fn special_center(&self) -> Vec2 {
+        let margin = 92.;
+        if self.save.left_handed { vec2(margin, self.vh - margin) } else { vec2(self.vw - margin, self.vh - margin) }
+    }
+    fn stick_side_is_left(&self) -> bool { !self.save.left_handed }
+    fn screen_to_game(&self, x: f32, y: f32) -> Vec2 {
+        vec2(x * self.vw / screen_width().max(1.), y * self.vh / screen_height().max(1.))
+    }
+    fn poll_touches_for_controls(&mut self) {
+        self.special_pressed = false;
+        let touches = touches();
+        if !touches.is_empty() { self.touch_mode = true; }
+        if !self.touch_controls_on() {
+            self.stick_active = false; self.stick_id = None;
+            return;
+        }
+        let stick_left = self.stick_side_is_left();
+        let special_c = self.special_center();
+        let special_r = 58.;
+        let mut stick_seen = false;
+        for t in &touches {
+            let p = self.screen_to_game(t.position.x, t.position.y);
+            let on_special = p.distance(special_c) <= special_r;
+            match t.phase {
+                TouchPhase::Started => {
+                    if on_special {
+                        self.special_pressed = true;
+                        self.use_ability();
+                    } else {
+                        let on_stick_half = if stick_left { p.x < self.vw * 0.5 } else { p.x >= self.vw * 0.5 };
+                        if on_stick_half && p.y > HUD_H && self.stick_id.is_none() {
+                            self.stick_id = Some(t.id);
+                            self.stick_origin = p;
+                            self.stick_knob = Vec2::ZERO;
+                            self.stick_active = true;
+                            stick_seen = true;
+                        }
+                    }
+                }
+                TouchPhase::Moved | TouchPhase::Stationary => {
+                    if on_special { self.special_pressed = true; }
+                    if self.stick_id == Some(t.id) {
+                        let delta = p - self.stick_origin;
+                        let r = self.stick_radius();
+                        self.stick_knob = if delta.length() > r { delta.normalize_or_zero() * r } else { delta };
+                        self.stick_active = true;
+                        stick_seen = true;
+                    }
+                }
+                TouchPhase::Ended | TouchPhase::Cancelled => {
+                    if self.stick_id == Some(t.id) {
+                        self.stick_id = None;
+                        self.stick_active = false;
+                        self.stick_knob = Vec2::ZERO;
+                    }
+                }
+            }
+        }
+        if self.stick_id.is_some() && !stick_seen {
+            // lost tracking
+            let still = touches.iter().any(|t| Some(t.id) == self.stick_id && t.phase != TouchPhase::Ended && t.phase != TouchPhase::Cancelled);
+            if !still { self.stick_id = None; self.stick_active = false; self.stick_knob = Vec2::ZERO; }
+        }
+    }
+    fn stick_vector(&self) -> Option<Vec2> {
+        if !self.stick_active { return None; }
+        let r = self.stick_radius();
+        let mag = (self.stick_knob.length() / r).clamp(0., 1.);
+        if mag < 0.12 { return Some(Vec2::ZERO); }
+        Some(self.stick_knob.normalize_or_zero() * mag)
+    }
+    fn begin_world_rt(&mut self, shake: Vec2) -> bool {
+        if !self.save.ascii_style { return false; }
+        let Some(fx) = self.ascii.as_mut() else { return false; };
+        let w = self.vw.round().max(64.) as u32;
+        let h = self.vh.round().max(64.) as u32;
+        fx.ensure_size(w, h);
+        set_camera(&Camera2D {
+            target: vec2(self.vw / 2., self.vh / 2.) - shake,
+            zoom: vec2(2. / self.vw, 2. / self.vh),
+            render_target: Some(fx.rt.clone()),
+            ..Default::default()
+        });
+        clear_background(rgb(4, 8, 14));
+        true
+    }
+    fn end_world_rt(&mut self) {
+        let cell = AsciiFx::cell_px(self.vh);
+        let t = self.t;
+        let vw = self.vw; let vh = self.vh;
+        let Some(fx) = self.ascii.as_ref() else { self.set_cam(); return; };
+        self.set_cam();
+        clear_background(rgb(4, 6, 10));
+        fx.material.set_uniform("uCell", (cell, t, vw, vh));
+        gl_use_material(&fx.material);
+        draw_texture_ex(
+            &fx.rt.texture,
+            0., 0., WHITE,
+            DrawTextureParams { dest_size: Some(vec2(vw, vh)), flip_y: true, ..Default::default() },
+        );
+        gl_use_default_material();
+    }
+    fn draw_touch_controls(&self) {
+        if !self.touch_controls_on() { return; }
+        let special = self.special_center();
+        let a = 0.35;
+        draw_circle_lines(special.x, special.y, 54., 3., Color::new(1.0, 0.75, 0.25, a + 0.25));
+        draw_circle(special.x, special.y, 48., Color::new(1.0, 0.55, 0.15, a));
+        text_c(HEROES[self.hero].ab, special.x, special.y + 8., 22., Color::new(1., 1., 1., 0.75));
+        if self.stick_active {
+            let o = self.stick_origin;
+            let k = o + self.stick_knob;
+            let r = self.stick_radius();
+            draw_circle_lines(o.x, o.y, r, 2., Color::new(0.4, 0.9, 1.0, 0.35));
+            draw_circle(o.x, o.y, r, Color::new(0.2, 0.5, 0.7, 0.12));
+            // ASCII-ish knobs as soft dots
+            for i in 0..8 {
+                let ang = i as f32 * PI / 4.;
+                let p = o + vec2(ang.cos(), ang.sin()) * r * 0.92;
+                draw_circle(p.x, p.y, 2.5, Color::new(0.6, 0.95, 1.0, 0.35));
+            }
+            draw_circle(k.x, k.y, 28., Color::new(1.0, 0.85, 0.35, 0.45));
+            draw_circle(k.x, k.y, 10., Color::new(1.0, 0.95, 0.7, 0.7));
+        }
+    }
+    fn draw_ascii_caption(&self) {
+        if !self.save.ascii_style { return; }
+        let depth = if self.endless_mode { 12 + self.endless_wave as i32 * 3 } else { 8 + self.level as i32 };
+        let combo = if self.chomp_lvl > 0 { format!("combo x{}", 1 + self.chomp_lvl) } else { "combo x1".into() };
+        let mode = if self.endless_mode { "endless" } else if self.time_attack { "timeatk" } else { "story" };
+        let line = format!("reef.rs  {mode}  depth {depth}m  {combo}  score {}", self.score);
+        text_l(&line, 16., self.vh - 10., 16., Color::new(0.55, 0.6, 0.65, 0.75));
     }
     fn cur(&self) -> Level {
         if self.endless_mode { ENDLESS_LEVEL } else if self.time_attack { TA_LEVEL } else { LEVELS[self.level] }
@@ -361,15 +508,18 @@ impl Game {
 
     fn update_play(&mut self, dt: f32) {
         let l = self.cur(); self.lt += dt;
+        self.poll_touches_for_controls();
         let m = self.mouse(); let clicked = is_mouse_button_pressed(MouseButton::Left) && self.block <= 0.;
         if is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::P) || (clicked && Rect::new(self.vw - 66., 8., 56., 56.).contains(m)) { self.sfx(S_CLICK); self.flush_save(); self.go(Scene::Paused); return; }
-        let abc = self.ab_center(); let on_ab = m.distance(abc) < 66.;
+        let abc = if self.touch_controls_on() { self.special_center() } else { self.ab_center() };
+        let on_ab = m.distance(abc) < 66.;
         let mut used_ability = false;
-        if is_key_pressed(KeyCode::Space) || is_mouse_button_pressed(MouseButton::Right) || (clicked && on_ab) {
+        if is_key_pressed(KeyCode::Space) || is_mouse_button_pressed(MouseButton::Right) || (clicked && on_ab && !self.touch_controls_on()) {
             self.use_ability(); used_ability = true;
         }
-        // Double-tap / double-click (anywhere in playfield) triggers ability / dash.
-        if clicked && !on_ab && m.y > HUD_H && !Rect::new(self.vw - 66., 8., 56., 56.).contains(m) {
+        // Double-tap / double-click (playfield) triggers ability / dash. Ignore while dragging the stick.
+        let on_stick = self.stick_active && m.distance(self.stick_origin) < self.stick_radius() + 40.;
+        if clicked && !on_ab && !on_stick && m.y > HUD_H && !Rect::new(self.vw - 66., 8., 56., 56.).contains(m) {
             let dtap = self.t - self.last_tap_t;
             if dtap > 0.05 && dtap < 0.32 && m.distance(self.last_tap_pos) < 90. {
                 self.use_ability(); used_ability = true;
@@ -378,7 +528,8 @@ impl Game {
             self.last_tap_pos = m;
         }
         let _ = used_ability;
-        if !on_ab && m.y > HUD_H { self.target = m; }
+        // Point-to-move only when not driving the virtual stick this frame.
+        if self.stick_vector().is_none() && !on_ab && m.y > HUD_H { self.target = m; }
         let (vw, vh, fy) = (self.vw, self.vh, self.floor_y());
         // timers
         self.freeze -= dt; self.shake = (self.shake - dt).max(0.); self.last_eat += dt;
@@ -400,6 +551,7 @@ impl Game {
             }
         }
         // player
+        let stick_vec = self.stick_vector();
         {
             let p = &mut self.p;
             p.mouth = (p.mouth - dt * 3.).max(0.); p.invuln -= dt; p.speed -= dt; p.sick -= dt; p.stung -= dt; p.dash -= dt;
@@ -417,8 +569,12 @@ impl Game {
             } else {
                 let mut maxs: f32 = 440.; if p.speed > 0. { maxs *= 1.45; } if p.dash > 0. { maxs *= 2.4; } if p.sick > 0. { maxs *= 0.55; }
                 if p.stung > 0. { p.vel *= 1. - (dt * 3.).min(1.); } else {
-                    let d = self.target - p.pos; let len = d.length();
-                    let mut desired = if len > 4. { d / len * maxs.min(len * 6.) } else { Vec2::ZERO };
+                    let mut desired = if let Some(sv) = stick_vec {
+                        sv * maxs
+                    } else {
+                        let d = self.target - p.pos; let len = d.length();
+                        if len > 4. { d / len * maxs.min(len * 6.) } else { Vec2::ZERO }
+                    };
                     if p.dash > 0. && desired.length() < maxs * 0.5 { desired = vec2(p.dir * maxs, 0.); }
                     p.vel += (desired - p.vel) * (1. - (-8. * dt).exp());
                 }
@@ -732,19 +888,34 @@ impl Game {
         let mut sx = 16.; let sy = HUD_H + 26.;
         for (on, s, c) in [(self.p.speed > 0., "SPEED", rgb(120, 255, 200)), (self.freeze > 0., "FREEZE", rgb(160, 220, 255)), (self.p.sick > 0., "SICK", rgb(170, 255, 80))] {
             if on { text_l(s, sx, sy, 24., c); sx += 100.; } }
-        // ability button
-        let c = self.ab_center(); let r = 52.; let full = self.ability >= 1.;
-        draw_circle(c.x, c.y, r + 4., Color::new(0., 0., 0., 0.35));
-        let n = 32; let k = (self.ability * n as f32) as usize;
-        for i in 0..k { let a0 = -PI / 2. + i as f32 / n as f32 * 2. * PI; let a1 = a0 + 2. * PI / n as f32;
-            draw_triangle(c, c + vec2(a0.cos(), a0.sin()) * r, c + vec2(a1.cos(), a1.sin()) * r, if full { rgb(120, 220, 255) } else { Color::new(0.4, 0.75, 1., 0.55) }); }
-        draw_circle_lines(c.x, c.y, r, 3., if full { mix(WHITE, rgb(120, 220, 255), (tm * 6.).sin() * 0.5 + 0.5) } else { Color::new(1., 1., 1., 0.6) });
-        text_c(HEROES[self.hero].ab, c.x, c.y + 8., 26., WHITE);
+        // ability button (desktop / non-touch); touch uses Special stick-side button instead
+        if !self.touch_controls_on() {
+            let c = self.ab_center(); let r = 52.; let full = self.ability >= 1.;
+            draw_circle(c.x, c.y, r + 4., Color::new(0., 0., 0., 0.35));
+            let n = 32; let k = (self.ability * n as f32) as usize;
+            for i in 0..k { let a0 = -PI / 2. + i as f32 / n as f32 * 2. * PI; let a1 = a0 + 2. * PI / n as f32;
+                draw_triangle(c, c + vec2(a0.cos(), a0.sin()) * r, c + vec2(a1.cos(), a1.sin()) * r, if full { rgb(120, 220, 255) } else { Color::new(0.4, 0.75, 1., 0.55) }); }
+            draw_circle_lines(c.x, c.y, r, 3., if full { mix(WHITE, rgb(120, 220, 255), (tm * 6.).sin() * 0.5 + 0.5) } else { Color::new(1., 1., 1., 0.6) });
+            text_c(HEROES[self.hero].ab, c.x, c.y + 8., 26., WHITE);
+        } else {
+            // Compact ability charge pip near special button
+            let c = self.special_center();
+            let full = self.ability >= 1.;
+            let ring = 62.;
+            let n = 24; let k = (self.ability * n as f32) as usize;
+            for i in 0..k {
+                let a0 = -PI / 2. + i as f32 / n as f32 * 2. * PI; let a1 = a0 + 2. * PI / n as f32;
+                let p0 = c + vec2(a0.cos(), a0.sin()) * ring; let p1 = c + vec2(a1.cos(), a1.sin()) * ring;
+                draw_line(p0.x, p0.y, p1.x, p1.y, 3., if full { rgb(255, 210, 80) } else { Color::new(0.5, 0.85, 1.0, 0.55) });
+            }
+        }
     }
-    fn draw_play(&self) {
+    fn draw_play(&mut self) {
         let shake = if self.shake > 0. { vec2(rf(-6., 6.), rf(-6., 6.)) * self.shake * 2. } else { Vec2::ZERO };
-        let cam = Camera2D { target: vec2(self.vw / 2., self.vh / 2.) - shake, zoom: vec2(2. / self.vw, 2. / self.vh), ..Default::default() };
-        set_camera(&cam);
+        let ascii = self.begin_world_rt(shake);
+        if !ascii {
+            set_camera(&Camera2D { target: vec2(self.vw / 2., self.vh / 2.) - shake, zoom: vec2(2. / self.vw, 2. / self.vh), ..Default::default() });
+        }
         let px = self.p.pos.x - self.vw / 2.;
         let bubble_triplets: Vec<(f32, f32, f32)> = self.bubbles.iter().map(|b| (b.x, b.y, b.z)).collect();
         draw_reef_bg(self.theme, px, self.vw, self.vh, self.t, self.floor_y(), &bubble_triplets);
@@ -752,8 +923,10 @@ impl Game {
         if THEMES[self.theme].dark { self.draw_dark(); }
         for t in &self.texts { text_c(&t.s, t.pos.x, t.pos.y, t.size, wa(t.col, (t.life * 2.).min(1.))); }
         self.draw_warnings();
-        self.set_cam();
+        if ascii { self.end_world_rt(); } else { self.set_cam(); }
         self.draw_hud();
+        self.draw_ascii_caption();
+        self.draw_touch_controls();
         if self.msg.1 > 0. { let a = self.msg.1.min(1.); let sz = 64. + (1.8 - self.msg.1).max(0.) * 4.; text_c(&self.msg.0, self.vw / 2., self.vh * 0.42, sz, wa(self.msg.2, a)); }
     }
     fn set_cam(&self) { set_camera(&Camera2D { target: vec2(self.vw / 2., self.vh / 2.), zoom: vec2(2. / self.vw, 2. / self.vh), ..Default::default() }); }
@@ -967,21 +1140,27 @@ impl Game {
             }
             Scene::Settings => {
                 self.menu_ambient(dt); self.draw_bg(3, 0.);
-                self.panel(Rect::new(cx - 320., vh / 2. - 240., 640., 480.));
-                text_c("SETTINGS", cx, vh / 2. - 180., 52., rgb(255, 210, 60));
-                let bx = cx - 200.; let mut y = vh / 2. - 110.; let bw = 400.; let bh = 50.;
+                self.panel(Rect::new(cx - 340., 40., 680., vh - 80.));
+                text_c("SETTINGS", cx, 95., 48., rgb(255, 210, 60));
+                let bx = cx - 210.; let mut y = 130.; let bw = 420.; let bh = 46.;
                 if self.button(if self.save.sound { "SOUND: ON" } else { "SOUND: OFF" }, Rect::new(bx, y, bw, bh), m, clicked) { self.save.sound = !self.save.sound; self.flush_save(); }
-                y += 58.;
+                y += 52.;
                 if self.button(if self.save.music { "MUSIC: ON" } else { "MUSIC: OFF" }, Rect::new(bx, y, bw, bh), m, clicked) { self.save.music = !self.save.music; self.flush_save(); }
-                y += 58.;
-                text_c(&format!("VOLUME: {}%", self.save.volume), cx, y + 18., 26., WHITE);
+                y += 52.;
+                text_c(&format!("VOLUME: {}%", self.save.volume), cx, y + 16., 24., WHITE);
                 if self.button("-", Rect::new(bx, y, 70., bh), m, clicked) { self.save.volume = self.save.volume.saturating_sub(10); self.flush_save(); }
                 if self.button("+", Rect::new(bx + bw - 70., y, 70., bh), m, clicked) { self.save.volume = (self.save.volume + 10).min(100); self.flush_save(); }
-                y += 58.;
+                y += 52.;
                 if self.button(if self.save.vibrate { "VIBRATION: ON" } else { "VIBRATION: OFF" }, Rect::new(bx, y, bw, bh), m, clicked) { self.save.vibrate = !self.save.vibrate; self.flush_save(); if self.save.vibrate { self.buzz(25); } }
-                y += 70.;
+                y += 52.;
+                if self.button(if self.save.ascii_style { "VISUAL: ASCII" } else { "VISUAL: CLASSIC" }, Rect::new(bx, y, bw, bh), m, clicked) { self.save.ascii_style = !self.save.ascii_style; self.flush_save(); }
+                y += 52.;
+                if self.button(if self.save.joystick { "JOYSTICK: ON" } else { "JOYSTICK: OFF" }, Rect::new(bx, y, bw, bh), m, clicked) { self.save.joystick = !self.save.joystick; self.flush_save(); }
+                y += 52.;
+                if self.button(if self.save.left_handed { "CONTROLS: LEFT-HANDED" } else { "CONTROLS: RIGHT-HANDED" }, Rect::new(bx, y, bw, bh), m, clicked) { self.save.left_handed = !self.save.left_handed; self.flush_save(); }
+                y += 58.;
                 if self.button("RESET SAVE DATA", Rect::new(bx, y, bw, bh), m, clicked) { self.go(Scene::ConfirmReset); }
-                y += 70.;
+                y += 58.;
                 let back = self.pause_from;
                 if self.button("BACK", Rect::new(cx - 120., y, 240., bh), m, clicked) { self.flush_save(); self.go(back); }
             }

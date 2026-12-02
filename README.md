@@ -14,8 +14,10 @@ Original fish-eating arcade game built in **Rust** with **macroquad**. Eat Maldi
 | Mouse / touch | Swim toward pointer |
 | Space, right-click, ability button, or double-tap | Hero ability (Dash / Ink / Shock) |
 | P / Esc / pause button | Pause (**Reef Guide**, Stats, Settings) |
+| On-screen stick (touch) | Analog swim (appears under thumb) |
+| On-screen Special (touch) | Hero ability (also double-tap) |
 
-Use landscape on phones.
+Use landscape on phones. Default look is an ASCII/dot-matrix post-process (Settings → Visual).
 
 ## Game modes
 
