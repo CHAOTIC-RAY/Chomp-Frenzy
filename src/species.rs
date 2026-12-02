@@ -94,7 +94,8 @@ pub const SPECIES: [Species; SPECIES_COUNT] = [
 const TIER1: [usize; 8] = [0, 1, 2, 3, 4, 5, 6, 7];
 const TIER2: [usize; 8] = [8, 9, 10, 11, 12, 13, 14, 15];
 const TIER3: [usize; 8] = [16, 17, 18, 19, 20, 21, 22, 30];
-const TIER4: [usize; 10] = [23, 24, 25, 26, 27, 28, 29, 31, 32, 33];
+// SPECIES is 0..SPECIES_COUNT-1 (33 entries). Do not include out-of-range indices.
+const TIER4: [usize; 9] = [23, 24, 25, 26, 27, 28, 29, 31, 32];
 
 fn tier_pool(tier: u8) -> &'static [usize] {
     match tier {
@@ -108,13 +109,21 @@ fn tier_pool(tier: u8) -> &'static [usize] {
 pub fn pick_spi_random(tier: u8, allow_poison: bool, avoid_ambient: bool, roll: usize) -> usize {
     let mut eligible: Vec<usize> = Vec::new();
     for &spi in tier_pool(tier) {
+        if spi >= SPECIES_COUNT {
+            continue;
+        }
         let s = &SPECIES[spi];
         if (allow_poison || !s.poison) && (!avoid_ambient || !s.ambient) {
             eligible.push(spi);
         }
     }
     if eligible.is_empty() {
-        return tier_pool(tier)[0];
+        // Safe fallback: first in-bounds index from the pool, else anemonefish.
+        return tier_pool(tier)
+            .iter()
+            .copied()
+            .find(|&i| i < SPECIES_COUNT)
+            .unwrap_or(0);
     }
     eligible[roll % eligible.len()]
 }
