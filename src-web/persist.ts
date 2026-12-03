@@ -33,6 +33,12 @@ export interface SaveData {
   vibrate: boolean;
   joystick: boolean;
   leftHanded: boolean;
+  joyScale: number; // 0.7 to 1.5
+  joyPosX: number; // pixels offset from default
+  joyPosY: number;
+  abScale: number; // 0.7 to 1.5
+  abPosX: number; // pixels offset from default
+  abPosY: number;
   taHero: number;
   heroCustom: boolean;
   heroBody: number;
@@ -64,6 +70,12 @@ export function createDefaultSave(): SaveData {
     vibrate: true,
     joystick: true,
     leftHanded: false,
+    joyScale: 1.0,
+    joyPosX: 0,
+    joyPosY: 0,
+    abScale: 1.0,
+    abPosX: 0,
+    abPosY: 0,
     taHero: 0,
     heroCustom: false,
     heroBody: 0,

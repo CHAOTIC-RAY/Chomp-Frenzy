@@ -848,14 +848,8 @@ export class ChompGame {
     this.canvas.width = Math.floor(sw * dpr);
     this.canvas.height = Math.floor(sh * dpr);
     const asp = sw / sh;
-    if (asp >= 1.0) {
-      this.vh = 720;
-      this.vw = 720 * asp;
-    } else {
-      // Portrait zoom-in: smaller virtual height/width makes fish and world look bigger/closer
-      this.vh = 580;
-      this.vw = 580 / asp;
-    }
+    this.vh = 720;
+    this.vw = Math.max(720, 720 * Math.max(1, asp));
 
     const pixelScale = 2;
     this.pixelCanvas.width = Math.max(320, Math.floor(this.vw / pixelScale));
@@ -1081,15 +1075,21 @@ export class ChompGame {
   }
 
   private joyRestCenter(): { x: number; y: number } {
-    return { x: this.stickSideIsLeft() ? 84 : this.vw - 84, y: this.vh - 84 };
+    const baseNavX = this.stickSideIsLeft() ? 84 : this.vw - 84;
+    const baseNavY = this.vh - 84;
+    return {
+      x: baseNavX + (this.save.joyPosX ?? 0),
+      y: baseNavY + (this.save.joyPosY ?? 0),
+    };
   }
 
   private abCenter(): { x: number; y: number } {
-    if (this.touchControlsOn()) {
-      const margin = 52;
-      return { x: this.save.leftHanded ? margin : this.vw - margin, y: this.vh - margin };
-    }
-    return { x: this.save.leftHanded ? 82 : this.vw - 82, y: this.vh - 82 };
+    const baseAbX = this.save.leftHanded ? 84 : this.vw - 84;
+    const baseAbY = this.vh - 84;
+    return {
+      x: baseAbX + (this.save.abPosX ?? 0),
+      y: baseAbY + (this.save.abPosY ?? 0),
+    };
   }
 
   private floorY(): number {
@@ -3168,7 +3168,8 @@ export class ChompGame {
     // Pixel Ability Button + Virtual Touch Joystick
     const abc = this.abCenter();
     const touchOn = this.touchControlsOn();
-    const r = touchOn ? 32 : 44;
+    const abSc = this.save.abScale ?? 1.0;
+    const r = Math.round((touchOn ? 32 : 44) * abSc);
     const abFull = this.ability >= 1;
     const ax = Math.round(abc.x - r);
     const ay = Math.round(abc.y - r);
@@ -3188,58 +3189,61 @@ export class ChompGame {
     ctx.strokeStyle = abFull
       ? `rgba(204, 248, 244, ${0.7 + 0.3 * Math.sin(this.t * 6)})`
       : "rgba(180, 235, 245, 0.7)";
-    ctx.lineWidth = 3;
+    ctx.lineWidth = Math.max(2, Math.round(3 * abSc));
     ctx.strokeRect(ax, ay, sz, sz);
 
     ctx.fillStyle = "#ffffff";
     ctx.textAlign = "center";
-    ctx.font = `700 ${touchOn ? 11 : 14}px "Silkscreen", monospace`;
+    ctx.font = `700 ${Math.max(9, Math.round((touchOn ? 11 : 14) * abSc))}px "Silkscreen", monospace`;
     ctx.fillText(HEROES[this.hero].ability, abc.x, abc.y + 1);
 
     if (this.save.joystick) {
       const rest = this.joyRestCenter();
+      const joySc = this.save.joyScale ?? 1.0;
+      const joyR = Math.round(52 * joySc);
+      const joyKnobR = Math.round(22 * joySc);
       if (this.joyId !== null) {
         const ox = Math.round(this.joyOrigin.x);
         const oy = Math.round(this.joyOrigin.y);
         const dx = this.joyPos.x - ox;
         const dy = this.joyPos.y - oy;
         const d = Math.hypot(dx, dy);
-        const scale = d > 52 ? 52 / d : 1;
+        const scale = d > joyR ? joyR / d : 1;
         const kx = Math.round(ox + dx * scale);
         const ky = Math.round(oy + dy * scale);
         ctx.fillStyle = "rgba(8, 28, 50, 0.55)";
         ctx.beginPath();
-        ctx.arc(ox, oy, 52, 0, Math.PI * 2);
+        ctx.arc(ox, oy, joyR, 0, Math.PI * 2);
         ctx.fill();
         ctx.strokeStyle = "rgba(124, 240, 235, 0.85)";
-        ctx.lineWidth = 3;
+        ctx.lineWidth = Math.max(2, Math.round(3 * joySc));
         ctx.beginPath();
-        ctx.arc(ox, oy, 52, 0, Math.PI * 2);
+        ctx.arc(ox, oy, joyR, 0, Math.PI * 2);
         ctx.stroke();
         ctx.fillStyle = "#090d16";
         ctx.beginPath();
-        ctx.arc(kx, ky, 22, 0, Math.PI * 2);
+        ctx.arc(kx, ky, joyKnobR, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = "rgba(255, 224, 112, 0.9)";
         ctx.beginPath();
-        ctx.arc(kx, ky, 19, 0, Math.PI * 2);
+        ctx.arc(kx, ky, Math.max(4, joyKnobR - 3), 0, Math.PI * 2);
         ctx.fill();
       } else {
         const restX = Math.round(rest.x);
         const restY = Math.round(rest.y);
         const spd = Math.hypot(this.p.vx, this.p.vy);
-        const kbMag = spd > 24 ? Math.min(24, (spd / 490) * 26) : 0;
+        const kbMag = spd > 24 ? Math.min(joyR * 0.5, (spd / 490) * joyR * 0.5) : 0;
         const kx = Math.round(restX + (spd > 24 ? (this.p.vx / spd) * kbMag : 0));
         const ky = Math.round(restY + (spd > 24 ? (this.p.vy / spd) * kbMag : 0));
 
         ctx.fillStyle = "rgba(8, 26, 48, 0.5)";
         ctx.beginPath();
-        ctx.arc(restX, restY, 46, 0, Math.PI * 2);
+        ctx.arc(restX, restY, joyR * 0.9, 0, Math.PI * 2);
         ctx.fill();
         ctx.strokeStyle = "rgba(180, 245, 255, 0.58)";
-        ctx.lineWidth = 2.5;
+        ctx.lineWidth = Math.max(2, Math.round(2.5 * joySc));
         ctx.beginPath();
-        ctx.arc(restX, restY, 46, 0, Math.PI * 2);
+        ctx.arc(restX, restY, joyR * 0.9, 0, Math.PI * 2);
         ctx.stroke();
         // Subtle directional N/S/E/W ticks on joystick pad
         ctx.fillStyle = "rgba(180, 245, 255, 0.35)";
@@ -4547,6 +4551,116 @@ export class ChompGame {
             }
           )
         );
+
+        // Joystick Size & Position customizers
+        const joyScaleRow = this.el("div", "volume-row");
+        joyScaleRow.appendChild(this.el("span", "volume-label", `Joystick Size: ${Math.round(this.save.joyScale * 100)}%`));
+        const jsc = this.el("div", "volume-controls");
+        jsc.appendChild(
+          this.makeBtn("-", "btn-ghost", () => {
+            this.save.joyScale = Math.max(0.7, Number((this.save.joyScale - 0.1).toFixed(1)));
+            this.flushSave();
+            this.renderUi();
+          })
+        );
+        jsc.appendChild(
+          this.makeBtn("+", "btn-ghost", () => {
+            this.save.joyScale = Math.min(1.6, Number((this.save.joyScale + 0.1).toFixed(1)));
+            this.flushSave();
+            this.renderUi();
+          })
+        );
+        joyScaleRow.appendChild(jsc);
+        list.appendChild(joyScaleRow);
+
+        const joyPosRow = this.el("div", "volume-row");
+        joyPosRow.appendChild(this.el("span", "volume-label", `Joystick Offset X/Y: ${this.save.joyPosX}, ${this.save.joyPosY}`));
+        const jpc = this.el("div", "volume-controls");
+        jpc.appendChild(
+          this.makeBtn("Left", "btn-ghost", () => {
+            this.save.joyPosX -= 15;
+            this.flushSave();
+            this.renderUi();
+          })
+        );
+        jpc.appendChild(
+          this.makeBtn("Right", "btn-ghost", () => {
+            this.save.joyPosX += 15;
+            this.flushSave();
+            this.renderUi();
+          })
+        );
+        jpc.appendChild(
+          this.makeBtn("Up", "btn-ghost", () => {
+            this.save.joyPosY -= 15;
+            this.flushSave();
+            this.renderUi();
+          })
+        );
+        jpc.appendChild(
+          this.makeBtn("Down", "btn-ghost", () => {
+            this.save.joyPosY += 15;
+            this.flushSave();
+            this.renderUi();
+          })
+        );
+        joyPosRow.appendChild(jpc);
+        list.appendChild(joyPosRow);
+
+        // Special Skill Button Size & Position customizers
+        const abScaleRow = this.el("div", "volume-row");
+        abScaleRow.appendChild(this.el("span", "volume-label", `Skill Button Size: ${Math.round(this.save.abScale * 100)}%`));
+        const asc = this.el("div", "volume-controls");
+        asc.appendChild(
+          this.makeBtn("-", "btn-ghost", () => {
+            this.save.abScale = Math.max(0.7, Number((this.save.abScale - 0.1).toFixed(1)));
+            this.flushSave();
+            this.renderUi();
+          })
+        );
+        asc.appendChild(
+          this.makeBtn("+", "btn-ghost", () => {
+            this.save.abScale = Math.min(1.6, Number((this.save.abScale + 0.1).toFixed(1)));
+            this.flushSave();
+            this.renderUi();
+          })
+        );
+        abScaleRow.appendChild(asc);
+        list.appendChild(abScaleRow);
+
+        const abPosRow = this.el("div", "volume-row");
+        abPosRow.appendChild(this.el("span", "volume-label", `Skill Offset X/Y: ${this.save.abPosX}, ${this.save.abPosY}`));
+        const apc = this.el("div", "volume-controls");
+        apc.appendChild(
+          this.makeBtn("Left", "btn-ghost", () => {
+            this.save.abPosX -= 15;
+            this.flushSave();
+            this.renderUi();
+          })
+        );
+        apc.appendChild(
+          this.makeBtn("Right", "btn-ghost", () => {
+            this.save.abPosX += 15;
+            this.flushSave();
+            this.renderUi();
+          })
+        );
+        apc.appendChild(
+          this.makeBtn("Up", "btn-ghost", () => {
+            this.save.abPosY -= 15;
+            this.flushSave();
+            this.renderUi();
+          })
+        );
+        apc.appendChild(
+          this.makeBtn("Down", "btn-ghost", () => {
+            this.save.abPosY += 15;
+            this.flushSave();
+            this.renderUi();
+          })
+        );
+        abPosRow.appendChild(apc);
+        list.appendChild(abPosRow);
         list.appendChild(
           this.makeBtn(`Vibration: ${this.save.vibrate ? "ON" : "OFF"}`, "", () => {
             this.save.vibrate = !this.save.vibrate;
