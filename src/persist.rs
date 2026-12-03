@@ -8,7 +8,7 @@ pub const SAVE_VERSION: u32 = 1;
 pub const SAVE_KEY: &str = "reef_rampage_save_v1";
 pub const N_LEVELS: usize = 11;
 pub const N_BOARD: usize = 5;
-pub const N_HEROES: usize = 3;
+pub const N_HEROES: usize = 5;
 
 // Legacy keys (migrated once into the versioned blob).
 const LEGACY_BEST_TA: &str = "reef_best_time_attack";
@@ -120,13 +120,22 @@ impl SaveData {
     }
 
     pub fn unlock_heroes_for_progress(&mut self) {
-        self.heroes |= 0b001;
-        // Rhea from Blue Hollow (level 5), Bramble from Midnight Trench (level 8).
-        if self.story_furthest >= 5 || self.story_cleared & (1 << 5) != 0 {
-            self.heroes |= 0b010;
+        self.heroes |= 0b00001;
+        // Rhea (Angelfish): Level 3+ or 100+ fish eaten
+        if self.story_furthest >= 2 || self.story_cleared & (1 << 1) != 0 || self.fish_eaten >= 100 {
+            self.heroes |= 0b00010;
         }
-        if self.story_furthest >= 8 || self.story_cleared & (1 << 8) != 0 {
-            self.heroes |= 0b100;
+        // Bramble (Puffer): Level 6+ or 250+ fish eaten
+        if self.story_furthest >= 5 || self.story_cleared & (1 << 4) != 0 || self.fish_eaten >= 250 {
+            self.heroes |= 0b00100;
+        }
+        // Finn (Marlin): Level 8+ or 1+ boss beaten
+        if self.story_furthest >= 7 || self.bosses_beaten >= 1 {
+            self.heroes |= 0b01000;
+        }
+        // Nori (Deep Angler): Level 10+ or 2+ bosses beaten
+        if self.story_furthest >= 9 || self.bosses_beaten >= 2 {
+            self.heroes |= 0b10000;
         }
     }
 
@@ -268,7 +277,7 @@ impl SaveData {
                 "mus" => d.music = v != "0",
                 "vol" => d.volume = v.parse().unwrap_or(80).min(100),
                 "vib" => d.vibrate = v != "0",
-                "th" => d.ta_hero = v.parse().unwrap_or(0).min(2),
+                "th" => d.ta_hero = v.parse().unwrap_or(0).min((N_HEROES - 1) as u8),
                 "px" => d.pixel_style = v != "0",
                 "joy" => d.joystick = v != "0",
                 "lh" => d.left_handed = v != "0",

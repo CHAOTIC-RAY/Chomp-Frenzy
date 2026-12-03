@@ -50,8 +50,8 @@ pub struct Look {
     pub pattern: u8,
 }
 
-const TEX_W: u16 = 160;
-const TEX_H: u16 = 112;
+const TEX_W: u16 = 280;
+const TEX_H: u16 = 196;
 
 fn col_key(c: Color) -> u32 {
     let r = (c.r.clamp(0., 1.) * 255.).round() as u32;
@@ -83,37 +83,41 @@ fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
 }
 
 fn body_half_y(nx: f32, style: u8) -> f32 {
-    // nx in [-1.0 .. 1.0] from tail-base to nose
+    // nx in [-1.0 .. 1.0] from tail-peduncle to snout
     if nx < -1.0 || nx > 1.0 {
         return 0.0;
     }
     let base = (1.0 - nx * nx).max(0.0).sqrt();
+    // Pinch near tail peduncle (nx -> -1) and sculpt snout (nx -> +1)
+    let peduncle = smoothstep(-1.02, -0.45, nx);
+    let ped_pinch = 0.36 + 0.64 * peduncle;
     match style {
         1 => {
-            // Shark / sleek torpedo: narrower snout, fuller mid-back
-            let taper = 1.0 - 0.32 * nx.max(0.0);
-            base * taper * 0.92
+            // Shark / Marlin: sleek torpedo, pointed snout
+            let snout = 1.0 - 0.42 * smoothstep(0.25, 1.0, nx);
+            base * snout * (0.42 + 0.58 * peduncle) * 0.92
         }
         3 => {
             // Elongated barracuda / needlefish
-            base * (0.85 - 0.18 * nx.max(0.0))
+            base * (0.90 - 0.22 * nx.max(0.0)) * (0.45 + 0.55 * peduncle)
         }
         4 => {
-            // Anglerfish: bulbous head
-            base * (0.95 + 0.25 * nx.max(0.0))
+            // Anglerfish: hunched bulbous head, narrow tail
+            let head = 0.85 + 0.35 * smoothstep(-0.1, 0.75, nx);
+            base * head * (0.28 + 0.72 * peduncle)
         }
         5 => {
             // Angelfish / tall disc
-            base * (1.28 - 0.22 * nx.abs())
+            base * (1.28 - 0.22 * nx.abs()) * (0.34 + 0.66 * peduncle)
         }
         7 => {
             // Boxfish / domed
-            (1.0 - nx.powi(4)).max(0.0).powf(0.35) * 0.96
+            (1.0 - nx.powi(4)).max(0.0).powf(0.35) * 0.96 * (0.48 + 0.52 * peduncle)
         }
         _ => {
-            // Classic reef fish: plumper front, sleek tail peduncle
-            let curve = 1.0 + 0.14 * nx - 0.10 * nx * nx;
-            base * curve
+            // Classic reef fish: plump shoulder, pinched tail wrist, sculpted snout
+            let shoulder = 1.06 + 0.16 * smoothstep(-0.2, 0.55, nx) - 0.18 * smoothstep(0.65, 1.0, nx);
+            base * shoulder * ped_pinch
         }
     }
 }
@@ -414,23 +418,107 @@ fn render_fish_3d_texture(lk: &Look) -> Texture2D {
     tex
 }
 
-thread_local! {
-    static FISH_CACHE: RefCell<HashMap<u64, Texture2D>> = RefCell::new(HashMap::new());
+#[derive(Clone)]
+struct FishSprites {
+    body: Texture2D,
+    tail: Texture2D,
+    pec: Texture2D,
 }
 
-fn get_fish_texture(lk: &Look) -> Texture2D {
+fn render_tail_3d_texture(lk: &Look) -> Texture2D {
+    let tw = 112u16;
+    let th = 128u16;
+    let mut img = Image::gen_image_color(tw, th, Color::new(0., 0., 0., 0.));
+    let cy = th as f32 * 0.5;
+    for py in 0..th as usize {
+        for px in 0..tw as usize {
+            // u = 0 at right (tail peduncle), u = 1 at left (fin tip)
+            let u = 1.0 - (px as f32 + 0.5) / tw as f32;
+            let v = (py as f32 + 0.5 - cy) / (th as f32 * 0.46);
+            if u < 0.04 || u > 0.98 {
+                continue;
+            }
+            // Flared crescent tail profile
+            let spread = 0.20 + 0.80 * u.powf(0.62);
+            // Forked notch at the outer edge
+            let notch = if lk.style == 1 || lk.style == 3 { 0.44 } else { 0.24 };
+            let max_u = 0.95 - notch * (1.0 - (v / spread).abs()).powf(1.6) * smoothstep(0.3, 0.9, u);
+            let vy = v.abs() / spread;
+            if vy <= 1.03 && u <= max_u {
+                let aa_y = 1.0 - smoothstep(0.92, 1.03, vy);
+                let aa_x = 1.0 - smoothstep(max_u - 0.06, max_u, u);
+                let aa = aa_y.min(aa_x).min(smoothstep(0.04, 0.14, u));
+                if aa > 0.01 {
+                    let ray = ((v / spread * 14.0).sin() * 0.5 + 0.5) * 0.28;
+                    let col = mix(lk.fin, mix(lk.fin, WHITE, 0.34), ray);
+                    let mut lit = shade_3d(col, -u * 0.4, v * 0.55, 0.72, 18.0, 0.25, 0.0);
+                    // Dark subtle outline at edges
+                    let ol = smoothstep(0.84, 0.96, vy).max(smoothstep(max_u - 0.08, max_u, u));
+                    lit = mix(lit, mix(lk.fin, BLACK, 0.58), ol * 0.48);
+                    lit.a = aa * 0.94;
+                    img.set_pixel(px as u32, py as u32, lit);
+                }
+            }
+        }
+    }
+    let tex = Texture2D::from_image(&img);
+    tex.set_filter(FilterMode::Linear);
+    tex
+}
+
+fn render_pec_3d_texture(lk: &Look) -> Texture2D {
+    let pw = 84u16;
+    let ph = 70u16;
+    let mut img = Image::gen_image_color(pw, ph, Color::new(0., 0., 0., 0.));
+    let cy = ph as f32 * 0.42;
+    for py in 0..ph as usize {
+        for px in 0..pw as usize {
+            // Rightmost edge is attachment to shoulder; sweeps left & down
+            let u = 1.0 - (px as f32 + 0.5) / pw as f32;
+            let v = (py as f32 + 0.5 - cy) / (ph as f32 * 0.44);
+            let center_v = u * 0.32;
+            let half_v = (0.18 + 0.62 * (u * PI).sin().powf(0.7)).max(0.05);
+            let d = (v - center_v).abs() / half_v;
+            if d <= 1.02 && u >= 0.06 && u <= 0.94 {
+                let aa = (1.0 - smoothstep(0.88, 1.02, d))
+                    .min(smoothstep(0.06, 0.16, u))
+                    .min(1.0 - smoothstep(0.84, 0.94, u));
+                if aa > 0.01 {
+                    let ray = (((v - center_v) / half_v * 10.0).sin() * 0.5 + 0.5) * 0.26;
+                    let col = mix(lk.fin, mix(lk.fin, WHITE, 0.35), ray);
+                    let mut lit = shade_3d(col, -u * 0.35, v * 0.45, 0.80, 20.0, 0.25, 0.0);
+                    lit.a = aa * 0.88;
+                    img.set_pixel(px as u32, py as u32, lit);
+                }
+            }
+        }
+    }
+    let tex = Texture2D::from_image(&img);
+    tex.set_filter(FilterMode::Linear);
+    tex
+}
+
+thread_local! {
+    static FISH_CACHE: RefCell<HashMap<u64, FishSprites>> = RefCell::new(HashMap::new());
+}
+
+fn get_fish_sprites(lk: &Look) -> FishSprites {
     let key = look_hash(lk);
     FISH_CACHE.with(|cache| {
         let mut map = cache.borrow_mut();
-        if let Some(tex) = map.get(&key) {
-            return tex.clone();
+        if let Some(sp) = map.get(&key) {
+            return sp.clone();
         }
         if map.len() >= 128 {
             map.clear();
         }
-        let tex = render_fish_3d_texture(lk);
-        map.insert(key, tex.clone());
-        tex
+        let sp = FishSprites {
+            body: render_fish_3d_texture(lk),
+            tail: render_tail_3d_texture(lk),
+            pec: render_pec_3d_texture(lk),
+        };
+        map.insert(key, sp.clone());
+        sp
     })
 }
 
@@ -558,33 +646,7 @@ pub fn draw_fish_ex(
         }
     }
 
-    // 2. Animated 3D-shaded curved tail fin
-    let sw = phase.sin() * h * 0.22;
-    let fin_base = tc(lk.fin);
-    let fin_hi = mix(fin_base, WHITE, 0.28);
-    let fin_lo = mix(fin_base, BLACK, 0.35);
-    let tl = if lk.style == 3 { 0.62 } else { 0.68 };
-    let tb = p(-l * 0.38, 0.);
-    let tm = p(-l * (tl - 0.10), sw * 0.75);
-    let t_top = p(-l * tl, -h * 0.54 + sw);
-    let t_bot = p(-l * tl, h * 0.54 + sw);
-    draw_triangle(tb, t_top, tm, fin_hi);
-    draw_triangle(tb, tm, t_bot, fin_lo);
-    draw_line(tb.x, tb.y, t_top.x, t_top.y, (l * 0.02).max(1.2), wa(mix(lk.fin, BLACK, 0.55), alpha * 0.7));
-    draw_line(tb.x, tb.y, t_bot.x, t_bot.y, (l * 0.02).max(1.2), wa(mix(lk.fin, BLACK, 0.55), alpha * 0.7));
-    if lk.style == 1 {
-        let tip = p(-l * 0.48, sw * 0.25);
-        draw_circle(tip.x, tip.y, l * 0.04, tc(rgb(35, 38, 48)));
-    }
-
-    // 3. Pre-rendered 3D-shaded body/head/dorsal/eye sprite
-    let tex = get_fish_texture(lk);
-    let dest_w = l * (1.0 / 0.64);
-    let dest_h = dest_w * (TEX_H as f32 / TEX_W as f32);
-    // Subtle swim squash/stretch with phase
-    let swim_y = 1.0 + (phase * 2.0).sin() * 0.025;
-    let draw_w = dest_w;
-    let draw_h = dest_h * swim_y;
+    let sprites = get_fish_sprites(lk);
     let sprite_tint = match tint {
         Some(t) => Color::new(
             1.0 * 0.5 + t.r * 0.5,
@@ -594,10 +656,42 @@ pub fn draw_fish_ex(
         ),
         None => Color::new(1.0, 1.0, 1.0, alpha),
     };
+
+    // 2. Animated pre-rendered 3D-shaded curved tail fin (pivoted at tail peduncle)
+    let tail_wag = phase.sin() * 0.24 * dir;
+    let tail_piv = p(-l * 0.31, 0.);
+    let tw = l * 0.46;
+    let th = h * 0.92;
+    let tx = if dir >= 0.0 { tail_piv.x - tw * 0.92 } else { tail_piv.x - tw * 0.08 };
+    let ty = tail_piv.y - th * 0.5;
+    draw_texture_ex(
+        &sprites.tail,
+        tx,
+        ty,
+        sprite_tint,
+        DrawTextureParams {
+            dest_size: Some(vec2(tw, th)),
+            rotation: ang + tail_wag,
+            flip_x: dir < 0.0,
+            pivot: Some(tail_piv),
+            ..Default::default()
+        },
+    );
+    if lk.style == 1 {
+        let tip = p(-l * 0.48, phase.sin() * h * 0.06);
+        draw_circle(tip.x, tip.y, l * 0.04, tc(rgb(35, 38, 48)));
+    }
+
+    // 3. Pre-rendered 3D-shaded body/head/dorsal/eye sprite
+    let dest_w = l * (1.0 / 0.64);
+    let dest_h = dest_w * (TEX_H as f32 / TEX_W as f32);
+    let swim_y = 1.0 + (phase * 2.0).sin() * 0.025;
+    let draw_w = dest_w;
+    let draw_h = dest_h * swim_y;
     let offset_x = if dir >= 0.0 { -draw_w * 0.56 } else { -draw_w * 0.44 };
     let offset_y = -draw_h * 0.52;
     draw_texture_ex(
-        &tex,
+        &sprites.body,
         pos.x + offset_x,
         pos.y + offset_y,
         sprite_tint,
@@ -610,20 +704,32 @@ pub fn draw_fish_ex(
         },
     );
 
-    // 4. Animated 3D-shaded pectoral fin
-    let pf = (phase * 1.7).sin();
-    draw_triangle(
-        p(l * 0.06, h * 0.06),
-        p(-l * 0.14, h * (0.24 + 0.12 * pf)),
-        p(-l * 0.03, -h * 0.02),
-        wa(fin_hi, 0.85),
+    // 4. Animated pre-rendered 3D-shaded pectoral fin
+    let pec_flap = (phase * 1.7).sin() * 0.25 * dir;
+    let pec_piv = p(l * 0.04, h * 0.08);
+    let pw = l * 0.30;
+    let ph = h * 0.46;
+    let px_pos = if dir >= 0.0 { pec_piv.x - pw * 0.90 } else { pec_piv.x - pw * 0.10 };
+    let py_pos = pec_piv.y - ph * 0.42;
+    draw_texture_ex(
+        &sprites.pec,
+        px_pos,
+        py_pos,
+        sprite_tint,
+        DrawTextureParams {
+            dest_size: Some(vec2(pw, ph)),
+            rotation: ang + pec_flap,
+            flip_x: dir < 0.0,
+            pivot: Some(pec_piv),
+            ..Default::default()
+        },
     );
 
     // 5. Anglerfish glowing lure
     if lk.style == 4 {
         let b = p(l * 0.22, -h * 0.48);
         let tip = p(l * 0.55, -h * 0.9 + (phase * 0.5).sin() * 4.);
-        draw_line(b.x, b.y, tip.x, tip.y, 3., fin_base);
+        draw_line(b.x, b.y, tip.x, tip.y, 3., tc(lk.fin));
         draw_circle(tip.x, tip.y, 14., wa(rgb(255, 240, 150), 0.3 * alpha));
         draw_circle(tip.x, tip.y, 7., wa(rgb(255, 250, 200), alpha));
     }
@@ -652,6 +758,60 @@ pub fn draw_fish_ex(
     if hat > 0 {
         draw_hat(&p, l, h, hat, alpha, phase);
     }
+}
+
+pub fn draw_mermaid(pos: Vec2, dir: f32, phase: f32, tm: f32) {
+    let p = |x: f32, y: f32| pos + vec2(x * dir, y);
+    let sw = (phase * 1.4).sin() * 8.;
+    // Shimmering aura
+    draw_circle(pos.x, pos.y, 58., Color::new(0.45, 0.95, 1.0, 0.12 + 0.05 * (tm * 4.).sin()));
+    // Flowing golden hair
+    for k in 0..5 {
+        let hy = -18. + k as f32 * 5.;
+        let hx = -30. - k as f32 * 4. + (phase + k as f32).sin() * 4.;
+        draw_line(p(10., -20.).x, p(10., -20.).y, p(hx, hy).x, p(hx, hy).y, 7. - k as f32 * 0.7, rgb(255, 210, 75));
+    }
+    // Emerald scaled mermaid tail + forked fin
+    let tail_c = rgb(35, 195, 165);
+    let tail_hi = rgb(120, 245, 215);
+    draw_triangle(p(-4., -6.), p(-36., 4. + sw * 0.4), p(-6., 12.), tail_c);
+    draw_triangle(p(-34., 4. + sw * 0.4), p(-58., -16. + sw), p(-48., 4. + sw * 0.8), tail_hi);
+    draw_triangle(p(-34., 4. + sw * 0.4), p(-48., 4. + sw * 0.8), p(-58., 22. + sw), tail_c);
+    // Torso & shell top
+    draw_circle(p(4., -2.).x, p(4., -2.).y, 11., rgb(255, 215, 185));
+    draw_circle(p(8., -2.).x, p(8., -2.).y, 5., rgb(235, 105, 175));
+    // Head & face
+    draw_circle(p(14., -18.).x, p(14., -18.).y, 11., rgb(255, 222, 194));
+    draw_circle(p(18., -20.).x, p(18., -20.).y, 2.2, rgb(30, 50, 70));
+    // Starfish hair clip
+    draw_star(p(8., -26.), 5.5, tm * 2., rgb(255, 130, 190));
+}
+
+pub fn draw_intruder(pos: Vec2, dir: f32, tilt: f32, phase: f32, mouth: f32, len: f32, alpha: f32) {
+    // Glowing green/cyan alien angler ("The Intruder" from Feeding Frenzy 2)
+    let lk = Look {
+        len,
+        h: 0.62,
+        body: rgb(85, 245, 95),
+        belly: rgb(195, 255, 155),
+        fin: rgb(35, 165, 90),
+        stripe: rgb(25, 95, 65),
+        stripes: 0,
+        style: 4,
+        pattern: 8,
+    };
+    // Bioluminescent aura
+    draw_circle(pos.x, pos.y, len * 0.62, wa(rgb(80, 255, 140), 0.14 * alpha));
+    draw_fish_ex(pos, dir, tilt, phase, mouth, &lk, alpha, None, 0);
+    // Glowing cyan alien eye & extra lure glow
+    let p = |x: f32, y: f32| xf(pos, dir, tilt * dir, vec2(x, y));
+    let h = len * lk.h;
+    let e = p(len * 0.27, -h * 0.12);
+    draw_circle(e.x, e.y, (h * 0.14).max(3.5), wa(rgb(70, 245, 255), alpha));
+    draw_circle(e.x + dir * 2., e.y, (h * 0.06).max(1.8), wa(rgb(10, 30, 40), alpha));
+    let tip = p(len * 0.55, -h * 0.9 + (phase * 0.5).sin() * 4.);
+    draw_circle(tip.x, tip.y, 18., wa(rgb(100, 255, 120), 0.35 * alpha));
+    draw_circle(tip.x, tip.y, 7., wa(rgb(210, 255, 220), alpha));
 }
 
 pub fn draw_star(c: Vec2, r: f32, rot: f32, col: Color) {

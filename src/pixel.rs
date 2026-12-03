@@ -140,6 +140,6 @@ impl PixelFx {
     }
 
     pub fn pixel_size(vh: f32) -> f32 {
-        (3.5 * (vh / 720.0)).clamp(2.5, 5.0)
+        (2.4 * (vh / 720.0)).clamp(2.0, 3.2)
     }
 }
