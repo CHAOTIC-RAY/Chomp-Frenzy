@@ -1359,15 +1359,15 @@ impl Game {
                 // Size preview toggle
                 let sz_lbl = format!("PREVIEW SIZE: TIER {}", self.cust_tier);
                 let sz_w = (pw - 48.).min(260.);
-                let sz_y = prev_y + if compact { 38. } else { 56. };
+                let sz_y = prev_y + if compact { 46. } else { 70. };
                 if self.button(&sz_lbl, Rect::new(cx - sz_w / 2., sz_y, sz_w, if compact { 30. } else { 36. }), m, clicked) {
                     self.cust_tier = (self.cust_tier % 3) + 1;
                 }
 
                 // 6 customization rows
-                let mut y = sz_y + if compact { 38. } else { 46. };
-                let row_h = if compact { 32. } else { 42. };
-                let row_step = if compact { 36. } else { 48. };
+                let mut y = sz_y + if compact { 36. } else { 44. };
+                let row_h = if compact { 31. } else { 40. };
+                let row_step = if compact { 35. } else { 46. };
                 let rw = (pw - 44.).min(460.);
                 let rx = cx - rw / 2.;
                 let aw = if compact { 44. } else { 54. };

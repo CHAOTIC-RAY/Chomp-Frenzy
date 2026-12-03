@@ -1,4 +1,6 @@
 use macroquad::prelude::*;
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::f32::consts::PI;
 
 pub const fn rgb(r: u8, g: u8, b: u8) -> Color {
@@ -48,110 +50,388 @@ pub struct Look {
     pub pattern: u8,
 }
 
-fn pattern_overlay(
-    p: &impl Fn(f32, f32) -> Vec2,
-    l: f32,
-    h: f32,
-    pattern: u8,
-    tc: &impl Fn(Color) -> Color,
-    alpha: f32,
-) {
-    match pattern {
+const TEX_W: u16 = 160;
+const TEX_H: u16 = 112;
+
+fn col_key(c: Color) -> u32 {
+    let r = (c.r.clamp(0., 1.) * 255.).round() as u32;
+    let g = (c.g.clamp(0., 1.) * 255.).round() as u32;
+    let b = (c.b.clamp(0., 1.) * 255.).round() as u32;
+    (r << 16) | (g << 8) | b
+}
+
+fn look_hash(lk: &Look) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    let mut mix64 = |v: u64| {
+        h ^= v;
+        h = h.wrapping_mul(0x100000001b3);
+    };
+    mix64((lk.h * 100.).round() as u64);
+    mix64(col_key(lk.body) as u64);
+    mix64(col_key(lk.belly) as u64);
+    mix64(col_key(lk.fin) as u64);
+    mix64(col_key(lk.stripe) as u64);
+    mix64(lk.stripes as u64);
+    mix64(lk.style as u64);
+    mix64(lk.pattern as u64);
+    h
+}
+
+fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
+    let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn body_half_y(nx: f32, style: u8) -> f32 {
+    // nx in [-1.0 .. 1.0] from tail-base to nose
+    if nx < -1.0 || nx > 1.0 {
+        return 0.0;
+    }
+    let base = (1.0 - nx * nx).max(0.0).sqrt();
+    match style {
         1 => {
-            for k in 0..3 {
-                let x = l * (0.08 - k as f32 * 0.18);
-                let w = l * 0.09;
-                let y0 = -h * 0.42;
-                let y1 = h * 0.42;
-                draw_line(
-                    p(x - w, y0).x,
-                    p(x - w, y0).y,
-                    p(x - w, y1).x,
-                    p(x - w, y1).y,
-                    w * 0.9,
-                    tc(rgb(255, 255, 255)),
-                );
-            }
-        }
-        2 => {
-            for k in 0..5 {
-                let x = l * (0.22 - k as f32 * 0.11);
-                draw_line(
-                    p(x, -h * 0.46).x,
-                    p(x, -h * 0.46).y,
-                    p(x, h * 0.46).x,
-                    p(x, h * 0.46).y,
-                    l * 0.04,
-                    tc(rgb(20, 20, 30)),
-                );
-            }
+            // Shark / sleek torpedo: narrower snout, fuller mid-back
+            let taper = 1.0 - 0.32 * nx.max(0.0);
+            base * taper * 0.92
         }
         3 => {
-            for k in 0..4 {
-                let y = h * (0.32 - k as f32 * 0.18);
-                draw_line(
-                    p(-l * 0.35, y).x,
-                    p(-l * 0.35, y).y,
-                    p(l * 0.4, y).x,
-                    p(l * 0.4, y).y,
-                    l * 0.035,
-                    tc(rgb(70, 130, 220)),
-                );
-            }
+            // Elongated barracuda / needlefish
+            base * (0.85 - 0.18 * nx.max(0.0))
         }
         4 => {
-            let n = 7usize;
-            for i in 0..n {
-                let (sx, sy) = (
-                    (i as f32 * 1.7).sin() * l * 0.28,
-                    (i as f32 * 2.3).cos() * h * 0.25,
-                );
-                draw_circle(p(sx, sy).x, p(sx, sy).y, l * 0.045, tc(rgb(50, 50, 60)));
-            }
+            // Anglerfish: bulbous head
+            base * (0.95 + 0.25 * nx.max(0.0))
         }
         5 => {
-            let spine = p(-l * 0.05, 0.);
-            let tip = p(-l * 0.38, 0.);
-            draw_line(spine.x, spine.y, tip.x, tip.y, l * 0.06, tc(rgb(240, 250, 255)));
-            draw_circle(tip.x, tip.y, l * 0.05, tc(rgb(200, 220, 240)));
-        }
-        6 => {
-            for k in 0..8 {
-                let x = l * (0.12 - k as f32 * 0.08);
-                draw_line(
-                    p(x, -h * 0.5).x,
-                    p(x, -h * 0.5).y,
-                    p(x, h * 0.5).x,
-                    p(x, h * 0.5).y,
-                    l * 0.025,
-                    tc(rgb(200, 60, 60)),
-                );
-            }
+            // Angelfish / tall disc
+            base * (1.28 - 0.22 * nx.abs())
         }
         7 => {
-            draw_rectangle(
-                p(-l * 0.25, -h * 0.35).x,
-                p(-l * 0.25, -h * 0.35).y,
-                l * 0.5 * 2.,
-                h * 0.7,
-                wa(tc(rgb(255, 220, 60)), alpha * 0.35),
-            );
+            // Boxfish / domed
+            (1.0 - nx.powi(4)).max(0.0).powf(0.35) * 0.96
         }
-        8 => {
-            // Polka spots
-            for (sx, sy, sr) in [(-0.22, -0.14, 0.065), (-0.06, 0.08, 0.055), (0.08, -0.16, 0.06), (-0.14, 0.16, 0.05), (0.16, 0.06, 0.045)] {
-                let c = p(l * sx, h * sy);
-                draw_circle(c.x, c.y, (l * sr).max(2.0), tc(rgb(255, 250, 230)));
-            }
+        _ => {
+            // Classic reef fish: plumper front, sleek tail peduncle
+            let curve = 1.0 + 0.14 * nx - 0.10 * nx * nx;
+            base * curve
         }
-        9 => {
-            // Racing stripe
-            let a = p(-l * 0.36, -h * 0.04);
-            let b = p(l * 0.32, -h * 0.04);
-            draw_line(a.x, a.y, b.x, b.y, (h * 0.16).max(2.5), tc(rgb(255, 245, 160)));
-        }
-        _ => {}
     }
+}
+
+fn shade_3d(
+    base_col: Color,
+    nx_n: f32,
+    ny_n: f32,
+    nz_n: f32,
+    spec_power: f32,
+    spec_strength: f32,
+    scale_bump: f32,
+) -> Color {
+    // Light from top-front-viewer + subtle underwater rim light from below-back
+    let len = (nx_n * nx_n + ny_n * ny_n + nz_n * nz_n).sqrt().max(0.001);
+    let mut x = nx_n / len;
+    let mut y = ny_n / len;
+    let mut z = nz_n / len;
+
+    // Subtle scale micro-normal perturbation
+    x = (x + scale_bump * 0.18).clamp(-1.0, 1.0);
+    y = (y + scale_bump * 0.14).clamp(-1.0, 1.0);
+    let l2 = (x * x + y * y + z * z).sqrt().max(0.001);
+    x /= l2;
+    y /= l2;
+    z /= l2;
+
+    // Key light (sunlight from above & slightly forward)
+    let lx = 0.28;
+    let ly = -0.78;
+    let lz = 0.56;
+    let diff = (x * lx + y * ly + z * lz).max(0.0);
+
+    // Half-vector for Blinn-Phong wet specular highlight
+    let hx = lx;
+    let hy = ly;
+    let hz = lz + 1.0;
+    let hlen = (hx * hx + hy * hy + hz * hz).sqrt();
+    let ndoth = (x * hx / hlen + y * hy / hlen + z * hz / hlen).max(0.0);
+    let spec = ndoth.powf(spec_power) * spec_strength;
+
+    // Underwater ambient + bounce light + rim
+    let amb = 0.34;
+    let bounce = ((-y).max(0.0) * 0.10) + (y.max(0.0) * 0.12);
+    let rim = (1.0 - z.max(0.0)).powf(2.4) * 0.28;
+
+    let lit = amb + diff * 0.72 + bounce;
+    let r = (base_col.r * lit + spec + rim * 0.45).clamp(0.0, 1.0);
+    let g = (base_col.g * lit + spec + rim * 0.75).clamp(0.0, 1.0);
+    let b = (base_col.b * lit + spec * 1.05 + rim * 0.95).clamp(0.0, 1.0);
+    Color::new(r, g, b, base_col.a)
+}
+
+fn render_fish_3d_texture(lk: &Look) -> Texture2D {
+    let w = TEX_W as usize;
+    let h = TEX_H as usize;
+    let mut img = Image::gen_image_color(TEX_W, TEX_H, Color::new(0., 0., 0., 0.));
+
+    // Normalized fish space: center at (w*0.54, h*0.52) so tail has room on left and fins top/bottom
+    let cx = w as f32 * 0.56;
+    let cy = h as f32 * 0.52;
+    let rx = w as f32 * 0.32; // half-length of body
+    let ry = (rx * lk.h.clamp(0.36, 0.85)).min(h as f32 * 0.34);
+
+    for py in 0..h {
+        for px in 0..w {
+            let fx = (px as f32 + 0.5 - cx) / rx;
+            let fy = (py as f32 + 0.5 - cy) / ry;
+
+            // 1. Check main 3D body ellipsoid
+            let half_y = body_half_y(fx, lk.style);
+            let body_dist = if half_y > 0.001 {
+                (fy / half_y).abs()
+            } else {
+                99.0
+            };
+
+            let mut out_col = Color::new(0., 0., 0., 0.);
+            let mut in_body = false;
+
+            if body_dist <= 1.03 {
+                let edge_aa = 1.0 - smoothstep(0.95, 1.03, body_dist);
+                if edge_aa > 0.01 {
+                    in_body = true;
+                    let ny = (fy / half_y.max(0.05)).clamp(-1.0, 1.0);
+                    let nz = (1.0 - (fx * fx * 0.45 + ny * ny * 0.55)).max(0.02).sqrt();
+
+                    // Iridescent scale pattern
+                    let sc_x = fx * 18.0 + (ny * 3.0).sin() * 0.4;
+                    let sc_y = ny * 11.0;
+                    let scale_wave = (sc_x * PI).sin() * (sc_y * PI).cos();
+
+                    // Base body -> belly gradient
+                    let belly_t = smoothstep(0.05, 0.72, ny);
+                    let mut col = mix(lk.body, lk.belly, belly_t * 0.88);
+                    // Subtle darker dorsal ridge
+                    let dorsal_t = smoothstep(-0.35, -0.95, ny);
+                    col = mix(col, mix(lk.body, BLACK, 0.38), dorsal_t * 0.45);
+
+                    // Stripes clipped cleanly to body!
+                    for k in 0..lk.stripes {
+                        let sx = 0.32 - k as f32 * 0.30;
+                        let d = (fx - sx).abs();
+                        let st = 1.0 - smoothstep(0.055, 0.095, d);
+                        col = mix(col, lk.stripe, st * 0.92);
+                    }
+
+                    // Pattern overlays clipped cleanly to body!
+                    match lk.pattern {
+                        1 => {
+                            // Clown bands with dark rim
+                            for k in 0..3 {
+                                let sx = 0.25 - k as f32 * 0.38;
+                                let d = (fx - sx).abs();
+                                let rim = 1.0 - smoothstep(0.095, 0.13, d);
+                                let band = 1.0 - smoothstep(0.075, 0.105, d);
+                                col = mix(col, rgb(25, 20, 25), rim * 0.75);
+                                col = mix(col, rgb(255, 252, 245), band * 0.95);
+                            }
+                        }
+                        2 => {
+                            // Tiger bars
+                            for k in 0..5 {
+                                let sx = 0.42 - k as f32 * 0.22;
+                                let d = (fx - sx).abs();
+                                let bar = (1.0 - smoothstep(0.028, 0.055, d)) * smoothstep(0.45, -0.2, ny);
+                                col = mix(col, rgb(25, 25, 35), bar * 0.85);
+                            }
+                        }
+                        3 => {
+                            // Horizontal neon stripes
+                            for k in 0..4 {
+                                let sy = 0.45 - k as f32 * 0.30;
+                                let d = (ny - sy).abs();
+                                let st = 1.0 - smoothstep(0.04, 0.08, d);
+                                col = mix(col, rgb(70, 145, 245), st * 0.85);
+                            }
+                        }
+                        4 | 8 => {
+                            // Polka spots
+                            for (sx, sy, sr) in [
+                                (-0.42, -0.24, 0.12),
+                                (-0.12, 0.12, 0.11),
+                                (0.14, -0.28, 0.12),
+                                (-0.28, 0.26, 0.10),
+                                (0.30, 0.10, 0.09),
+                            ] {
+                                let d = ((fx - sx).powi(2) + (ny - sy).powi(2)).sqrt();
+                                let sp = 1.0 - smoothstep(sr * 0.7, sr, d);
+                                let spot_col = if lk.pattern == 4 { rgb(45, 45, 55) } else { rgb(255, 248, 220) };
+                                col = mix(col, spot_col, sp * 0.85);
+                            }
+                        }
+                        6 => {
+                            // Thin red vertical stripes
+                            for k in 0..7 {
+                                let sx = 0.30 - k as f32 * 0.15;
+                                let d = (fx - sx).abs();
+                                let bar = 1.0 - smoothstep(0.02, 0.04, d);
+                                col = mix(col, rgb(205, 55, 55), bar * 0.8);
+                            }
+                        }
+                        9 => {
+                            // Racing stripe
+                            let d = (ny + 0.05).abs();
+                            let st = 1.0 - smoothstep(0.08, 0.13, d);
+                            col = mix(col, rgb(255, 245, 165), st * 0.9);
+                        }
+                        _ => {}
+                    }
+
+                    // Iridescent sheen on scales
+                    col = mix(col, mix(col, WHITE, 0.22), (scale_wave * 0.5 + 0.5) * 0.12);
+
+                    // 3D Blinn-Phong lighting
+                    let mut lit = shade_3d(col, fx * 0.65, ny, nz, 28.0, 0.42, scale_wave);
+
+                    // Subtle gill curve
+                    let gx = fx - 0.24 - ny * ny * 0.15;
+                    if ny > -0.35 && ny < 0.42 && gx.abs() < 0.032 {
+                        let ga = 1.0 - smoothstep(0.01, 0.032, gx.abs());
+                        lit = mix(lit, mix(lk.body, BLACK, 0.6), ga * 0.48);
+                    }
+
+                    // 3D Glossy Eye
+                    let ex = 0.54;
+                    let ey = -0.22;
+                    let er = 0.21;
+                    let ed = ((fx - ex).powi(2) + (ny - ey).powi(2)).sqrt();
+                    if ed < er * 1.28 {
+                        // Eye socket shadow
+                        let sock = 1.0 - smoothstep(er * 0.95, er * 1.28, ed);
+                        lit = mix(lit, mix(lk.body, BLACK, 0.65), sock * 0.55);
+                        if ed < er {
+                            let e_aa = 1.0 - smoothstep(er * 0.88, er, ed);
+                            let ey_n = (ny - ey) / er;
+                            let ex_n = (fx - ex) / er;
+                            let ez_n = (1.0 - ex_n * ex_n - ey_n * ey_n).max(0.05).sqrt();
+                            let mut eye_col = shade_3d(rgb(248, 250, 255), ex_n, ey_n, ez_n, 20.0, 0.25, 0.0);
+                            // Iris
+                            let pd = ((fx - (ex + 0.04)).powi(2) + (ny - ey).powi(2)).sqrt();
+                            if pd < er * 0.66 {
+                                let iris_c = mix(lk.fin, rgb(30, 80, 140), 0.35);
+                                eye_col = mix(eye_col, iris_c, 1.0 - smoothstep(er * 0.55, er * 0.66, pd));
+                            }
+                            // Pupil
+                            if pd < er * 0.44 {
+                                eye_col = mix(eye_col, rgb(10, 12, 18), 1.0 - smoothstep(er * 0.36, er * 0.44, pd));
+                            }
+                            // Wet cornea catchlight
+                            let cd = ((fx - (ex + 0.01)).powi(2) + (ny - (ey - 0.07)).powi(2)).sqrt();
+                            if cd < er * 0.24 {
+                                eye_col = mix(eye_col, WHITE, 1.0 - smoothstep(er * 0.12, er * 0.24, cd));
+                            }
+                            lit = mix(lit, eye_col, e_aa);
+                        }
+                    }
+
+                    // Closed mouth smile line
+                    if fx > 0.72 && (ny - (0.16 + (fx - 0.72) * 0.18)).abs() < 0.032 {
+                        let ma = 1.0 - smoothstep(0.012, 0.032, (ny - (0.16 + (fx - 0.72) * 0.18)).abs());
+                        lit = mix(lit, rgb(55, 18, 25), ma * 0.72);
+                    }
+
+                    // Dark crisp 3D rim outline
+                    let ol = smoothstep(0.86, 0.96, body_dist);
+                    lit = mix(lit, mix(lk.body, BLACK, 0.68), ol * 0.55);
+
+                    lit.a = edge_aa;
+                    out_col = lit;
+                }
+            }
+
+            // 2. Curved 3D Dorsal & Ventral Fins (behind body)
+            if !in_body || out_col.a < 0.98 {
+                let mut fin_a = 0.0f32;
+                let mut fin_ray = 0.0f32;
+
+                // Dorsal fin
+                let d_span = if lk.style == 1 { (-0.25, 0.22, -1.65) } else if lk.style == 6 { (-0.45, 0.35, -1.78) } else if lk.style == 5 { (-0.55, 0.20, -1.65) } else { (-0.52, 0.24, -1.42) };
+                if fx >= d_span.0 && fx <= d_span.1 && fy < -0.3 {
+                    let u = (fx - d_span.0) / (d_span.1 - d_span.0);
+                    let arch = (u * PI).sin().powf(0.75);
+                    let top_y = -0.78 + (d_span.2 + 0.78) * arch;
+                    if fy >= top_y {
+                        fin_a = (1.0 - smoothstep(top_y + 0.08, top_y, fy)).max(0.0);
+                        fin_a = fin_a.min(smoothstep(0.0, 0.12, u)).min(smoothstep(1.0, 0.88, u));
+                        fin_ray = ((u * 16.0).sin() * 0.5 + 0.5) * 0.25;
+                    }
+                }
+
+                // Ventral fin
+                let v_top = if lk.style == 5 { 1.62 } else { 1.32 };
+                if fx >= -0.35 && fx <= 0.10 && fy > 0.3 {
+                    let u = (fx + 0.35) / 0.45;
+                    let arch = (u * PI).sin().powf(0.8);
+                    let bot_y = 0.78 + (v_top - 0.78) * arch;
+                    if fy <= bot_y {
+                        let va = smoothstep(bot_y, bot_y - 0.08, fy)
+                            .min(smoothstep(0.0, 0.15, u))
+                            .min(smoothstep(1.0, 0.85, u));
+                        fin_a = fin_a.max(va);
+                        fin_ray = fin_ray.max(((u * 12.0).sin() * 0.5 + 0.5) * 0.22);
+                    }
+                }
+
+                // Puffer spikes
+                if lk.style == 2 {
+                    let ang = fy.atan2(fx);
+                    let sp = ((ang * 6.0).cos().abs()).powf(4.0);
+                    let rad = (fx * fx + fy * fy).sqrt();
+                    if rad > 0.88 && rad < 1.0 + sp * 0.34 {
+                        fin_a = fin_a.max(1.0 - smoothstep(0.95 + sp * 0.34, 1.02 + sp * 0.34, rad));
+                    }
+                }
+
+                if fin_a > 0.01 {
+                    let fcol = mix(lk.fin, mix(lk.fin, WHITE, 0.32), fin_ray);
+                    let flit = shade_3d(fcol, fx * 0.4, fy * 0.4, 0.75, 16.0, 0.20, 0.0);
+                    let fc = Color::new(flit.r, flit.g, flit.b, fin_a * 0.92);
+                    // Composite behind body
+                    let ba = out_col.a;
+                    out_col = Color::new(
+                        out_col.r * ba + fc.r * fc.a * (1.0 - ba),
+                        out_col.g * ba + fc.g * fc.a * (1.0 - ba),
+                        out_col.b * ba + fc.b * fc.a * (1.0 - ba),
+                        (ba + fc.a * (1.0 - ba)).clamp(0.0, 1.0),
+                    );
+                }
+            }
+
+            img.set_pixel(px as u32, py as u32, out_col);
+        }
+    }
+
+    let tex = Texture2D::from_image(&img);
+    tex.set_filter(FilterMode::Linear);
+    tex
+}
+
+thread_local! {
+    static FISH_CACHE: RefCell<HashMap<u64, Texture2D>> = RefCell::new(HashMap::new());
+}
+
+fn get_fish_texture(lk: &Look) -> Texture2D {
+    let key = look_hash(lk);
+    FISH_CACHE.with(|cache| {
+        let mut map = cache.borrow_mut();
+        if let Some(tex) = map.get(&key) {
+            return tex.clone();
+        }
+        if map.len() >= 128 {
+            map.clear();
+        }
+        let tex = render_fish_3d_texture(lk);
+        map.insert(key, tex.clone());
+        tex
+    })
 }
 
 fn draw_hat(p: &impl Fn(f32, f32) -> Vec2, l: f32, h: f32, hat: u8, alpha: f32, phase: f32) {
@@ -162,24 +442,31 @@ fn draw_hat(p: &impl Fn(f32, f32) -> Vec2, l: f32, h: f32, hat: u8, alpha: f32, 
             let rim = wa(rgb(200, 140, 20), alpha);
             let b1 = p(l * 0.02, -h * 0.44);
             let b2 = p(l * 0.30, -h * 0.44);
-            draw_triangle(b1, p(l * 0.05, -h * 0.80), p(l * 0.13, -h * 0.48), gold);
-            draw_triangle(p(l * 0.10, -h * 0.48), p(l * 0.16, -h * 0.88), p(l * 0.22, -h * 0.48), gold);
-            draw_triangle(p(l * 0.19, -h * 0.48), p(l * 0.27, -h * 0.78), b2, gold);
+            draw_triangle(b1, p(l * 0.05, -h * 0.82), p(l * 0.13, -h * 0.48), gold);
+            draw_triangle(p(l * 0.10, -h * 0.48), p(l * 0.16, -h * 0.90), p(l * 0.22, -h * 0.48), gold);
+            draw_triangle(p(l * 0.19, -h * 0.48), p(l * 0.27, -h * 0.80), b2, gold);
             draw_line(b1.x, b1.y, b2.x, b2.y, (l * 0.04).max(2.0), rim);
             let gem = p(l * 0.16, -h * 0.56);
             draw_circle(gem.x, gem.y, (l * 0.035).max(2.0), wa(rgb(255, 70, 110), alpha));
         }
         2 => {
             // Cool Shades
-            let e = p(l * 0.28, -h * 0.12);
+            let e = p(l * 0.26, -h * 0.12);
             let er = (h * 0.16).max(3.5);
             let frame = wa(rgb(20, 24, 34), alpha);
             let lens = wa(rgb(40, 190, 255), alpha * 0.85);
-            let st = p(l * 0.08, -h * 0.15);
+            let st = p(l * 0.06, -h * 0.15);
             draw_line(st.x, st.y, e.x, e.y, (er * 0.35).max(1.8), frame);
             draw_circle(e.x, e.y, er * 1.15, frame);
             draw_circle(e.x, e.y, er * 0.85, lens);
-            draw_line(e.x - er * 0.5, e.y - er * 0.4, e.x + er * 0.3, e.y + er * 0.4, (er * 0.22).max(1.2), wa(WHITE, alpha * 0.65));
+            draw_line(
+                e.x - er * 0.5,
+                e.y - er * 0.4,
+                e.x + er * 0.3,
+                e.y + er * 0.4,
+                (er * 0.22).max(1.2),
+                wa(WHITE, alpha * 0.65),
+            );
         }
         3 => {
             // Pirate Bandana
@@ -187,7 +474,7 @@ fn draw_hat(p: &impl Fn(f32, f32) -> Vec2, l: f32, h: f32, hat: u8, alpha: f32, 
             let dark = wa(rgb(130, 18, 30), alpha);
             let a = p(-l * 0.06, -h * 0.36);
             let b = p(l * 0.34, -h * 0.34);
-            let c = p(l * 0.12, -h * 0.62);
+            let c = p(l * 0.12, -h * 0.64);
             draw_triangle(a, c, b, red);
             draw_line(a.x, a.y, b.x, b.y, (l * 0.055).max(2.5), dark);
             let tail = p(-l * 0.18, -h * 0.48 + (phase * 0.8).sin() * 2.);
@@ -195,7 +482,7 @@ fn draw_hat(p: &impl Fn(f32, f32) -> Vec2, l: f32, h: f32, hat: u8, alpha: f32, 
         }
         4 => {
             // Glowing Halo
-            let c = p(l * 0.12, -h * 0.72 + (phase * 0.6).sin() * 2.5);
+            let c = p(l * 0.12, -h * 0.74 + (phase * 0.6).sin() * 2.5);
             let rx = (l * 0.18).max(6.);
             draw_circle_lines(c.x, c.y, rx * 0.65, (l * 0.04).max(2.2), wa(rgb(255, 240, 120), alpha * 0.9));
             draw_circle(c.x, c.y, rx * 0.85, wa(rgb(255, 240, 150), alpha * 0.16));
@@ -206,7 +493,14 @@ fn draw_hat(p: &impl Fn(f32, f32) -> Vec2, l: f32, h: f32, hat: u8, alpha: f32, 
             let b2 = p(l * 0.26, -h * 0.40);
             let tip = p(l * 0.20, -h * 0.96);
             draw_triangle(b1, tip, b2, wa(rgb(255, 90, 190), alpha));
-            draw_line(p(l * 0.13, -h * 0.58).x, p(l * 0.13, -h * 0.58).y, p(l * 0.23, -h * 0.56).x, p(l * 0.23, -h * 0.56).y, (l * 0.035).max(1.8), wa(rgb(255, 230, 80), alpha));
+            draw_line(
+                p(l * 0.13, -h * 0.58).x,
+                p(l * 0.13, -h * 0.58).y,
+                p(l * 0.23, -h * 0.56).x,
+                p(l * 0.23, -h * 0.56).y,
+                (l * 0.035).max(1.8),
+                wa(rgb(255, 230, 80), alpha),
+            );
             draw_circle(tip.x, tip.y, (l * 0.05).max(2.5), wa(rgb(120, 245, 255), alpha));
         }
         _ => {}
@@ -248,19 +542,13 @@ pub fn draw_fish_ex(
         };
         wa(c, alpha)
     };
-    let body = tc(lk.body);
-    let fin = tc(lk.fin);
-    let fin_hi = mix(fin, WHITE, 0.25);
-    let outline = wa(mix(lk.body, BLACK, 0.65), alpha * 0.72);
-    let ol_w = (l * 0.024).clamp(1.2, 3.2);
-    let belly = tc(lk.belly);
-    let sw = phase.sin() * h * 0.2;
-    // Soft blurred drop shadow for underwater depth
+
+    // 1. Soft blurred 3D drop shadow
     if alpha > 0.5 {
         for (k, sa) in [(1.18, 0.045), (1.02, 0.075), (0.86, 0.11)] {
-            let sh_c = pos + vec2(l * 0.04, h * 0.24);
+            let sh_c = pos + vec2(l * 0.04, h * 0.28);
             let rx = l * 0.44 * k;
-            let ry = h * 0.36 * k;
+            let ry = h * 0.34 * k;
             let mut spts = Vec::with_capacity(12);
             for i in 0..12 {
                 let a = i as f32 / 12. * 2. * PI;
@@ -269,190 +557,98 @@ pub fn draw_fish_ex(
             fan(sh_c, &spts, Color::new(0.0, 0.02, 0.06, sa * alpha));
         }
     }
-    let tl = if lk.style == 3 { 0.62 } else { 0.66 };
-    let tb = p(-l * 0.40, 0.);
-    let tm = p(-l * (tl - 0.08), sw * 0.8);
-    let t_top = p(-l * tl, -h * 0.55 + sw);
-    let t_bot = p(-l * tl, h * 0.55 + sw);
-    draw_triangle(tb, t_top, tm, fin);
-    draw_triangle(tb, tm, t_bot, fin);
-    draw_line(tb.x, tb.y, t_top.x, t_top.y, ol_w * 0.8, outline);
-    draw_line(tb.x, tb.y, t_bot.x, t_bot.y, ol_w * 0.8, outline);
+
+    // 2. Animated 3D-shaded curved tail fin
+    let sw = phase.sin() * h * 0.22;
+    let fin_base = tc(lk.fin);
+    let fin_hi = mix(fin_base, WHITE, 0.28);
+    let fin_lo = mix(fin_base, BLACK, 0.35);
+    let tl = if lk.style == 3 { 0.62 } else { 0.68 };
+    let tb = p(-l * 0.38, 0.);
+    let tm = p(-l * (tl - 0.10), sw * 0.75);
+    let t_top = p(-l * tl, -h * 0.54 + sw);
+    let t_bot = p(-l * tl, h * 0.54 + sw);
+    draw_triangle(tb, t_top, tm, fin_hi);
+    draw_triangle(tb, tm, t_bot, fin_lo);
+    draw_line(tb.x, tb.y, t_top.x, t_top.y, (l * 0.02).max(1.2), wa(mix(lk.fin, BLACK, 0.55), alpha * 0.7));
+    draw_line(tb.x, tb.y, t_bot.x, t_bot.y, (l * 0.02).max(1.2), wa(mix(lk.fin, BLACK, 0.55), alpha * 0.7));
     if lk.style == 1 {
-        draw_triangle(p(-l * 0.08, -h * 0.4), p(-l * 0.02, -h * 1.0), p(l * 0.14, -h * 0.4), fin);
-    } else if lk.style == 6 {
-        draw_triangle(p(-l * 0.05, -h * 0.35), p(l * 0.05, -h * 1.35), p(l * 0.22, -h * 0.35), fin);
-        draw_triangle(p(-l * 0.28, -h * 0.2), p(-l * 0.18, -h * 0.95), p(l * 0.02, -h * 0.25), fin);
-    } else if lk.style == 5 {
-        draw_triangle(p(-l * 0.35, -h * 0.55), p(-l * 0.15, -h * 1.15), p(l * 0.1, -h * 0.55), fin);
-        draw_triangle(p(-l * 0.35, h * 0.55), p(-l * 0.15, h * 1.15), p(l * 0.1, h * 0.55), fin);
-    } else {
-        let d0 = p(-l * 0.28, -h * 0.4);
-        let d1 = p(-l * 0.08, -h * 0.75 + sw * 0.3);
-        let d2 = p(l * 0.14, -h * 0.42);
-        draw_triangle(d0, d1, d2, fin);
-        draw_line(d0.x, d0.y, d1.x, d1.y, ol_w * 0.75, fin_hi);
+        let tip = p(-l * 0.48, sw * 0.25);
+        draw_circle(tip.x, tip.y, l * 0.04, tc(rgb(35, 38, 48)));
     }
-    draw_triangle(
-        p(-l * 0.12, h * 0.4),
-        p(-l * 0.22, h * 0.7 - sw * 0.3),
-        p(0., h * 0.42),
-        fin,
+
+    // 3. Pre-rendered 3D-shaded body/head/dorsal/eye sprite
+    let tex = get_fish_texture(lk);
+    let dest_w = l * (1.0 / 0.64);
+    let dest_h = dest_w * (TEX_H as f32 / TEX_W as f32);
+    // Subtle swim squash/stretch with phase
+    let swim_y = 1.0 + (phase * 2.0).sin() * 0.025;
+    let draw_w = dest_w;
+    let draw_h = dest_h * swim_y;
+    let sprite_tint = match tint {
+        Some(t) => Color::new(
+            1.0 * 0.5 + t.r * 0.5,
+            1.0 * 0.5 + t.g * 0.5,
+            1.0 * 0.5 + t.b * 0.5,
+            alpha,
+        ),
+        None => Color::new(1.0, 1.0, 1.0, alpha),
+    };
+    let offset_x = if dir >= 0.0 { -draw_w * 0.56 } else { -draw_w * 0.44 };
+    let offset_y = -draw_h * 0.52;
+    draw_texture_ex(
+        &tex,
+        pos.x + offset_x,
+        pos.y + offset_y,
+        sprite_tint,
+        DrawTextureParams {
+            dest_size: Some(vec2(draw_w, draw_h)),
+            rotation: ang,
+            flip_x: dir < 0.0,
+            pivot: Some(pos),
+            ..Default::default()
+        },
     );
-    if lk.style == 2 {
-        for i in 0..12 {
-            let a = i as f32 * PI / 6.;
-            let r1 = h * 0.5;
-            let r2 = h * 0.68;
-            draw_triangle(
-                p(a.cos() * r1 * 0.95 - 0.06 * l * a.sin(), a.sin() * r1),
-                p(a.cos() * r2, a.sin() * r2),
-                p(a.cos() * r1 * 0.95 + 0.06 * l * a.sin(), a.sin() * r1),
-                fin,
-            );
-        }
-    }
-    if lk.style == 7 {
-        let mut pts = Vec::with_capacity(8);
-        for i in 0..8 {
-            let a = i as f32 / 8. * 2. * PI;
-            let (s, c) = a.sin_cos();
-            pts.push(p(c * l * 0.42, s * h * 0.55));
-        }
-        fan(p(0., 0.), &pts, body);
-        for i in 0..pts.len() {
-            let b = pts[(i + 1) % pts.len()];
-            draw_line(pts[i].x, pts[i].y, b.x, b.y, ol_w, outline);
-        }
-    } else {
-        let n = 28;
-        let mut pts = Vec::with_capacity(n);
-        for i in 0..n {
-            let a = i as f32 / n as f32 * 2. * PI;
-            let (s, c) = a.sin_cos();
-            let shape = match lk.style {
-                1 => 1.0 - 0.45 * c.max(0.),
-                4 => 1.0 + 0.25 * c,
-                5 => 1.0 + 0.35 * (1. - c.abs()),
-                _ => 1.0 + 0.12 * c,
-            };
-            let xs = if lk.style == 1 {
-                1.0 + 0.08 * c.max(0.)
-            } else if lk.style == 3 {
-                1.0 + 0.22 * c.max(0.)
-            } else {
-                1.0
-            };
-            pts.push(p(c * l * 0.5 * xs, s * h * 0.5 * shape));
-        }
-        fan(p(0., 0.), &pts, body);
-        for i in 0..pts.len() {
-            let b = pts[(i + 1) % pts.len()];
-            draw_line(pts[i].x, pts[i].y, b.x, b.y, ol_w, outline);
-        }
-    }
-    let mut bp = Vec::with_capacity(13);
-    for i in 0..=12 {
-        let a = i as f32 / 12. * PI;
-        bp.push(p(a.cos() * l * 0.40, h * 0.10 + a.sin() * h * 0.30));
-    }
-    fan(p(0., h * 0.12), &bp, belly);
-    // Soft dorsal gloss sheen for Classic 2D volume
-    let mut sp = Vec::with_capacity(11);
-    for i in 0..=10 {
-        let a = PI + i as f32 / 10. * PI;
-        sp.push(p(a.cos() * l * 0.34, -h * 0.08 + a.sin() * h * 0.28));
-    }
-    fan(p(0., -h * 0.14), &sp, wa(WHITE, alpha * 0.14));
-    for k in 0..lk.stripes {
-        let x = l * (0.16 - k as f32 * 0.15);
-        let r = (x / (l * 0.5)).clamp(-1., 1.);
-        let hh = h * 0.47 * (1. - r * r).sqrt();
-        draw_line(
-            p(x, -hh).x,
-            p(x, -hh).y,
-            p(x, hh).x,
-            p(x, hh).y,
-            l * 0.055,
-            tc(lk.stripe),
-        );
-    }
-    pattern_overlay(&p, l, h, lk.pattern, &tc, alpha);
-    if lk.style == 1 {
-        let tip = p(-l * 0.48, 0.);
-        draw_circle(tip.x, tip.y, l * 0.04, tc(rgb(40, 40, 50)));
-    }
-    // Subtle gill arc behind eye
-    let g0 = p(l * 0.14, -h * 0.18);
-    let g1 = p(l * 0.11, h * 0.02);
-    let g2 = p(l * 0.16, h * 0.18);
-    draw_line(g0.x, g0.y, g1.x, g1.y, (l * 0.018).max(1.0), wa(outline, 0.55));
-    draw_line(g1.x, g1.y, g2.x, g2.y, (l * 0.018).max(1.0), wa(outline, 0.55));
+
+    // 4. Animated 3D-shaded pectoral fin
     let pf = (phase * 1.7).sin();
     draw_triangle(
-        p(l * 0.06, h * 0.05),
-        p(-l * 0.14, h * (0.22 + 0.12 * pf)),
-        p(-l * 0.04, -h * 0.02),
-        wa(fin, 0.88),
+        p(l * 0.06, h * 0.06),
+        p(-l * 0.14, h * (0.24 + 0.12 * pf)),
+        p(-l * 0.03, -h * 0.02),
+        wa(fin_hi, 0.85),
     );
+
+    // 5. Anglerfish glowing lure
     if lk.style == 4 {
         let b = p(l * 0.22, -h * 0.48);
         let tip = p(l * 0.55, -h * 0.9 + (phase * 0.5).sin() * 4.);
-        draw_line(b.x, b.y, tip.x, tip.y, 3., fin);
+        draw_line(b.x, b.y, tip.x, tip.y, 3., fin_base);
         draw_circle(tip.x, tip.y, 14., wa(rgb(255, 240, 150), 0.3 * alpha));
         draw_circle(tip.x, tip.y, 7., wa(rgb(255, 250, 200), alpha));
     }
-    let e = p(l * 0.28, -h * 0.12);
-    let er = (h * 0.13).max(2.6);
-    draw_circle(e.x, e.y, er * 1.12, outline);
-    draw_circle(e.x, e.y, er, wa(WHITE, alpha));
-    draw_circle(
-        e.x + dir * er * 0.26,
-        e.y,
-        er * 0.68,
-        wa(mix(lk.fin, BLACK, 0.45), alpha),
-    );
-    draw_circle(
-        e.x + dir * er * 0.3,
-        e.y,
-        er * 0.46,
-        wa(BLACK, alpha),
-    );
-    draw_circle(
-        e.x + dir * er * 0.1,
-        e.y - er * 0.35,
-        er * 0.24,
-        wa(WHITE, alpha),
-    );
+
+    // 6. Animated chomp mouth cavity & teeth
     if mouth > 0.05 {
         let m = mouth.min(1.);
-        let nose = p(l * 0.52, h * 0.06);
-        let a = p(l * 0.30, h * 0.06 - h * 0.24 * m);
-        let b = p(l * 0.30, h * 0.06 + h * 0.24 * m);
-        draw_triangle(nose, a, b, wa(rgb(90, 10, 30), alpha));
+        let nose = p(l * 0.50, h * 0.07);
+        let a = p(l * 0.30, h * 0.07 - h * 0.22 * m);
+        let b = p(l * 0.30, h * 0.07 + h * 0.22 * m);
+        draw_triangle(nose, a, b, wa(rgb(85, 10, 28), alpha));
         if lk.style == 1 || lk.style == 3 || lk.style == 4 {
             for k in 0..3 {
                 let fx = 0.33 + k as f32 * 0.055;
                 draw_triangle(
-                    p(l * fx, h * 0.06 - h * 0.2 * m * (0.52 - fx) / 0.22),
-                    p(l * (fx + 0.025), h * 0.06 - h * 0.08 * m),
-                    p(l * (fx + 0.05), h * 0.06 - h * 0.2 * m * (0.47 - fx) / 0.22),
+                    p(l * fx, h * 0.07 - h * 0.18 * m * (0.50 - fx) / 0.20),
+                    p(l * (fx + 0.025), h * 0.07 - h * 0.07 * m),
+                    p(l * (fx + 0.05), h * 0.07 - h * 0.18 * m * (0.45 - fx) / 0.20),
                     wa(WHITE, alpha),
                 );
             }
         }
-    } else {
-        let a = p(l * 0.48, h * 0.1);
-        let b = p(l * 0.38, h * 0.13);
-        draw_line(
-            a.x,
-            a.y,
-            b.x,
-            b.y,
-            (l * 0.025).max(1.2),
-            wa(rgb(60, 20, 30), alpha * 0.7),
-        );
     }
+
+    // 7. Custom hat / accessory
     if hat > 0 {
         draw_hat(&p, l, h, hat, alpha, phase);
     }
