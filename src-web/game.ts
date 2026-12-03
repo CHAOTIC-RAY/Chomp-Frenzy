@@ -699,6 +699,10 @@ export class ChompGame {
 
   private vw = 1280;
   private vh = 720;
+  private drawScale = 1;
+  private drawOx = 0;
+  private drawOy = 0;
+  private portrait = false;
   private t = 0;
   private lastTs = 0;
   private block = 0;
@@ -843,13 +847,29 @@ export class ChompGame {
 
   private resize(): void {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const sw = window.innerWidth;
-    const sh = Math.max(1, window.innerHeight);
+    // Use visual viewport on mobile so address bar show/hide resizes correctly
+    const vp = (window as unknown as { visualViewport?: { width: number; height: number } }).visualViewport;
+    const sw = vp ? vp.width : window.innerWidth;
+    const sh = Math.max(1, vp ? vp.height : window.innerHeight);
     this.canvas.width = Math.floor(sw * dpr);
     this.canvas.height = Math.floor(sh * dpr);
-    const asp = sw / sh;
+    // Fixed landscape virtual resolution; never stretch
+    this.vw = 1280;
     this.vh = 720;
-    this.vw = Math.max(720, 720 * Math.max(1, asp));
+    this.portrait = sh > sw;
+    if (this.portrait) {
+      // Fill screen height (zoom in), crop left/right sides; hero stays centered
+      this.drawScale = sh / this.vh;
+      const cw = this.vw * this.drawScale;
+      this.drawOx = (sw - cw) / 2;
+      this.drawOy = 0;
+    } else {
+      const scaleX = sw / this.vw;
+      const scaleY = sh / this.vh;
+      this.drawScale = Math.min(scaleX, scaleY);
+      this.drawOx = (sw - this.vw * this.drawScale) / 2;
+      this.drawOy = (sh - this.vh * this.drawScale) / 2;
+    }
 
     const pixelScale = 2;
     this.pixelCanvas.width = Math.max(320, Math.floor(this.vw / pixelScale));
@@ -860,13 +880,18 @@ export class ChompGame {
 
   private toWorld(clientX: number, clientY: number): { x: number; y: number } {
     const rect = this.canvas.getBoundingClientRect();
-    const x = ((clientX - rect.left) / Math.max(1, rect.width)) * this.vw;
-    const y = ((clientY - rect.top) / Math.max(1, rect.height)) * this.vh;
+    const x = ((clientX - rect.left - this.drawOx) / Math.max(1, this.vw * this.drawScale)) * this.vw;
+    const y = ((clientY - rect.top - this.drawOy) / Math.max(1, this.vh * this.drawScale)) * this.vh;
     return { x, y };
   }
 
   private bindInputs(): void {
     window.addEventListener("resize", () => this.resize());
+    // Mobile: address bar show/hide and pinch-zoom change the visual viewport
+    const vp = (window as unknown as { visualViewport?: { addEventListener: (type: string, listener: EventListener) => void } }).visualViewport;
+    if (vp) {
+      vp.addEventListener("resize", () => this.resize());
+    }
 
     const clampTarget = (pt: { x: number; y: number }) => {
       this.targetX = Math.max(20, Math.min(this.vw - 20, pt.x));
@@ -3344,12 +3369,9 @@ export class ChompGame {
 
   private drawFrame(): void {
     const ctx = this.ctx;
-    const scaleX = this.canvas.width / this.vw;
-    const scaleY = this.canvas.height / this.vh;
-
     ctx.save();
     ctx.imageSmoothingEnabled = false;
-    ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+    ctx.setTransform(this.drawScale, 0, 0, this.drawScale, this.drawOx, this.drawOy);
 
     if (this.scene === Scene.Play) {
       const sx = this.shake > 0 ? randRange(-6, 6) * this.shake * 2 : 0;
