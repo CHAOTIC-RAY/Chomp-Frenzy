@@ -848,12 +848,13 @@ export class ChompGame {
     this.canvas.width = Math.floor(sw * dpr);
     this.canvas.height = Math.floor(sh * dpr);
     const asp = sw / sh;
-    if (asp >= 1.25) {
+    if (asp >= 1.0) {
       this.vh = 720;
       this.vw = 720 * asp;
     } else {
-      this.vw = 900;
-      this.vh = 900 / asp;
+      // Portrait zoom-in: smaller virtual height/width makes fish and world look bigger/closer
+      this.vh = 580;
+      this.vw = 580 / asp;
     }
 
     const pixelScale = 2;
@@ -4679,14 +4680,6 @@ export class ChompGame {
     }
 
     this.uiRoot.appendChild(backdrop);
-
-    // Portrait orientation hint on phones
-    const rotate = this.el("div", "rotate-overlay active");
-    rotate.append(
-      this.el("div", "modal-title", "Rotate to Landscape"),
-      this.el("p", "modal-subtitle", "CHOMP plays best in horizontal reef view.")
-    );
-    this.uiRoot.appendChild(rotate);
   }
 
   private makeModalCard(title: string, subtitle?: string, widthClass = ""): HTMLElement {
