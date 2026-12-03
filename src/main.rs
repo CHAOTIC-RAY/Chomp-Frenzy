@@ -375,15 +375,15 @@ impl Game {
         let px = PixelFx::pixel_size(self.vh);
         let mode = if self.save.pixel_style { 1.0 } else { 0.0 };
         let vw = self.vw; let vh = self.vh;
-        let Some(fx) = self.pixel.as_ref() else { self.set_cam(); return; };
-        self.set_cam();
+        let Some(fx) = self.pixel.as_ref() else { return; };
+        set_camera(&Camera2D { target: vec2(vw / 2., vh / 2.), zoom: vec2(2. / vw, 2. / vh), ..Default::default() });
         clear_background(rgb(4, 6, 10));
         fx.material.set_uniform("uPixel", (px, mode, vw, vh));
         gl_use_material(&fx.material);
         draw_texture_ex(
             &fx.rt.texture,
             0., 0., WHITE,
-            DrawTextureParams { dest_size: Some(vec2(vw, vh)), flip_y: true, ..Default::default() },
+            DrawTextureParams { dest_size: Some(vec2(vw, vh)), flip_y: false, ..Default::default() },
         );
         gl_use_default_material();
     }
@@ -1034,8 +1034,8 @@ impl Game {
     }
     fn draw_play(&mut self) {
         let shake = if self.shake > 0. { vec2(rf(-6., 6.), rf(-6., 6.)) * self.shake * 2. } else { Vec2::ZERO };
-        let px_fx = self.begin_world_rt(shake);
-        if !px_fx {
+        let world_fx = if !self.save.pixel_style { self.begin_world_rt(shake) } else { false };
+        if !world_fx {
             set_camera(&Camera2D { target: vec2(self.vw / 2., self.vh / 2.) - shake, zoom: vec2(2. / self.vw, 2. / self.vh), ..Default::default() });
         }
         let px = self.p.pos.x - self.vw / 2.;
@@ -1045,12 +1045,15 @@ impl Game {
         if THEMES[self.theme].dark { self.draw_dark(); }
         for t in &self.texts { text_c(&t.s, t.pos.x, t.pos.y, t.size, wa(t.col, (t.life * 2.).min(1.))); }
         self.draw_warnings();
-        if px_fx { self.end_world_rt(); } else { self.set_cam(); }
+        if world_fx { self.end_world_rt(); } else { self.set_cam(); }
         self.draw_hud();
         self.draw_touch_controls();
         if self.msg.1 > 0. { let a = self.msg.1.min(1.); let sz = 64. + (1.8 - self.msg.1).max(0.) * 4.; text_c(&self.msg.0, self.vw / 2., self.vh * 0.42, sz, wa(self.msg.2, a)); }
     }
-    fn set_cam(&self) { set_camera(&Camera2D { target: vec2(self.vw / 2., self.vh / 2.), zoom: vec2(2. / self.vw, 2. / self.vh), ..Default::default() }); }
+    fn set_cam(&self) {
+        let rt = if self.save.pixel_style { self.pixel.as_ref().map(|fx| fx.rt.clone()) } else { None };
+        set_camera(&Camera2D { target: vec2(self.vw / 2., self.vh / 2.), zoom: vec2(2. / self.vw, 2. / self.vh), render_target: rt, ..Default::default() });
+    }
 
     fn button(&self, label: &str, r: Rect, m: Vec2, clicked: bool) -> bool {
         let hover = r.contains(m);
@@ -1086,7 +1089,8 @@ impl Game {
         let dt = get_frame_time().min(0.05); self.t += dt; self.block -= dt;
         if is_key_pressed(KeyCode::M) { self.save.sound = !self.save.sound; self.flush_save(); }
         clear_background(BLACK);
-        self.set_cam();
+        let full_px_fx = if self.save.pixel_style { self.begin_world_rt(Vec2::ZERO) } else { false };
+        if !full_px_fx { self.set_cam(); }
         let m = self.mouse(); let clicked = is_mouse_button_pressed(MouseButton::Left) && self.block <= 0.;
         let (vw, vh) = (self.vw, self.vh); let cx = vw / 2.;
         match self.scene {
@@ -1220,12 +1224,48 @@ impl Game {
                 let sel = self.map_sel.min(LEVELS.len() - 1);
                 let cur_l = LEVELS[sel];
                 self.draw_bg(cur_l.theme, (self.t * 10.).sin() * 25.);
-                for f in &self.fish { draw_fish(f.pos, f.dir, 0., f.phase, 0., &species_get(f.sp).look, 0.55, None); }
-                // Treasure map parchment border
-                draw_rectangle_lines(8., 8., vw - 16., vh - 16., 6., rgb(165, 118, 65));
-                draw_rectangle_lines(14., 14., vw - 28., vh - 28., 2., rgb(235, 200, 140));
+                for f in &self.fish { draw_fish(f.pos, f.dir, 0., f.phase, 0., &species_get(f.sp).look, 0.45, None); }
+
                 let portrait = vh > vw;
                 let compact_h = vh < 620.;
+
+                // Illustrated treasure-map islands & landmarks
+                let draw_island = |pos: Vec2, r: f32, palm: bool, tm: f32| {
+                    draw_circle(pos.x, pos.y + 4., r * 1.18, Color::new(0.15, 0.72, 0.78, 0.25));
+                    draw_circle(pos.x, pos.y + 2., r * 1.04, rgb(175, 138, 86));
+                    draw_circle(pos.x, pos.y, r, rgb(224, 192, 128));
+                    draw_circle(pos.x - r * 0.15, pos.y - r * 0.12, r * 0.62, rgb(76, 154, 72));
+                    if palm {
+                        let trunk_top = pos + vec2(r * 0.1, -r * 0.95);
+                        draw_line(pos.x, pos.y - r * 0.1, trunk_top.x, trunk_top.y, 4., rgb(125, 82, 42));
+                        for k in 0..5 {
+                            let a = k as f32 * 2. * PI / 5. + (tm * 1.4 + pos.x).sin() * 0.08;
+                            let tip = trunk_top + vec2(a.cos() * r * 0.68, a.sin() * r * 0.42 - 3.);
+                            draw_line(trunk_top.x, trunk_top.y, tip.x, tip.y, 3.5, rgb(64, 168, 72));
+                        }
+                    }
+                };
+                draw_island(vec2(vw * 0.08, vh * 0.24), if portrait { 26. } else { 36. }, true, self.t);
+                draw_island(vec2(vw * 0.92, vh * 0.26), if portrait { 24. } else { 34. }, true, self.t + 1.2);
+                draw_island(vec2(vw * 0.50, vh * 0.22), if portrait { 20. } else { 28. }, false, self.t);
+                // Sunken ship landmark (Wreck Bay)
+                let ship = vec2(vw * 0.28, vh * 0.62);
+                draw_triangle(ship + vec2(-28., 6.), ship + vec2(26., 12.), ship + vec2(12., -14.), rgb(110, 74, 44));
+                draw_line(ship.x, ship.y, ship.x - 4., ship.y - 32., 3., rgb(90, 60, 36));
+                // Skull rock landmark (Blue Hollow)
+                let skull = vec2(vw * 0.62, vh * 0.25);
+                draw_circle(skull.x, skull.y, 18., rgb(115, 118, 128));
+                draw_circle(skull.x - 6., skull.y - 2., 4., rgb(30, 32, 42));
+                draw_circle(skull.x + 6., skull.y - 2., 4., rgb(30, 32, 42));
+                // Treasure chest landmark at end
+                let chest = vec2(vw * 0.90, vh * 0.60);
+                draw_rectangle(chest.x - 16., chest.y - 10., 32., 20., rgb(140, 86, 38));
+                draw_rectangle(chest.x - 14., chest.y - 12., 28., 6., rgb(255, 215, 65));
+                draw_rectangle_lines(chest.x - 16., chest.y - 10., 32., 20., 2., rgb(70, 40, 16));
+
+                // Treasure map parchment border
+                draw_rectangle_lines(6., 6., vw - 12., vh - 12., 8., rgb(145, 98, 52));
+                draw_rectangle_lines(14., 14., vw - 28., vh - 28., 2., rgb(235, 200, 140));
                 text_c("REEF MAP", cx, if compact_h { 44. } else { 58. }, if compact_h { 38. } else { 52. }, rgb(255, 220, 90));
                 let biome = match cur_l.theme { 0 => "Sunlit Shallows", 1 => "Wreck Bay", 2 => "Blue Hollow", _ => "Midnight Trench" };
                 text_c(biome, cx, if compact_h { 70. } else { 88. }, 20., rgb(190, 238, 255));
@@ -1248,16 +1288,21 @@ impl Game {
                     }
                 }
 
-                // Draw dotted sea trail between nodes
+                // Draw luminous gold-pearl trail between nodes
                 for i in 0..nodes.len() - 1 {
                     let a = nodes[i]; let b = nodes[i + 1];
                     let unlocked = self.save.level_unlocked(i + 1);
-                    let col = if unlocked { Color::new(1.0, 0.92, 0.55, 0.78) } else { Color::new(0.6, 0.75, 0.85, 0.28) };
                     let steps = 5;
                     for s in 1..steps {
                         let t = s as f32 / steps as f32;
                         let pt = a.lerp(b, t);
-                        draw_circle(pt.x, pt.y, if unlocked { 4.2 } else { 2.8 }, col);
+                        if unlocked {
+                            draw_circle(pt.x, pt.y, 7.5, Color::new(1.0, 0.90, 0.40, 0.22));
+                            draw_circle(pt.x, pt.y, 4.8, rgb(255, 232, 130));
+                            draw_circle(pt.x - 1.5, pt.y - 1.5, 1.6, WHITE);
+                        } else {
+                            draw_circle(pt.x, pt.y, 3.0, Color::new(0.6, 0.75, 0.85, 0.30));
+                        }
                     }
                 }
 
@@ -1270,8 +1315,8 @@ impl Game {
                     let is_sel = i == sel;
                     if is_sel {
                         let pulse = 1.0 + (self.t * 5.).sin() * 0.12;
-                        draw_circle(pos.x, pos.y, node_r * 1.45 * pulse, Color::new(1.0, 0.9, 0.4, 0.28));
-                        draw_circle_lines(pos.x, pos.y, node_r * 1.35 * pulse, 2.5, rgb(255, 240, 140));
+                        draw_circle(pos.x, pos.y, node_r * 1.5 * pulse, Color::new(1.0, 0.9, 0.4, 0.30));
+                        draw_circle_lines(pos.x, pos.y, node_r * 1.38 * pulse, 2.5, rgb(255, 240, 140));
                     }
                     let base = if !unlocked {
                         rgb(70, 85, 105)
@@ -1286,7 +1331,7 @@ impl Game {
                     };
                     draw_circle(pos.x + 2., pos.y + 3., node_r, Color::new(0., 0., 0., 0.32));
                     draw_circle(pos.x, pos.y, node_r, base);
-                    draw_circle(pos.x - node_r * 0.28, pos.y - node_r * 0.28, node_r * 0.28, Color::new(1., 1., 1., if unlocked { 0.6 } else { 0.2 }));
+                    draw_circle(pos.x - node_r * 0.28, pos.y - node_r * 0.28, node_r * 0.28, Color::new(1., 1., 1., if unlocked { 0.65 } else { 0.2 }));
                     draw_circle_lines(pos.x, pos.y, node_r, 2.5, if is_sel { WHITE } else { rgb(140, 95, 45) });
                     text_c(&format!("{}", i + 1), pos.x, pos.y + 7., if compact_h { 18. } else { 22. }, if unlocked { rgb(40, 25, 10) } else { rgb(170, 185, 200) });
                     let stars = self.save.level_stars[i];
@@ -1320,7 +1365,7 @@ impl Game {
                 let card_y = vh - card_h - 18.;
                 self.panel(Rect::new(cx - card_w / 2., card_y, card_w, card_h));
                 let tag = if cur_l.boss > 0 { " [BOSS]" } else if cur_l.timed > 0. { " [BONUS]" } else { "" };
-                text_c(&format!("Level {}: {}{}", sel + 1, cur_l.name, tag), cx, card_y + 30., if compact_h { 24. } else { 28. }, rgb(255, 225, 110));
+                text_c(&format!("Level {}: {}{}  (Tap a gold pearl)", sel + 1, cur_l.name, tag), cx, card_y + 30., if compact_h { 22. } else { 26. }, rgb(255, 225, 110));
                 let best = self.save.level_best[sel];
                 let sub = if best > 0 {
                     format!("Hero: {} ({})   Best: {}", HEROES[cur_l.hero].name, HEROES[cur_l.hero].ab, best)
@@ -1677,6 +1722,7 @@ impl Game {
                 if self.button("MAIN MENU", Rect::new(cx - 150., vh * 0.62, 300., 64.), m, clicked) { self.flush_save(); self.go(Scene::Menu); }
             }
         }
+        if full_px_fx { self.end_world_rt(); }
     }
 }
 
