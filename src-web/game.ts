@@ -702,6 +702,7 @@ export class ChompGame {
   private drawScale = 1;
   private drawOx = 0;
   private drawOy = 0;
+  private dpr = 1;
   private portrait = false;
   private t = 0;
   private lastTs = 0;
@@ -853,23 +854,22 @@ export class ChompGame {
     const sh = Math.max(1, vp ? vp.height : window.innerHeight);
     this.canvas.width = Math.floor(sw * dpr);
     this.canvas.height = Math.floor(sh * dpr);
-    // Fixed landscape virtual resolution; never stretch
-    this.vw = 1280;
-    this.vh = 720;
+    this.dpr = dpr;
+    // Virtual resolution matches orientation so portrait gets a native tall layout
     this.portrait = sh > sw;
     if (this.portrait) {
-      // Fill screen height (zoom in), crop left/right sides; hero stays centered
-      this.drawScale = sh / this.vh;
-      const cw = this.vw * this.drawScale;
-      this.drawOx = (sw - cw) / 2;
-      this.drawOy = 0;
+      this.vw = 720;
+      this.vh = 1280;
     } else {
-      const scaleX = sw / this.vw;
-      const scaleY = sh / this.vh;
-      this.drawScale = Math.min(scaleX, scaleY);
-      this.drawOx = (sw - this.vw * this.drawScale) / 2;
-      this.drawOy = (sh - this.vh * this.drawScale) / 2;
+      this.vw = 1280;
+      this.vh = 720;
     }
+    // Uniform contain-fit; never stretch
+    const scaleX = sw / this.vw;
+    const scaleY = sh / this.vh;
+    this.drawScale = Math.min(scaleX, scaleY);
+    this.drawOx = (sw - this.vw * this.drawScale) / 2;
+    this.drawOy = (sh - this.vh * this.drawScale) / 2;
 
     const pixelScale = 2;
     this.pixelCanvas.width = Math.max(320, Math.floor(this.vw / pixelScale));
@@ -3369,9 +3369,17 @@ export class ChompGame {
 
   private drawFrame(): void {
     const ctx = this.ctx;
+    // Clear the entire device-pixel canvas so letterbox margins never smear
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     ctx.save();
     ctx.imageSmoothingEnabled = false;
-    ctx.setTransform(this.drawScale, 0, 0, this.drawScale, this.drawOx, this.drawOy);
+    const d = this.dpr;
+    ctx.setTransform(this.drawScale * d, 0, 0, this.drawScale * d, this.drawOx * d, this.drawOy * d);
+    // Clip to the virtual game rect so world drawing can't bleed into margins
+    ctx.beginPath();
+    ctx.rect(0, 0, this.vw, this.vh);
+    ctx.clip();
 
     if (this.scene === Scene.Play) {
       const sx = this.shake > 0 ? randRange(-6, 6) * this.shake * 2 : 0;
