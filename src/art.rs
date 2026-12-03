@@ -205,10 +205,15 @@ fn render_fish_3d_texture(lk: &Look) -> Texture2D {
                     let ny = (fy / half_y.max(0.05)).clamp(-1.0, 1.0);
                     let nz = (1.0 - (fx * fx * 0.45 + ny * ny * 0.55)).max(0.02).sqrt();
 
-                    // Iridescent scale pattern
-                    let sc_x = fx * 18.0 + (ny * 3.0).sin() * 0.4;
-                    let sc_y = ny * 11.0;
-                    let scale_wave = (sc_x * PI).sin() * (sc_y * PI).cos();
+                    // Smooth overlapping fish scales (mid-body only, smooth face/snout)
+                    let scale_mask = smoothstep(0.28, -0.05, fx) * (1.0 - smoothstep(0.35, 0.90, ny.abs()));
+                    let sc_x = fx * 11.0;
+                    let col_odd = (sc_x.floor() as i32).rem_euclid(2) as f32 * 0.5;
+                    let sc_y = ny * 7.0 + col_odd;
+                    let sxf = sc_x.fract() - 0.5;
+                    let syf = sc_y.fract() - 0.5;
+                    let scale_arc = (1.0 - (sxf * sxf + syf * syf).sqrt() * 1.6).clamp(0.0, 1.0) * scale_mask;
+                    let scale_wave = scale_arc * 0.35;
 
                     // Base body -> belly gradient
                     let belly_t = smoothstep(0.05, 0.72, ny);
@@ -290,10 +295,10 @@ fn render_fish_3d_texture(lk: &Look) -> Texture2D {
                     }
 
                     // Iridescent sheen on scales
-                    col = mix(col, mix(col, WHITE, 0.22), (scale_wave * 0.5 + 0.5) * 0.12);
+                    col = mix(col, mix(col, WHITE, 0.20), scale_arc * 0.16);
 
                     // 3D Blinn-Phong lighting
-                    let mut lit = shade_3d(col, fx * 0.65, ny, nz, 28.0, 0.42, scale_wave);
+                    let mut lit = shade_3d(col, fx * 0.65, ny, nz, 32.0, 0.36, scale_wave);
 
                     // Subtle gill curve
                     let gx = fx - 0.24 - ny * ny * 0.15;
@@ -302,35 +307,45 @@ fn render_fish_3d_texture(lk: &Look) -> Texture2D {
                         lit = mix(lit, mix(lk.body, BLACK, 0.6), ga * 0.48);
                     }
 
-                    // 3D Glossy Eye
-                    let ex = 0.54;
-                    let ey = -0.22;
-                    let er = 0.21;
-                    let ed = ((fx - ex).powi(2) + (ny - ey).powi(2)).sqrt();
-                    if ed < er * 1.28 {
-                        // Eye socket shadow
-                        let sock = 1.0 - smoothstep(er * 0.95, er * 1.28, ed);
-                        lit = mix(lit, mix(lk.body, BLACK, 0.65), sock * 0.55);
-                        if ed < er {
-                            let e_aa = 1.0 - smoothstep(er * 0.88, er, ed);
-                            let ey_n = (ny - ey) / er;
-                            let ex_n = (fx - ex) / er;
+                    // 3D Glossy Eye (computed in isotropic pixel space so it's always round!)
+                    let ex_px = cx + rx * 0.52;
+                    let ey_px = cy - ry * 0.18;
+                    let er_px = (ry * 0.26).clamp(7.0, 14.5);
+                    let edx = (px as f32 + 0.5) - ex_px;
+                    let edy = (py as f32 + 0.5) - ey_px;
+                    let ed = (edx * edx + edy * edy).sqrt();
+                    if ed < er_px * 1.26 {
+                        let sock = 1.0 - smoothstep(er_px * 0.96, er_px * 1.26, ed);
+                        lit = mix(lit, mix(lk.body, BLACK, 0.55), sock * 0.48);
+                        if ed < er_px {
+                            let e_aa = 1.0 - smoothstep(er_px * 0.88, er_px, ed);
+                            let ex_n = edx / er_px;
+                            let ey_n = edy / er_px;
                             let ez_n = (1.0 - ex_n * ex_n - ey_n * ey_n).max(0.05).sqrt();
-                            let mut eye_col = shade_3d(rgb(248, 250, 255), ex_n, ey_n, ez_n, 20.0, 0.25, 0.0);
-                            // Iris
-                            let pd = ((fx - (ex + 0.04)).powi(2) + (ny - ey).powi(2)).sqrt();
-                            if pd < er * 0.66 {
-                                let iris_c = mix(lk.fin, rgb(30, 80, 140), 0.35);
-                                eye_col = mix(eye_col, iris_c, 1.0 - smoothstep(er * 0.55, er * 0.66, pd));
+                            let mut eye_col = shade_3d(rgb(248, 252, 255), ex_n, ey_n, ez_n, 24.0, 0.28, 0.0);
+                            // Colored iris
+                            let pdx = edx - er_px * 0.14;
+                            let pdy = edy;
+                            let pd = (pdx * pdx + pdy * pdy).sqrt();
+                            if pd < er_px * 0.64 {
+                                let iris_c = mix(lk.fin, rgb(35, 105, 185), 0.42);
+                                eye_col = mix(eye_col, iris_c, 1.0 - smoothstep(er_px * 0.54, er_px * 0.64, pd));
                             }
-                            // Pupil
-                            if pd < er * 0.44 {
-                                eye_col = mix(eye_col, rgb(10, 12, 18), 1.0 - smoothstep(er * 0.36, er * 0.44, pd));
+                            // Crisp dark pupil
+                            if pd < er_px * 0.40 {
+                                eye_col = mix(eye_col, rgb(10, 14, 22), 1.0 - smoothstep(er_px * 0.32, er_px * 0.40, pd));
                             }
-                            // Wet cornea catchlight
-                            let cd = ((fx - (ex + 0.01)).powi(2) + (ny - (ey - 0.07)).powi(2)).sqrt();
-                            if cd < er * 0.24 {
-                                eye_col = mix(eye_col, WHITE, 1.0 - smoothstep(er * 0.12, er * 0.24, cd));
+                            // Wet cornea catchlights
+                            let cdx = edx + er_px * 0.12;
+                            let cdy = edy + er_px * 0.24;
+                            let cd = (cdx * cdx + cdy * cdy).sqrt();
+                            if cd < er_px * 0.22 {
+                                eye_col = mix(eye_col, WHITE, 1.0 - smoothstep(er_px * 0.10, er_px * 0.22, cd));
+                            }
+                            // Subtle upper eyelid shadow
+                            if ey_n < -0.52 {
+                                let lid = smoothstep(-0.52, -0.82, ey_n);
+                                eye_col = mix(eye_col, mix(lk.body, BLACK, 0.35), lid * 0.65);
                             }
                             lit = mix(lit, eye_col, e_aa);
                         }
