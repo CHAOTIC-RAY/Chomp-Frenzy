@@ -44,12 +44,20 @@ pub struct SaveData {
     pub volume: u8, // 0..=100
     pub vibrate: bool,
     pub ta_hero: u8,
-    /// Dot-matrix / ASCII world post-process (default on).
-    pub ascii_style: bool,
+    /// Pixel Art world post-process (false = Classic, true = Pixel Art).
+    pub pixel_style: bool,
     /// On-screen virtual joystick (default on; shown only on touch).
     pub joystick: bool,
     /// Swap stick/special sides for left-handed play.
     pub left_handed: bool,
+    /// Custom hero fish appearance.
+    pub hero_custom: bool,
+    pub hero_body: u8,
+    pub hero_belly: u8,
+    pub hero_fin: u8,
+    pub hero_pattern: u8,
+    pub hero_style: u8,
+    pub hero_hat: u8,
 }
 
 impl Default for SaveData {
@@ -73,9 +81,16 @@ impl Default for SaveData {
             volume: 80,
             vibrate: true,
             ta_hero: 0,
-            ascii_style: true,
+            pixel_style: false,
             joystick: true,
             left_handed: false,
+            hero_custom: false,
+            hero_body: 0,
+            hero_belly: 0,
+            hero_fin: 0,
+            hero_pattern: 0,
+            hero_style: 0,
+            hero_hat: 0,
         }
     }
 }
@@ -206,9 +221,16 @@ impl SaveData {
         s.push_str(&format!("vol={}\n", self.volume));
         s.push_str(&format!("vib={}\n", self.vibrate as u8));
         s.push_str(&format!("th={}\n", self.ta_hero));
-        s.push_str(&format!("asc={}\n", self.ascii_style as u8));
+        s.push_str(&format!("px={}\n", self.pixel_style as u8));
         s.push_str(&format!("joy={}\n", self.joystick as u8));
         s.push_str(&format!("lh={}\n", self.left_handed as u8));
+        s.push_str(&format!("hc={}\n", self.hero_custom as u8));
+        s.push_str(&format!("hb={}\n", self.hero_body));
+        s.push_str(&format!("hbl={}\n", self.hero_belly));
+        s.push_str(&format!("hf={}\n", self.hero_fin));
+        s.push_str(&format!("hp={}\n", self.hero_pattern));
+        s.push_str(&format!("hs={}\n", self.hero_style));
+        s.push_str(&format!("hh={}\n", self.hero_hat));
         s
     }
 
@@ -247,9 +269,16 @@ impl SaveData {
                 "vol" => d.volume = v.parse().unwrap_or(80).min(100),
                 "vib" => d.vibrate = v != "0",
                 "th" => d.ta_hero = v.parse().unwrap_or(0).min(2),
-                "asc" => d.ascii_style = v != "0",
+                "px" => d.pixel_style = v != "0",
                 "joy" => d.joystick = v != "0",
                 "lh" => d.left_handed = v != "0",
+                "hc" => d.hero_custom = v != "0",
+                "hb" => d.hero_body = v.parse().unwrap_or(0).min(7),
+                "hbl" => d.hero_belly = v.parse().unwrap_or(0).min(5),
+                "hf" => d.hero_fin = v.parse().unwrap_or(0).min(7),
+                "hp" => d.hero_pattern = v.parse().unwrap_or(0).min(5),
+                "hs" => d.hero_style = v.parse().unwrap_or(0).min(3),
+                "hh" => d.hero_hat = v.parse().unwrap_or(0).min(5),
                 _ => {}
             }
         }

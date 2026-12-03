@@ -290,11 +290,13 @@ pub fn draw_reef_bg(
 
     let step = 38.;
     let mut prev = vec2(0., floor_y);
+    let sand_hi = mix(t.sand, WHITE, 0.22);
     for i in 1..=((vw / step) as i32 + 1) {
         let x = i as f32 * step;
         let y = floor_y + 10. * hn(x * 3. + px * 0.35);
         draw_triangle(prev, vec2(x, y), vec2(prev.x, vh), t.sand);
         draw_triangle(vec2(x, y), vec2(x, vh), vec2(prev.x, vh), t.sand);
+        draw_line(prev.x, prev.y, x, y, 2.5, sand_hi);
         if i % 3 == 0 && !t.dark {
             for g in 0..4 {
                 draw_line(
@@ -308,6 +310,15 @@ pub fn draw_reef_bg(
             }
         }
         prev = vec2(x, y);
+    }
+
+    if !t.dark {
+        for i in 0..10 {
+            let cx = ((i as f32 * 137. + tm * 18. - px * 0.15) % (vw + 120.)) - 60.;
+            let cy = 84. + (tm * 0.9 + i as f32 * 1.3).sin() * 8.;
+            let w = 48. + (i % 3) as f32 * 18.;
+            draw_line(cx, cy, cx + w, cy + 4., 3., Color::new(0.85, 0.98, 1.0, 0.14));
+        }
     }
 
     for &(bx, by, bz) in bubbles {
