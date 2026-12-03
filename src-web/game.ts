@@ -2020,9 +2020,9 @@ export class ChompGame {
 
       for (const f of this.fish) {
         const s = getSpecies(f.sp);
-        const canEat = f.intruder ? p.tier >= 3 : s.tier <= p.tier;
+        const fl = f.intruder ? 92 : s.look.len;
+        const canEat = f.intruder ? p.tier >= 3 : pl >= fl * 0.88;
         if (canEat) {
-          const fl = f.intruder ? 92 : s.look.len;
           const d = Math.hypot(mouthX - f.x, (mouthY - f.y) * 0.9);
           if (d < fl * 0.45 + pl * 0.34) p.mouth = Math.max(p.mouth, 0.65);
           if (d < fl * 0.4 + pl * 0.24) {
@@ -2038,7 +2038,6 @@ export class ChompGame {
             }
           }
         } else if (!s.ambient && p.invuln <= 0 && f.stun <= 0 && !frozen) {
-          const fl = f.intruder ? 92 : s.look.len;
           const fa = f.intruder ? 0.56 : s.look.aspect;
           const fmX = f.x + f.dir * fl * 0.4;
           const vScale = Math.max(0.55, Math.min(1.15, fa * 1.65));
