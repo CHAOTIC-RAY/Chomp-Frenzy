@@ -1,0 +1,8 @@
+{
+  "name": "Reef Rampage",
+  "description": "Original fish-eating arcade game built in Rust and WebAssembly. Eat Maldivian reef species, grow through the food chain, and restore the Coral Crown.",
+  "permissions": [],
+  "capabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
