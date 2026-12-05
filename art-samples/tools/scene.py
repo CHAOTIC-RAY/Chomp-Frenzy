@@ -18,7 +18,7 @@ def x_bubble(p, mult="x2", r=100):
 
 PALETTES = {
  "lagoon": dict(sky=[(0, "#9ff8e6"), (.35, "#3fd7d0"), (.75, "#14aac8"), (1, "#0b82b4")], ray="#eaffff", ray_op=.30, sil="#0a8aa8", sil2="#0f9fb4", sand="#c8efe2", bub="#eaffff", glow=0),
- "reef":   dict(sky=[(0, "#43dcdc"), (.4, "#17a6d2"), (.78, "#0f6fb6"), (1, "#0a478f")], ray="#bff6ff", ray_op=.22, sil="#0a4f92", sil2="#0c61a8", sand="#2c7fb0", bub="#d6fbff", glow=0),
+ "reef":   dict(sky=[(0, "#22ecd8"), (.38, "#12bcd2"), (.76, "#0f7cc4"), (1, "#0a4a96")], ray="#bff6ff", ray_op=.22, sil="#0a4f92", sil2="#0c61a8", sand="#2c7fb0", bub="#d6fbff", glow=0),
  "deep":   dict(sky=[(0, "#1b78c0"), (.35, "#0e4ca0"), (.75, "#0a2a78"), (1, "#050c3a")], ray="#7ad0ff", ray_op=.12, sil="#040e3c", sil2="#071a58", sand="#061550", bub="#9fe6ff", glow=1),
 }
 
