@@ -2141,11 +2141,16 @@ export function drawMermaid(
   dir: number,
   phase: number,
   tm: number,
-  celebrating = false
+  celebrating = false,
+  waving = false
 ): void {
   if (vecWanted()) {
-    const nm = celebrating ? "mermaid:throw" : `mermaid:${Math.floor(Math.abs(phase * 1.4)) % 2}`;
-    if (drawVec(ctx, nm, x, y + Math.sin(tm * 2) * 3, 118, dir)) return;
+    const nm = celebrating
+      ? "mermaid:throw"
+      : waving
+        ? `mermaid:wave${Math.floor(tm * 4) % 2}`
+        : `mermaid:${[0, 1, 2, 1][Math.floor(Math.abs(phase * 0.9)) % 4]}`;
+    if (drawVec(ctx, nm, x, y + Math.sin(tm * 2) * 4, 190, dir, Math.sin(phase * 0.5) * 0.04)) return;
   }
   ctx.save();
   ctx.imageSmoothingEnabled = false;
@@ -2593,8 +2598,9 @@ export function drawPixelClam(
   tm: number
 ): void {
   if (vecWanted()) {
-    const nm = open < 0.08 ? "clam:closed" : open < 0.7 ? "clam:half" : hasPearl ? "clam:openp" : "clam:open";
-    if (drawVec(ctx, nm, x, floorY - 22, 104)) return;
+    const st = open < 0.08 ? "closed" : open < 0.7 ? "half" : hasPearl ? "openp" : "open";
+    const v = ["clam", "clam2", "clam3"][Math.abs(Math.floor(x / 131)) % 3];
+    if (drawVec(ctx, `${v}:${st}`, x, floorY - 22, 112)) return;
   }
   if (!clamBottomSpr) {
     clamBottomSpr = createOutlinedPixelSprite(40, 18, (g) => {

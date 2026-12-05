@@ -82,8 +82,10 @@ def outlined(p, d_, fill, pal, w=5, heavy=11, bot=None, extra=""):
             rs += f'<rect x="{x0}" y="-2000" width="{x1-x0}" height="4000"/>'
         else:
             rs += f'<rect x="{x0}" y="{y0}" width="{x1-x0}" height="2000"/>'
-    s = f'<clipPath id="{cid}">{rs}</clipPath>'
-    s += f'<g clip-path="url(#{cid})"><path d="{d_}" fill="none" stroke="{pal["ol"]}" stroke-width="{heavy}" stroke-linejoin="round"/></g>'
+    rs = rs.replace('<rect ', '<rect fill="#fff" ')
+    s = (f'<filter id="{cid}f" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="7"/></filter>'
+         f'<mask id="{cid}" maskUnits="userSpaceOnUse" x="-3000" y="-3000" width="6000" height="6000"><g filter="url(#{cid}f)">{rs}</g></mask>')
+    s += f'<g mask="url(#{cid})"><path d="{d_}" fill="none" stroke="{pal["ol"]}" stroke-width="{heavy}" stroke-linejoin="round"/></g>'
     s += f'<path d="{d_}" fill="{fill}" stroke="{pal["ol"]}" stroke-width="{w}" stroke-linejoin="round"{extra}/>'
     return s
 

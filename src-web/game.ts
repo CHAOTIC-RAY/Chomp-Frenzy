@@ -36,9 +36,8 @@ import {
 import { drawPixelBubbleSprite, drawReefBackground, SURFACE_Y, THEMES } from "./reef";
 import { FishLook, FishShape, getSpecies, pickSpeciesRandom, SPECIES, SPECIES_COUNT } from "./species";
 import { preloadAllSprites } from "./sprites";
-import { drawPopText, drawVec, setVectorArt, vecWanted } from "./vecart";
+import { drawPopText, drawVec, drawVecForeground, setVectorArt, vecWanted } from "./vecart";
 
-const HUD_H = 68;
 const GOAL = 50;
 const T2 = 12;
 const T3 = 28;
@@ -461,14 +460,21 @@ interface MermaidEntity {
   phase: number;
   dropT: number;
   dropsLeft: number;
+  /** end-of-level bonus mermaid: 0 swim in, 1 wave, 2 throw, 3 swim off */
+  stage?: number;
+  st?: number;
 }
 
+type PickupKind = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 interface PickupEntity {
-  kind: 0 | 1 | 2 | 3 | 4;
+  /** 0 pearl, 1 star, 2 speed, 3 life, 4 freeze, 5 x2, 6 x3, 7 points */
+  kind: PickupKind;
   x: number;
   y: number;
   ph: number;
   alive: boolean;
+  vx?: number;
+  vy?: number;
 }
 
 interface JellyEntity {
@@ -703,6 +709,14 @@ export class ChompGame {
 
   private vw = 1280;
   private vh = 720;
+  private uk = 1;
+  private hudK = 1;
+  private hudCompact = false;
+  private hudH = 68;
+  private safeL = 0;
+  private safeR = 0;
+  private safeT = 0;
+  private safeB = 0;
   private t = 0;
   private lastTs = 0;
   private block = 0;
@@ -755,6 +769,10 @@ export class ChompGame {
   private mermaid: MermaidEntity | null = null;
   private mermaidT = 22;
   private mermaidVisited = false;
+  /** End-of-level bonus: 0 none, 1 fish clearing, 2 mermaid bonus, 3 finishing */
+  private bonusPhase = 0;
+  private bonusT = 0;
+  private multT = 0;
   private intruderT = 28;
   private fishTalkCooldown = 0;
 
@@ -793,6 +811,8 @@ export class ChompGame {
   private pixelCtx: CanvasRenderingContext2D;
 
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement) {
+    // QA hook (only with ?qa in the URL): lets automated tests reach end-of-level states
+    if (typeof location !== "undefined" && location.search.includes("qa")) (window as unknown as { __chompQA?: unknown }).__chompQA = this;
     this.canvas = canvas;
     const context = canvas.getContext("2d");
     if (!context) throw new Error("2D canvas unavailable");
@@ -856,14 +876,45 @@ export class ChompGame {
     this.canvas.width = Math.floor(sw * dpr);
     this.canvas.height = Math.floor(sh * dpr);
     const asp = sw / sh;
-    this.vh = 720;
-    this.vw = Math.max(720, 720 * Math.max(1, asp));
+    // Uniform scale everywhere: landscape keeps a 720-unit tall world, portrait keeps a 640-unit wide
+    // world and grows it vertically (no squash).
+    if (asp >= 1) {
+      this.vh = 720;
+      this.vw = 720 * asp;
+    } else {
+      this.vw = 640;
+      this.vh = 640 / asp;
+    }
+    // world units per CSS pixel -> fixed physical size for touch controls & HUD
+    this.uk = this.vw / sw;
+    const ins = this.readSafeInsets();
+    this.safeL = ins.l * this.uk;
+    this.safeR = ins.r * this.uk;
+    this.safeT = ins.t * this.uk;
+    this.safeB = ins.b * this.uk;
+    this.hudK = this.uk * Math.max(0.72, Math.min(1, Math.min(sw, sh) / 560));
+    this.hudCompact = (this.vw - this.safeL - this.safeR) / this.hudK < 900;
+    this.hudH = this.safeT + (this.hudCompact ? 104 : 68) * this.hudK;
 
     const pixelScale = 2;
     this.pixelCanvas.width = Math.max(320, Math.floor(this.vw / pixelScale));
     this.pixelCanvas.height = Math.max(180, Math.floor(this.vh / pixelScale));
     this.pixelCtx.imageSmoothingEnabled = false;
     this.ctx.imageSmoothingEnabled = false;
+  }
+
+  private safeProbe: HTMLDivElement | null = null;
+  private readSafeInsets(): { l: number; r: number; t: number; b: number } {
+    if (!this.safeProbe) {
+      const d = document.createElement("div");
+      d.style.cssText =
+        "position:fixed;inset:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)";
+      document.body.appendChild(d);
+      this.safeProbe = d;
+    }
+    const cs = getComputedStyle(this.safeProbe);
+    const n = (v: string) => parseFloat(v) || 0;
+    return { l: n(cs.paddingLeft), r: n(cs.paddingRight), t: n(cs.paddingTop), b: n(cs.paddingBottom) };
   }
 
   private toWorld(clientX: number, clientY: number): { x: number; y: number } {
@@ -880,7 +931,7 @@ export class ChompGame {
       this.targetX = Math.max(20, Math.min(this.vw - 20, pt.x));
       // When cursor pushes right near the top waterline, allow upward breach jump target!
       const rawWorldY = pt.y + this.camY;
-      const topPush = pt.y <= HUD_H + 34 ? SURFACE_Y - 120 : rawWorldY;
+      const topPush = pt.y <= this.hudH + 34 ? SURFACE_Y - 120 : rawWorldY;
       this.targetY = Math.max(SURFACE_Y - 135, Math.min(this.floorY() - 10, topPush));
     };
 
@@ -902,7 +953,8 @@ export class ChompGame {
       }
 
       // Pause button top-right
-      if (pt.x >= this.vw - 64 && pt.x <= this.vw - 8 && pt.y >= 8 && pt.y <= 60) {
+      const pr = this.pauseRect();
+      if (pt.x >= pr.x && pt.x <= pr.x + pr.w && pt.y >= pr.y && pt.y <= pr.y + pr.h) {
         this.sfx(SfxId.Click);
         this.flushSave();
         this.go(Scene.Paused);
@@ -910,9 +962,9 @@ export class ChompGame {
       }
 
       // Visible On-Screen Joystick pad (works with both Mouse drag and Touch!)
-      if (this.save.joystick && pt.y > HUD_H) {
+      if (this.save.joystick && pt.y > this.hudH) {
         const rest = this.joyRestCenter();
-        if (dist(pt.x, pt.y, rest.x, rest.y) <= 68 && this.joyId === null) {
+        if (dist(pt.x, pt.y, rest.x, rest.y) <= 68 * this.uk * (this.save.joyScale ?? 1) && this.joyId === null) {
           this.joyId = e.pointerId;
           this.joyOrigin = { x: rest.x, y: rest.y };
           this.joyPos = { x: pt.x, y: pt.y };
@@ -933,12 +985,12 @@ export class ChompGame {
 
       // Desktop / non-joystick ability button
       const abc = this.abCenter();
-      if (dist(pt.x, pt.y, abc.x, abc.y) < 62) {
+      if (dist(pt.x, pt.y, abc.x, abc.y) < 62 * this.uk) {
         this.useAbility();
         return;
       }
 
-      if (pt.y > HUD_H) {
+      if (pt.y > this.hudH) {
         const dtap = this.t - this.lastTapT;
         if (dtap > 0.05 && dtap < 0.34 && dist(pt.x, pt.y, this.lastTapX, this.lastTapY) < 90) {
           this.useAbility();
@@ -969,7 +1021,7 @@ export class ChompGame {
       this.lastPtrClientY = e.clientY;
       const pt = this.toWorld(e.clientX, e.clientY);
       const abc = this.abCenter();
-      if (dist(pt.x, pt.y, abc.x, abc.y) >= 62) {
+      if (dist(pt.x, pt.y, abc.x, abc.y) >= 62 * this.uk) {
         clampTarget(pt);
       }
     });
@@ -1057,8 +1109,8 @@ export class ChompGame {
     const dx = this.joyPos.x - this.joyOrigin.x;
     const dy = this.joyPos.y - this.joyOrigin.y;
     const d = Math.hypot(dx, dy);
-    if (d < 8) return null;
-    const mag = Math.min(1, d / 56);
+    if (d < 8 * this.uk) return null;
+    const mag = Math.min(1, d / (56 * this.uk * (this.save.joyScale ?? 1)));
     return { x: (dx / d) * mag, y: (dy / d) * mag };
   }
 
@@ -1083,21 +1135,30 @@ export class ChompGame {
   }
 
   private joyRestCenter(): { x: number; y: number } {
-    const baseNavX = this.stickSideIsLeft() ? 84 : this.vw - 84;
-    const baseNavY = this.vh - 84;
+    const m = 84 * this.uk;
+    const baseNavX = this.stickSideIsLeft() ? m + this.safeL : this.vw - m - this.safeR;
+    const baseNavY = this.vh - m - this.safeB;
     return {
-      x: baseNavX + (this.save.joyPosX ?? 0),
-      y: baseNavY + (this.save.joyPosY ?? 0),
+      x: baseNavX + (this.save.joyPosX ?? 0) * this.uk,
+      y: baseNavY + (this.save.joyPosY ?? 0) * this.uk,
     };
   }
 
   private abCenter(): { x: number; y: number } {
-    const baseAbX = this.save.leftHanded ? 84 : this.vw - 84;
-    const baseAbY = this.vh - 84;
+    const m = 84 * this.uk;
+    const baseAbX = this.save.leftHanded ? m + this.safeL : this.vw - m - this.safeR;
+    const baseAbY = this.vh - m - this.safeB;
     return {
-      x: baseAbX + (this.save.abPosX ?? 0),
-      y: baseAbY + (this.save.abPosY ?? 0),
+      x: baseAbX + (this.save.abPosX ?? 0) * this.uk,
+      y: baseAbY + (this.save.abPosY ?? 0) * this.uk,
     };
+  }
+
+  /** Pause button rectangle in world units (matches drawHud's HUD-space layout). */
+  private pauseRect(): { x: number; y: number; w: number; h: number } {
+    const hk = this.hudK;
+    const hvw = (this.vw - this.safeL - this.safeR) / hk;
+    return { x: this.safeL + (hvw - 68) * hk, y: this.safeT + 4 * hk, w: 64 * hk, h: 60 * hk };
   }
 
   private floorY(): number {
@@ -1183,6 +1244,9 @@ export class ChompGame {
     this.mermaid = null;
     this.mermaidT = 1.2;
     this.mermaidVisited = false;
+    this.bonusPhase = 0;
+    this.bonusT = 0;
+    this.multT = 0;
     this.intruderT = randRange(24, 34);
     this.fishTalkCooldown = 1.5;
     this.p = {
@@ -1212,7 +1276,7 @@ export class ChompGame {
     for (let i = 0; i < l.jelly; i++) {
       this.jellies.push({
         x: randRange(150, this.vw - 150),
-        y: randRange(HUD_H + 100, this.vh - 120),
+        y: randRange(this.hudH + 100, this.vh - 120),
         ph: randRange(0, 6),
       });
     }
@@ -1305,6 +1369,107 @@ export class ChompGame {
     this.go(Scene.Play);
   }
 
+  private randomBonusKind(): PickupKind {
+    const r = Math.random();
+    return (r < 0.26 ? 0 : r < 0.44 ? 1 : r < 0.58 ? 7 : r < 0.68 ? 2 : r < 0.76 ? 4 : r < 0.87 ? 5 : r < 0.94 ? 6 : 3) as PickupKind;
+  }
+
+  /** Round cleared: remaining fish swim away, then the mermaid arrives with a shower of bonus bubbles. */
+  private startBonusPhase(): void {
+    this.bonusPhase = 1;
+    this.bonusT = 0;
+    this.mermaid = null;
+    this.say("LEVEL CLEAR!", "#ffe678");
+    this.sfx(SfxId.Chomp);
+  }
+
+  private updateBonusPhase(dt: number): void {
+    const vw = this.vw;
+    this.bonusT += dt;
+    this.p.invuln = Math.max(this.p.invuln, 0.3);
+    if (this.bonusPhase === 1) {
+      // every fish turns tail and leaves the screen
+      for (const f of this.fish) {
+        const out = f.x < vw / 2 ? -1 : 1;
+        f.dir = out;
+        f.vx = out * Math.max(260, Math.abs(f.vx));
+        f.x += out * 300 * dt;
+        f.confused = Math.max(f.confused, 0.5);
+        if (f.x < -260 || f.x > vw + 260) f.alive = false;
+      }
+      this.fish = this.fish.filter((f) => f.alive);
+      if (this.fish.length === 0 || this.bonusT > 3.2) {
+        for (const f of this.fish) this.burst(f.x, f.y, 6, "#dff6ff", 120, 0);
+        this.fish = [];
+        this.bonusPhase = 2;
+        this.bonusT = 0;
+        const left = this.p.x > vw / 2;
+        this.mermaid = {
+          x: left ? -120 : vw + 120,
+          y: Math.max(this.hudH + 110, this.vh * 0.36),
+          dir: left ? 1 : -1,
+          phase: 0,
+          dropT: 0,
+          dropsLeft: 16,
+          stage: 0,
+          st: 0,
+        };
+        this.say("MERMAID BONUS!", "#8cfff0");
+        this.sfx(SfxId.Powerup);
+      }
+      return;
+    }
+    const m = this.mermaid;
+    if (this.bonusPhase === 2 && m) {
+      m.phase += dt * 4.8;
+      m.st = (m.st ?? 0) + dt;
+      m.y += Math.sin(m.phase * 0.9) * 18 * dt;
+      const tx = vw * (m.dir > 0 ? 0.42 : 0.58);
+      if (m.stage === 0) {
+        m.x += m.dir * 260 * dt;
+        if ((m.dir > 0 && m.x >= tx) || (m.dir < 0 && m.x <= tx)) {
+          m.stage = 1;
+          m.st = 0;
+        }
+      } else if (m.stage === 1) {
+        if ((m.st ?? 0) > 0.9) {
+          m.stage = 2;
+          m.st = 0;
+        }
+      } else if (m.stage === 2) {
+        m.dropT -= dt;
+        if (m.dropT <= 0 && m.dropsLeft > 0) {
+          m.dropT = 0.2;
+          m.dropsLeft -= 1;
+          const a = randRange(-Math.PI, Math.PI);
+          const sp = randRange(220, 460);
+          this.pickups.push({
+            kind: this.randomBonusKind(),
+            x: m.x + m.dir * 30,
+            y: m.y - 10,
+            ph: randRange(0, 6),
+            alive: true,
+            vx: Math.cos(a) * sp,
+            vy: Math.sin(a) * sp * 0.75,
+          });
+          this.burst(m.x + m.dir * 30, m.y - 10, 3, "#b4fff0", 90, 2);
+          if (m.dropsLeft % 4 === 0) this.sfx(SfxId.Eat);
+        }
+        if (m.dropsLeft <= 0 && (m.st ?? 0) > 5.5) {
+          m.stage = 3;
+          m.st = 0;
+        }
+      } else {
+        m.x += m.dir * 300 * dt;
+        if (m.x < -160 || m.x > vw + 160) {
+          this.mermaid = null;
+          this.bonusPhase = 3;
+          this.doneT = 0.8;
+        }
+      }
+    }
+  }
+
   private spawnFish(initial: boolean): void {
     const l = this.curLevel();
     const pt = this.p.tier;
@@ -1320,11 +1485,19 @@ export class ChompGame {
     if (l.boss > 0 || bonus) {
       tier = r < 0.7 ? 1 : 2;
     } else if (pt === 1) {
-      tier = r < 0.68 - late ? 1 : r < 0.87 - late * 0.3 ? 2 : r < 0.96 - late * 0.2 ? 3 : 4;
+      // mostly bite-size prey; a few bigger fish, very few predators
+      tier = r < 0.8 - late ? 1 : r < 0.93 - late * 0.3 ? 2 : r < 0.985 - late * 0.2 ? 3 : 4;
     } else if (pt === 2) {
-      tier = r < 0.38 ? 1 : r < 0.74 - late ? 2 : r < 0.92 - late * 0.3 ? 3 : 4;
+      tier = r < 0.42 ? 1 : r < 0.86 - late ? 2 : r < 0.97 - late * 0.3 ? 3 : 4;
     } else {
-      tier = r < 0.25 ? 1 : r < 0.52 ? 2 : r < 0.86 - late ? 3 : 4;
+      tier = r < 0.3 ? 1 : r < 0.62 ? 2 : r < 0.92 - late ? 3 : 4;
+    }
+    // cap the number of live predators (bigger than the player) so the reef never feels crowded by big fish
+    if (tier > pt && !initial) {
+      let threats = 0;
+      for (const f of this.fish) if (f.alive && getSpecies(f.sp).tier > pt && !getSpecies(f.sp).ambient) threats++;
+      const cap = this.endlessMode ? 3 + Math.floor(this.endlessWave / 3) : 2;
+      if (threats >= cap) tier = (Math.random() < 0.6 ? 1 : Math.min(pt, 2)) as 1 | 2 | 3 | 4;
     }
 
     const spi = pickSpeciesRandom(tier, l.poison || this.endlessMode, !this.endlessMode);
@@ -1336,7 +1509,7 @@ export class ChompGame {
 
     const margin = danger && !initial ? 260 + s.look.len : s.look.len;
     const x = initial && !danger ? randRange(60, this.vw - 60) : left ? -margin : this.vw + margin;
-    const y = randRange(HUD_H + 55, this.vh - 75);
+    const y = randRange(this.hudH + 55, this.vh - 75);
     const speed = s.speed * randRange(0.82, 1.22);
 
     this.fish.push({
@@ -1473,10 +1646,8 @@ export class ChompGame {
         for (const f of this.fish) {
           if (getSpecies(f.sp).tier > 1) f.confused = 6;
         }
-      } else if (this.doneT <= 0) {
-        this.doneT = 1.2;
-        this.say("LEVEL CLEAR!", "#ffe678");
-        this.sfx(SfxId.Chomp);
+      } else if (this.doneT <= 0 && this.bonusPhase === 0) {
+        this.startBonusPhase();
       }
     }
   }
@@ -1658,7 +1829,8 @@ export class ChompGame {
     this.freeze -= dt;
     this.shake = Math.max(0, this.shake - dt);
     this.lastEat += dt;
-    if (this.lastEat > 2.6 && (this.chomp > 0 || this.chompLvl > 0)) {
+    this.multT = Math.max(0, this.multT - dt);
+    if (this.lastEat > 2.6 && this.multT <= 0 && (this.chomp > 0 || this.chompLvl > 0)) {
       this.chomp = 0;
       this.chompLvl = 0;
     }
@@ -1675,18 +1847,19 @@ export class ChompGame {
 
     if (l.timed > 0) {
       this.timer -= dt;
-      if (this.timer <= 0) {
+      if (this.timer <= 0 && this.bonusPhase === 0) {
         this.timer = 0;
         if (this.timeAttack) {
           pushBoard(this.save.taBoard, this.score, nowSecs());
           this.flushSave();
           this.go(Scene.GameOver);
-        } else {
-          this.recordStoryClear();
-          this.go(Scene.LevelDone);
+        } else if (this.bonusPhase === 0) {
+          this.startBonusPhase();
         }
-        this.sfx(SfxId.Chomp);
-        return;
+        if (this.bonusPhase === 0) {
+          this.sfx(SfxId.Chomp);
+          return;
+        }
       }
     }
 
@@ -1825,16 +1998,16 @@ export class ChompGame {
       const base = l.boss > 0 ? 1.8 : bonus ? 2.0 : this.endlessMode ? 0.85 : 1.0;
       this.spawnT = randRange(0.45, 1.0) * base * Math.max(0.28, 1 - diff * 0.35);
       const cap = this.endlessMode ? 28 : 22;
-      if (this.fish.length < cap) this.spawnFish(false);
+      if (this.fish.length < cap && this.bonusPhase === 0) this.spawnFish(false);
     }
 
     this.pickT -= dt;
     if (this.pickT <= 0) {
       this.pickT = bonus ? randRange(0.95, 1.35) : randRange(14, 20);
-      if (bonus || this.pickups.length < 2) {
+      if (this.bonusPhase === 0 && (bonus || this.pickups.length < 2)) {
         const r = Math.random();
         // Normal stages only spawn rare utility buffs; stars & pearls come from the end-of-round Mermaid!
-        const kind: 0 | 1 | 2 | 3 | 4 = bonus
+        const kind: PickupKind = bonus
           ? r < 0.65
             ? 0
             : 1
@@ -1861,8 +2034,10 @@ export class ChompGame {
       }
     }
 
-    // Mermaid visits around the end of the round bringing pearls & stars
-    if (l.boss === 0) {
+    // End-of-level bonus (story levels): fish clear out, the mermaid swims in and showers bonus bubbles
+    if (this.bonusPhase > 0) this.updateBonusPhase(dt);
+    // Endless / Time Attack: the mermaid visits near each wave's end bringing bubbles
+    else if (l.boss === 0 && (this.endlessMode || this.timeAttack)) {
       if (this.mermaid) {
         const m = this.mermaid;
         m.phase += dt * 4.8;
@@ -1872,7 +2047,7 @@ export class ChompGame {
         if (m.dropT <= 0 && m.dropsLeft > 0) {
           m.dropT = 1.45;
           m.dropsLeft -= 1;
-          const kind: 0 | 1 = m.dropsLeft % 2 === 0 ? 1 : 0;
+          const kind = this.randomBonusKind();
           this.pickups.push({
             kind,
             x: m.x - m.dir * 18,
@@ -1906,11 +2081,11 @@ export class ChompGame {
             const left = Math.random() < 0.5;
             this.mermaid = {
               x: left ? -60 : vw + 60,
-              y: randRange(HUD_H + 85, vh * 0.48),
+              y: randRange(this.hudH + 85, vh * 0.48),
               dir: left ? 1 : -1,
               phase: 0,
               dropT: 0.55,
-              dropsLeft: 4,
+              dropsLeft: 6,
             };
             this.say("MERMAID!", "#8cfff0");
             this.sfx(SfxId.Powerup);
@@ -1929,7 +2104,7 @@ export class ChompGame {
         this.fish.push({
           sp: 32,
           x: left ? -130 : vw + 130,
-          y: randRange(HUD_H + 70, vh - 90),
+          y: randRange(this.hudH + 70, vh - 90),
           vx: dir * 175,
           vy: 0,
           dir,
@@ -2145,7 +2320,15 @@ export class ChompGame {
     // Pickups (with Magnet attraction!)
     for (const k of this.pickups) {
       k.ph += dt;
-      k.y -= dt * 60;
+      if (k.vx !== undefined && k.vy !== undefined) {
+        k.x += k.vx * dt;
+        k.y += k.vy * dt;
+        const dr = Math.exp(-2.2 * dt);
+        k.vx *= dr;
+        k.vy *= dr;
+        k.x = Math.max(30, Math.min(vw - 30, k.x));
+      }
+      k.y -= dt * (this.bonusPhase > 0 ? 34 : 60);
       k.x += Math.sin(k.ph * 2) * dt * 30;
       if (palive && p.magnet > 0 && dist(k.x, k.y, p.x, p.y) < 350) {
         const dx = p.x - k.x;
@@ -2173,6 +2356,14 @@ export class ChompGame {
         } else if (k.kind === 3) {
           this.lives += 1;
           this.ftext(k.x, k.y, "EXTRA LIFE!", "#ff78a0", 28);
+        } else if (k.kind === 5 || k.kind === 6) {
+          this.chompLvl = Math.max(this.chompLvl, k.kind === 5 ? 1 : 2);
+          this.multT = 8;
+          this.lastEat = 0;
+          this.ftext(k.x, k.y, k.kind === 5 ? "SCORE x2!" : "SCORE x3!", "#ffd23c", 30);
+        } else if (k.kind === 7) {
+          this.score += 500 * mult;
+          this.ftext(k.x, k.y, `+${500 * mult}`, "#ffe678", 30);
         } else {
           this.freeze = 5;
           this.ftext(k.x, k.y, "FREEZE!", "#a0dcff", 28);
@@ -2286,7 +2477,7 @@ export class ChompGame {
     b.y += b.vy * dt;
     const minx = bl * 0.35;
     const maxx = this.vw - bl * 0.35;
-    const miny = HUD_H + bh * 0.5 + 60;
+    const miny = this.hudH + bh * 0.5 + 60;
     const maxy = fy - 40;
     const hitWall = b.x < minx || b.x > maxx || b.y < miny || b.y > maxy;
     b.x = Math.max(minx, Math.min(maxx, b.x));
@@ -2479,7 +2670,7 @@ export class ChompGame {
     ib.x += ib.vx * dt;
     ib.y += ib.vy * dt;
     ib.x = Math.max(100, Math.min(this.vw - 100, ib.x));
-    ib.y = Math.max(HUD_H + 60, Math.min(fy - 50, ib.y));
+    ib.y = Math.max(this.hudH + 60, Math.min(fy - 50, ib.y));
 
     // Rule 2: Lead Into a Mine. Check collision with sea mines
     if (ib.state === "charge" || ib.state === "prowl") {
@@ -2636,7 +2827,8 @@ export class ChompGame {
         this.mermaid.dir,
         this.mermaid.phase,
         tm,
-        this.mermaid.dropT < 0.35
+        this.mermaid.stage === undefined ? this.mermaid.dropT < 0.35 : this.mermaid.stage === 2 && this.mermaid.dropT > 0.1,
+        this.mermaid.stage === 1 || (this.mermaid.stage === 2 && this.mermaid.dropsLeft <= 0)
       );
     }
 
@@ -2842,7 +3034,7 @@ export class ChompGame {
 
   private drawPickup(ctx: CanvasRenderingContext2D, k: PickupEntity): void {
     if (vecWanted()) {
-      const nm = ["pk:pearl", "pk:star", "pk:speed", "pk:life", "pk:freeze"][k.kind] ?? "pk:pearl";
+      const nm = ["pk:pearl", "pk:star", "pk:speed", "pk:life", "pk:freeze", "pk:x2", "pk:x3", "pk:pts"][k.kind] ?? "pk:pearl";
       const bob = Math.sin(this.t * 2.4 + k.ph) * 3;
       if (drawVec(ctx, nm, k.x, k.y + bob, 50 + Math.sin(this.t * 4 + k.ph) * 1.5)) return;
     }
@@ -2870,6 +3062,14 @@ export class ChompGame {
       ctx.fillRect(cx + 1, cy - 6, 4, 4);
       ctx.fillRect(cx + 4, cy - 2, 4, 4);
       ctx.fillRect(cx + 1, cy + 2, 4, 4);
+    } else if (k.kind >= 5) {
+      ctx.font = `700 14px "Silkscreen", monospace`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "#090d16";
+      ctx.fillText(k.kind === 5 ? "x2" : k.kind === 6 ? "x3" : "$", cx + 1, cy + 1);
+      ctx.fillStyle = "#ffd23c";
+      ctx.fillText(k.kind === 5 ? "x2" : k.kind === 6 ? "x3" : "$", cx, cy);
     } else if (k.kind === 3) {
       const lk = this.customLook(this.hero, 1);
       lk.len = 28;
@@ -2978,13 +3178,13 @@ export class ChompGame {
 
   private drawDarkOverlay(ctx: CanvasRenderingContext2D): void {
     const cx = this.p.dead > 0 ? this.vw / 2 : this.p.x;
-    const cy = this.p.dead > 0 ? HUD_H + 80 : this.p.y;
+    const cy = this.p.dead > 0 ? this.hudH + 80 : this.p.y;
     const r = 185 + this.p.tier * 46;
 
     // Stepped pixel darkness vignette (blocks out outer trench while leaving pixel lantern radius)
     ctx.save();
     const cell = 16;
-    const minDarkY = Math.max(SURFACE_Y, HUD_H + this.camY);
+    const minDarkY = Math.max(SURFACE_Y, this.hudH + this.camY);
     for (let y = minDarkY; y < this.vh + this.camY; y += cell) {
       for (let x = 0; x < this.vw; x += cell) {
         const d = Math.hypot(x + cell * 0.5 - cx, y + cell * 0.5 - cy);
@@ -3051,47 +3251,50 @@ export class ChompGame {
     const l = this.curLevel();
     const vw = this.vw;
 
-    // 16-bit Pixel Arcade HUD Bar
-    ctx.save();
-    ctx.imageSmoothingEnabled = false;
+    // ---- Top HUD: drawn in a uniformly-scaled "HUD space" (hudK), inset by the safe area, reflowed for narrow screens.
+    const hk = this.hudK;
+    const hvw = (vw - this.safeL - this.safeR) / hk;
+    const compact = this.hudCompact;
+    const barH = compact ? 104 : 68;
     ctx.fillStyle = "rgba(6, 20, 42, 0.9)";
-    ctx.fillRect(0, 0, vw, HUD_H);
+    ctx.fillRect(0, 0, vw, this.hudH);
     ctx.fillStyle = "rgba(18, 56, 92, 0.55)";
     ctx.fillRect(0, 0, vw, 4);
     ctx.fillStyle = "#090d16";
-    ctx.fillRect(0, HUD_H - 3, vw, 3);
+    ctx.fillRect(0, this.hudH - 3, vw, 3);
     ctx.fillStyle = "rgba(116, 232, 232, 0.55)";
-    ctx.fillRect(0, HUD_H - 5, vw, 2);
+    ctx.fillRect(0, this.hudH - 5, vw, 2);
+    ctx.save();
+    ctx.translate(this.safeL, this.safeT);
+    ctx.scale(hk, hk);
 
     // Lives
     const lifeLk = this.customLook(this.hero, 1);
     lifeLk.len = 36;
-    drawFish(ctx, { x: 34, y: 34 }, 1, 0, this.t * 4, 0, lifeLk, 1, null, 1, "none", this.customHat());
+    drawFish(ctx, { x: 30, y: 32 }, 1, 0, this.t * 4, 0, lifeLk, 1, null, 1, "none", this.customHat());
     ctx.fillStyle = "#ffffff";
     ctx.font = '700 20px "Silkscreen", monospace';
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.fillText(`x${Math.max(0, this.lives)}`, 62, 36);
+    ctx.fillText(`x${Math.max(0, this.lives)}`, 56, 34);
 
-    // Pixel Growth Bar
-    const x0 = 134;
-    const gw = Math.max(240, Math.min(420, vw * 0.3));
+    // Growth bar (row 2 when compact)
+    const x0 = compact ? 18 : 134;
+    const gw = compact ? hvw - 36 : Math.max(240, Math.min(420, hvw * 0.3));
+    const by = compact ? 84 : 44;
     const full = l.boss > 0 || (l.timed > 0 && !this.timeAttack && !this.endlessMode);
     const frac = full ? 1 : Math.max(0, Math.min(1, this.p.growth / GOAL));
-
     ctx.fillStyle = "#090d16";
-    ctx.fillRect(x0 - 2, 42, gw + 4, 16);
+    ctx.fillRect(x0 - 2, by - 2, gw + 4, 16);
     ctx.fillStyle = "#081c36";
-    ctx.fillRect(x0, 44, gw, 12);
-
+    ctx.fillRect(x0, by, gw, 12);
     if (frac > 0) {
       const fillW = Math.max(6, Math.round((gw - 4) * frac));
       ctx.fillStyle = "#2cc4be";
-      ctx.fillRect(x0 + 2, 46, fillW, 8);
+      ctx.fillRect(x0 + 2, by + 2, fillW, 8);
       ctx.fillStyle = "#7cf5ea";
-      ctx.fillRect(x0 + 2, 46, fillW, 3);
+      ctx.fillRect(x0 + 2, by + 2, fillW, 3);
     }
-
     const milestones: Array<[number, number]> = [
       [0, 0],
       [10, T2 / GOAL],
@@ -3100,64 +3303,66 @@ export class ChompGame {
     milestones.forEach(([spi, at], i) => {
       const mx = x0 + 18 + (gw - 36) * at;
       const ok = full || this.p.tier > i;
-      const mlk = { ...getSpecies(spi).look, len: [24, 32, 38][i] };
-      drawFish(ctx, { x: mx, y: 24 }, 1, 0, this.t * 3 + i, 0, mlk, ok ? 1 : 0.38, null);
+      const mlk = { ...getSpecies(spi).look, len: (compact ? [20, 26, 32] : [24, 32, 38])[i] };
+      drawFish(ctx, { x: mx, y: by - 20 }, 1, 0, this.t * 3 + i, 0, mlk, ok ? 1 : 0.38, null);
     });
 
-    // CHOMP Frenzy Pixel Tiles
-    const x1 = x0 + gw + 28;
+    // CHOMP frenzy tiles
+    const tile = compact ? 26 : 31;
+    const x1 = compact ? Math.round(hvw / 2 - (tile * 5) / 2 - 18) : x0 + gw + 28;
     const letters = ["C", "H", "O", "M", "P"];
     letters.forEach((ch, i) => {
       const lit = i < this.chomp;
-      const lx = Math.round(x1 + i * 31);
+      const lx = Math.round(x1 + i * tile);
+      const ts = tile - 3;
       ctx.fillStyle = "#090d16";
-      ctx.fillRect(lx - 1, 15, 28, 28);
+      ctx.fillRect(lx - 1, 15, ts + 2, ts + 2);
       ctx.fillStyle = lit ? "#ffb84d" : "#113252";
-      ctx.fillRect(lx + 1, 17, 24, 24);
+      ctx.fillRect(lx + 1, 17, ts - 2, ts - 2);
       if (lit) {
         ctx.fillStyle = "#ffe8a3";
-        ctx.fillRect(lx + 1, 17, 24, 3);
+        ctx.fillRect(lx + 1, 17, ts - 2, 3);
       }
-
       ctx.fillStyle = lit ? "#141824" : "#89b8cc";
-      ctx.font = '700 15px "Silkscreen", monospace';
+      ctx.font = `700 ${compact ? 13 : 15}px "Silkscreen", monospace`;
       ctx.textAlign = "center";
-      ctx.fillText(ch, lx + 13, 30);
+      ctx.fillText(ch, lx + ts / 2, 16 + ts / 2);
     });
     if (this.chompLvl > 0) {
       ctx.fillStyle = "#ffd866";
       ctx.font = '700 13px "Silkscreen", monospace';
       ctx.textAlign = "center";
-      ctx.fillText(`x${this.chompLvl + 1} FRENZY`, x1 + 74, 54);
+      ctx.fillText(`x${this.chompLvl + 1} FRENZY`, x1 + (tile * 5) / 2, compact ? 52 : 54);
     }
 
     // Score
     ctx.textAlign = "right";
     ctx.fillStyle = "#9fd3e3";
     ctx.font = '700 11px "Silkscreen", monospace';
-    ctx.fillText("SCORE", vw - 80, 18);
+    ctx.fillText("SCORE", hvw - 76, 18);
     ctx.fillStyle = "#ffffff";
-    ctx.font = '700 24px "Silkscreen", monospace';
-    ctx.fillText(String(this.score), vw - 80, 42);
+    ctx.font = `700 ${compact ? 20 : 24}px "Silkscreen", monospace`;
+    ctx.fillText(String(this.score), hvw - 76, 40);
 
-    // Pixel Pause button
+    // Pause button
     ctx.fillStyle = "#090d16";
-    ctx.fillRect(vw - 64, 10, 52, 48);
+    ctx.fillRect(hvw - 64, 10, 52, 48);
     ctx.fillStyle = "#164670";
-    ctx.fillRect(vw - 62, 12, 48, 44);
+    ctx.fillRect(hvw - 62, 12, 48, 44);
     ctx.fillStyle = "#7cf0eb";
-    ctx.fillRect(vw - 62, 12, 48, 3);
+    ctx.fillRect(hvw - 62, 12, 48, 3);
     ctx.fillStyle = "#ffffff";
-    ctx.fillRect(vw - 46, 23, 6, 22);
-    ctx.fillRect(vw - 34, 23, 6, 22);
+    ctx.fillRect(hvw - 46, 23, 6, 22);
+    ctx.fillRect(hvw - 34, 23, 6, 22);
 
-    // Sub-HUD Info (Wave / Timer / Boss HP)
-    let subY = HUD_H + 26;
+    // Sub-HUD info (wave / timer / boss HP), centred under the bar
+    let subY = barH + 26;
+    const cx = hvw / 2;
     ctx.textAlign = "center";
     if (this.endlessMode) {
       ctx.fillStyle = "#ffe696";
       ctx.font = '700 20px "Silkscreen", monospace';
-      ctx.fillText(`WAVE ${Math.max(1, this.endlessWave)}`, vw / 2, subY);
+      ctx.fillText(`WAVE ${Math.max(1, this.endlessWave)}`, cx, subY);
       subY += 30;
     }
     if (l.timed > 0) {
@@ -3166,15 +3371,15 @@ export class ChompGame {
       const secs = String(s % 60).padStart(2, "0");
       ctx.fillStyle = s <= 10 ? "#ff7864" : "#ffffff";
       ctx.font = '700 24px "Silkscreen", monospace';
-      ctx.fillText(`${mins}:${secs}`, vw / 2, subY);
+      ctx.fillText(`${mins}:${secs}`, cx, subY);
       subY += 30;
     }
     if (this.boss) {
-      const bw = 380;
-      const bx = Math.round(vw / 2 - bw / 2);
+      const bw = Math.min(380, hvw - 40);
+      const bx = Math.round(cx - bw / 2);
       ctx.fillStyle = "#ffc8b4";
       ctx.font = '700 16px "Silkscreen", monospace';
-      ctx.fillText(this.boss.kind === 1 ? "RUSTFANG" : "GORGEMAW", vw / 2, subY);
+      ctx.fillText(this.boss.kind === 1 ? "RUSTFANG" : "GORGEMAW", cx, subY);
       ctx.fillStyle = "#090d16";
       ctx.fillRect(bx - 2, subY + 10, bw + 4, 18);
       ctx.fillStyle = "#2b0a0e";
@@ -3187,11 +3392,11 @@ export class ChompGame {
     }
     if (this.intruderBoss) {
       const ib = this.intruderBoss;
-      const bw = 400;
-      const bx = Math.round(vw / 2 - bw / 2);
+      const bw = Math.min(400, hvw - 40);
+      const bx = Math.round(cx - bw / 2);
       ctx.fillStyle = "#ff788c";
-      ctx.font = '700 18px "Jersey 10", monospace';
-      ctx.fillText(`THE INTRUDER — SIZE: ${ib.feet.toFixed(1)} FEET (STAGE ${ib.stage}/5)`, vw / 2, subY);
+      ctx.font = `700 ${compact ? 14 : 18}px "Jersey 10", monospace`;
+      ctx.fillText(compact ? `INTRUDER ${ib.feet.toFixed(1)} FT (${ib.stage}/5)` : `THE INTRUDER — SIZE: ${ib.feet.toFixed(1)} FEET (STAGE ${ib.stage}/5)`, cx, subY);
       ctx.fillStyle = "#090d16";
       ctx.fillRect(bx - 2, subY + 12, bw + 4, 18);
       ctx.fillStyle = "#240810";
@@ -3218,16 +3423,31 @@ export class ChompGame {
     for (const [on, label, col] of statusItems) {
       if (on) {
         ctx.fillStyle = col;
-        ctx.fillText(label, sx, HUD_H + 22);
+        ctx.fillText(label, sx, barH + 22);
         sx += 110;
       }
     }
 
+    // Centre announcement banner (HUD space so the font keeps its physical size)
+    if (this.msg.t > 0) {
+      const hvh = (this.vh - this.safeT) / hk;
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, this.msg.t);
+      ctx.font = `700 ${compact ? 26 : 32}px "Silkscreen", monospace`;
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#090d16";
+      ctx.fillText(this.msg.text, Math.round(cx + 3), Math.round(hvh * 0.4 + 3));
+      ctx.fillStyle = this.msg.col;
+      ctx.fillText(this.msg.text, Math.round(cx), Math.round(hvh * 0.4));
+      ctx.restore();
+    }
+    ctx.restore();
     // Pixel Ability Button + Virtual Touch Joystick
     const abc = this.abCenter();
     const touchOn = this.touchControlsOn();
     const abSc = this.save.abScale ?? 1.0;
-    const r = Math.round((touchOn ? 32 : 44) * abSc);
+    const uk = this.uk;
+    const r = Math.round((touchOn ? 32 : 44) * abSc * uk);
     const abFull = this.ability >= 1;
     const ax = Math.round(abc.x - r);
     const ay = Math.round(abc.y - r);
@@ -3247,19 +3467,19 @@ export class ChompGame {
     ctx.strokeStyle = abFull
       ? `rgba(204, 248, 244, ${0.7 + 0.3 * Math.sin(this.t * 6)})`
       : "rgba(180, 235, 245, 0.7)";
-    ctx.lineWidth = Math.max(2, Math.round(3 * abSc));
+    ctx.lineWidth = Math.max(2, Math.round(3 * abSc * uk));
     ctx.strokeRect(ax, ay, sz, sz);
 
     ctx.fillStyle = "#ffffff";
     ctx.textAlign = "center";
-    ctx.font = `700 ${Math.max(9, Math.round((touchOn ? 11 : 14) * abSc))}px "Silkscreen", monospace`;
+    ctx.font = `700 ${Math.max(9, Math.round((touchOn ? 11 : 14) * abSc * uk))}px "Silkscreen", monospace`;
     ctx.fillText(HEROES[this.hero].ability, abc.x, abc.y + 1);
 
     if (this.save.joystick) {
       const rest = this.joyRestCenter();
       const joySc = this.save.joyScale ?? 1.0;
-      const joyR = Math.round(52 * joySc);
-      const joyKnobR = Math.round(22 * joySc);
+      const joyR = Math.round(52 * joySc * uk);
+      const joyKnobR = Math.round(22 * joySc * uk);
       if (this.joyId !== null) {
         const ox = Math.round(this.joyOrigin.x);
         const oy = Math.round(this.joyOrigin.y);
@@ -3274,7 +3494,7 @@ export class ChompGame {
         ctx.arc(ox, oy, joyR, 0, Math.PI * 2);
         ctx.fill();
         ctx.strokeStyle = "rgba(124, 240, 235, 0.85)";
-        ctx.lineWidth = Math.max(2, Math.round(3 * joySc));
+        ctx.lineWidth = Math.max(2, Math.round(3 * joySc * uk));
         ctx.beginPath();
         ctx.arc(ox, oy, joyR, 0, Math.PI * 2);
         ctx.stroke();
@@ -3299,48 +3519,41 @@ export class ChompGame {
         ctx.arc(restX, restY, joyR * 0.9, 0, Math.PI * 2);
         ctx.fill();
         ctx.strokeStyle = "rgba(180, 245, 255, 0.58)";
-        ctx.lineWidth = Math.max(2, Math.round(2.5 * joySc));
+        ctx.lineWidth = Math.max(2, Math.round(2.5 * joySc * uk));
         ctx.beginPath();
         ctx.arc(restX, restY, joyR * 0.9, 0, Math.PI * 2);
         ctx.stroke();
         // Subtle directional N/S/E/W ticks on joystick pad
         ctx.fillStyle = "rgba(180, 245, 255, 0.35)";
-        ctx.fillRect(restX - 2, restY - 40, 4, 6);
-        ctx.fillRect(restX - 2, restY + 34, 4, 6);
-        ctx.fillRect(restX - 40, restY - 2, 6, 4);
-        ctx.fillRect(restX + 34, restY - 2, 6, 4);
+        ctx.save();
+        ctx.translate(restX, restY);
+        ctx.scale(uk * joySc, uk * joySc);
+        ctx.fillRect(-2, -40, 4, 6);
+        ctx.fillRect(-2, 34, 4, 6);
+        ctx.fillRect(-40, -2, 6, 4);
+        ctx.fillRect(34, -2, 6, 4);
+        ctx.restore();
+        const ks = uk * joySc;
 
         ctx.fillStyle = "#090d16";
         ctx.beginPath();
-        ctx.arc(kx, ky, 20, 0, Math.PI * 2);
+        ctx.arc(kx, ky, 20 * ks, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = "rgba(124, 232, 232, 0.85)";
         ctx.beginPath();
-        ctx.arc(kx, ky, 17, 0, Math.PI * 2);
+        ctx.arc(kx, ky, 17 * ks, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = "rgba(255, 255, 255, 0.55)";
         ctx.beginPath();
-        ctx.arc(kx - 4, ky - 4, 5, 0, Math.PI * 2);
+        ctx.arc(kx - 4 * ks, ky - 4 * ks, 5 * ks, 0, Math.PI * 2);
         ctx.fill();
 
         ctx.fillStyle = "rgba(204, 248, 244, 0.72)";
-        ctx.font = '700 10px "Silkscreen", monospace';
-        ctx.fillText("MOVE", restX, restY + 58);
+        ctx.font = `700 ${Math.round(10 * ks)}px "Silkscreen", monospace`;
+        ctx.fillText("MOVE", restX, restY + 58 * ks);
       }
     }
 
-    // Center announcement banner
-    if (this.msg.t > 0) {
-      ctx.save();
-      ctx.globalAlpha = Math.min(1, this.msg.t);
-      ctx.font = '700 32px "Silkscreen", monospace';
-      ctx.textAlign = "center";
-      ctx.fillStyle = "#090d16";
-      ctx.fillText(this.msg.text, Math.round(vw / 2 + 3), Math.round(this.vh * 0.4 + 3));
-      ctx.fillStyle = this.msg.col;
-      ctx.fillText(this.msg.text, Math.round(vw / 2), Math.round(this.vh * 0.4));
-      ctx.restore();
-    }
 
     ctx.restore();
   }
@@ -3367,7 +3580,7 @@ export class ChompGame {
         this.fish.push({
           sp: spi,
           x: left ? -s.look.len : this.vw + s.look.len,
-          y: randRange(HUD_H + 30, this.vh - 90),
+          y: randRange(this.hudH + 30, this.vh - 90),
           vx: 0,
           vy: 0,
           dir: left ? 1 : -1,
@@ -3435,6 +3648,10 @@ export class ChompGame {
       ctx.save();
       ctx.translate(0, -this.camY);
       this.drawWorld(ctx);
+      ctx.restore();
+      drawVecForeground(ctx, this.theme, px, this.camY, this.vw, this.vh, this.floorY());
+      ctx.save();
+      ctx.translate(0, -this.camY);
       if (THEMES[this.theme]?.dark) this.drawDarkOverlay(ctx);
       this.drawWarnings(ctx);
       ctx.restore();

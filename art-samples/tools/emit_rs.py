@@ -15,6 +15,9 @@ for pg in A["pages"]:
 out.append("];")
 regs = ["lagoon", "wreck", "reef", "deep"]
 out.append("pub const BACKGROUNDS: [&[u8]; 4] = [" + ", ".join(f'include_bytes!("../rs-assets/vector/bg_{r}.png")' for r in regs) + "];")
+for nm, key in (("FAR", "far"), ("MID", "mid"), ("FG", "fg")):
+    out.append(f"pub const {nm}: [&[u8]; 4] = [" + ", ".join(f'include_bytes!("../rs-assets/vector/{key}_{r}.png")' for r in regs) + "];")
+out.append('pub const CAUSTIC: &[u8] = include_bytes!("../rs-assets/vector/caustic.png");')
 out.append("pub const SEABEDS: [&[u8]; 4] = [" + ", ".join(f'include_bytes!("../rs-assets/vector/seabed_{r}.png")' for r in regs) + "];")
 open(sys.argv[2], "w").write("\n".join(out) + "\n")
 print("frames", len(A["frames"]))

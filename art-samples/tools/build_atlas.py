@@ -2,7 +2,7 @@
 usage: python3 build_atlas.py ts|rs OUTDIR"""
 import sys, os, io, json, math, subprocess, multiprocessing as mp
 from PIL import Image
-import roster, special, props
+import roster, special, props, props2
 
 GAME = sys.argv[1]
 OUT = sys.argv[2]
@@ -39,17 +39,25 @@ def jobs():
                 J.append((f"h:{hk}:{stage}:{st}", ("hero", hk, stage, st), clamp(ln * 2.2, 90, 400)))
     misc = [("jelly:%d" % k, ("jelly", k, False), 110) for k in range(4)] + [("jellyd:%d" % k, ("jelly", k, True), 110) for k in range(4)]
     misc += [("mine:on", ("mine", True), 110), ("mine:off", ("mine", False), 110)]
-    misc += [("clam:closed", ("clam", 0, False), 150), ("clam:half", ("clam", .45, True), 150), ("clam:open", ("clam", 1, False), 150), ("clam:openp", ("clam", 1, True), 150)]
+    for cn, mant in (("clam", "blue"), ("clam2", "purple"), ("clam3", "teal")):
+        misc += [(f"{cn}:closed", ("tridacna", 0, False, mant), 150), (f"{cn}:half", ("tridacna", .45, True, mant), 150), (f"{cn}:open", ("tridacna", 1, False, mant), 150), (f"{cn}:openp", ("tridacna", 1, True, mant), 150)]
     misc += [("pearl", ("pearl",), 60), ("shroom", ("shroom",), 70), ("starfish", ("starfish",), 70)]
-    misc += [("pk:%s" % k, ("pickup", k), 90) for k in ("pearl", "star", "speed", "life", "freeze", "x2", "x3")]
-    misc += [("mermaid:0", ("mermaid", -1, False), 220), ("mermaid:1", ("mermaid", 1, False), 220), ("mermaid:throw", ("mermaid", 0, True), 220)]
+    misc += [("pk:%s" % k, ("pickup", k), 90) for k in ("pearl", "star", "speed", "life", "freeze", "x2", "x3", "pts")]
+    misc += [("mermaid:%d" % k, ("mermaid3", "swim", k), 240) for k in range(3)] + [("mermaid:wave%d" % k, ("mermaid3", "wave", k), 240) for k in range(2)] + [("mermaid:throw", ("mermaid3", "throw", 0), 240)]
     P = [("staghorn_pink", ("staghorn", "#ff6aa8", 1)), ("staghorn_orange", ("staghorn", "#ff9a3a", 4)), ("staghorn_blue", ("staghorn", "#4ab8ff", 7)),
          ("brain_green", ("brain", "#9ad84a")), ("brain_orange", ("brain", "#ffa84a")), ("fan_purple", ("seafan", "#b86af0")), ("fan_red", ("seafan", "#ff5a5a")),
          ("tubes_purple", ("tubes", "#a85ae0")), ("tubes_orange", ("tubes", "#ff8a3a")), ("table_teal", ("table", "#3ad8c0")),
          ("rock1", ("rock", 1, "#8a9aa8")), ("rock2", ("rock", 2, "#7a8a98")), ("rock3", ("rock", 3, "#6a7888")), ("rockd", ("rock", 5, "#3a4a6a")),
-         ("anchor", ("anchor",)), ("chest", ("chest", False)), ("chest_open", ("chest", True)), ("crystal_cyan", ("crystal", "#7af0ff")), ("crystal_purple", ("crystal", "#c87aff"))]
+         ("anchor", ("anchor",)), ("chest", ("chest", False)), ("chest_open", ("chest", True)), ("crystal_cyan", ("crystal", "#7af0ff")), ("crystal_purple", ("crystal", "#c87aff")),
+         ("staghorn_yellow", ("staghorn", "#ffd84a", 9)), ("staghorn_purple", ("staghorn", "#b86aff", 11)), ("brain_pink", ("brain", "#ff8ab8")), ("brain_blue", ("brain", "#6ac8ff")),
+         ("fan_orange", ("seafan", "#ff9a3a")), ("fan_yellow", ("seafan", "#ffd84a")), ("table_pink", ("table", "#ff8ab0")), ("table_lime", ("table", "#b8e85a")),
+         ("tubes_yellow", ("tubes", "#ffd04a")), ("tubes_blue", ("tubes", "#5aa8ff")),
+         ("mush_orange", ("mushroom", "#ffb070")), ("mush_pink", ("mushroom", "#ff8aa0")), ("pillar_tan", ("pillar", "#ecd08a")), ("pillar_lilac", ("pillar", "#c8a8f0")),
+         ("lettuce_lime", ("lettuce", "#c8f05a")), ("lettuce_gold", ("lettuce", "#ffd85a")), ("lettuce_teal", ("lettuce", "#4ae0c8")),
+         ("urchin", ("urchin", "#2a1a4a")), ("shell_a", ("shell", 0, "#ffb0a0")), ("shell_b", ("shell", 1, "#ffd8b0"))]
     for k in range(3):
-        P += [(f"weed_green:{k}", ("seaweed", "#3ac85a", k)), (f"weed_red:{k}", ("seaweed", "#e85a6a", k)), (f"anemone:{k}", ("anemone", k)), (f"kelp:{k}", ("kelp", k))]
+        P += [(f"weed_green:{k}", ("seaweed", "#3ac85a", k)), (f"weed_red:{k}", ("seaweed", "#e85a6a", k)), (f"anemone:{k}", ("anemone", k)), (f"kelp:{k}", ("kelp", k)),
+              (f"soft_pink:{k}", ("softcoral", "#ff9ad0", k)), (f"soft_purple:{k}", ("softcoral", "#c07aff", k)), (f"soft_yellow:{k}", ("softcoral", "#ffcf6a", k)), (f"anemfish:{k}", ("anemfish", k))]
     misc += [("prop:" + n, b, 150) for n, b in P]
     for n, b, px in misc:
         J.append((n, b, px))
@@ -68,9 +76,13 @@ def build(b, p):
           "staghorn": lambda: props.staghorn(p, b[1], b[2]), "brain": lambda: props.brain(p, b[1]), "seafan": lambda: props.seafan(p, b[1]),
           "tubes": lambda: props.tubes(p, b[1]), "table": lambda: props.table(p, b[1]), "rock": lambda: props.rock(p, b[1], b[2]),
           "anchor": lambda: props.anchor(p), "chest": lambda: props.chest(p, b[1]), "crystal": lambda: props.crystal(p, b[1]),
-          "seaweed": lambda: props.seaweed(p, b[1], b[2]), "anemone": lambda: props.anemone(p, b[1]), "kelp": lambda: props.kelp(p, b[1])}[k]
+          "seaweed": lambda: props.seaweed(p, b[1], b[2]), "anemone": lambda: props.anemone(p, b[1]), "kelp": lambda: props.kelp(p, b[1]),
+          "tridacna": lambda: props2.tridacna(p, b[1], b[2], b[3]), "mermaid3": lambda: props2.mermaid3(p, b[1], b[2]),
+          "mushroom": lambda: props2.mushroom(p, b[1]), "pillar": lambda: props2.pillar(p, b[1]), "lettuce": lambda: props2.lettuce(p, b[1]),
+          "softcoral": lambda: props2.softcoral(p, b[1], b[2]), "anemfish": lambda: props2.anemone_fish(p, b[1]),
+          "urchin": lambda: props2.urchin(p, b[1]), "shell": lambda: props2.shell(p, b[1], b[2])}[k]
     d, s = fn()
-    L = {"jelly": 200, "mine": 140, "clam": 200, "pearl": 80, "shroom": 120, "starfish": 120, "pickup": 140, "mermaid": 280}.get(k, 260)
+    L = {"jelly": 200, "mine": 140, "clam": 200, "tridacna": 200, "mermaid3": 300, "urchin": 120, "shell": 110, "pearl": 80, "shroom": 120, "starfish": 120, "pickup": 140, "mermaid": 280}.get(k, 260)
     return d, s, L
 
 def render_chunk(args):

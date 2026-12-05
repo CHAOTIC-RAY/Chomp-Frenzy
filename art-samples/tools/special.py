@@ -294,6 +294,13 @@ def pickup(p, kind):
             arms += f'<g transform="rotate({a})"><path d="M0,0 L0,-36 M0,-22 L-10,-30 M0,-22 L10,-30" stroke="#fff" stroke-width="14" stroke-linecap="round"/></g>'
         arms2 = arms.replace('stroke="#fff" stroke-width="14"', 'stroke="#2a8ad8" stroke-width="6"')
         d, o = bubble_wrap(p, arms + arms2 + '<circle r="7" fill="#bfe8ff" stroke="#2a8ad8" stroke-width="4"/>')
+    elif kind == "pts":
+        dd = rgrad(f"{p}cn", [(0, "#fff6b0"), (.5, "#ffd23a"), (1, "#c88a10")], .35, .3, .8)
+        star = "M0,-24 L7,-8 L24,-7 L11,4 L15,22 L0,12 L-15,22 L-11,4 L-24,-7 L-7,-8 Z"
+        inner = (f'<circle r="34" fill="#fff"/><circle r="30" fill="url(#{p}cn)" stroke="#7a4a00" stroke-width="5"/>'
+                 f'<circle r="22" fill="none" stroke="#b07810" stroke-width="3" opacity=".7"/><path d="{star}" fill="#fff4a0" stroke="#a06a00" stroke-width="3.5" stroke-linejoin="round"/>'
+                 f'<ellipse cx="-12" cy="-16" rx="9" ry="5" fill="#fff" opacity=".85" transform="rotate(-30 -12 -16)"/>')
+        d, o = bubble_wrap(p, inner); d += dd
     elif kind in ("x2", "x3"):
         from scene2 import x_bubble2
         d, o = x_bubble2(p, kind, 60)

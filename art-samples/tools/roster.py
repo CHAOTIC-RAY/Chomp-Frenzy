@@ -21,7 +21,7 @@ LOOKS = {
  "bluestripe_snapper": dict(pats=[("belly", "#fff2bd"), ("hstripes", "#ffffff", [(-.48, .11), (-.18, .11), (.12, .11)]), ("hstripes", "#2f8cf0", [(-.48, .07), (-.18, .07), (.12, .07)])], mood="plain"),
  "sergeant_major": dict(pats=[("saddle", "#f7d42d"), ("bars", "#1b2432", [(.42, .05), (.12, .05), (-.18, .05), (-.48, .05)])]),
  "yellow_boxfish": dict(pats=[("belly", "#ffe985"), ("spots", "#1e222a", 16, .05, 3), ("spots", "#ffffff", 16, .028, 3)]),
- "spotfin_puffer": dict(pats=[("belly", "#eef5d5"), ("spots", "#29331f", 18, .055, 5)], idle="frown", mood="angry"),
+ "spotfin_puffer": dict(body="#ee3a2c", fin="#ff7a5a", pats=[("belly", "#fff0d8"), ("spots", "#7a1010", 18, .055, 5)], idle="frown", mood="angry"),
  "powder_blue_tang": dict(pats=[("front", "#131924", .62), ("belly", "#66ccf7")], fin0="#f7cf2c", fin1="#fff2a0"),
  "moorish_idol": dict(pats=[("saddle", "#f7c225"), ("bars", "#181c24", [(.32, .17), (-.5, .15)])], fin0="#181c24", fin1="#fff4c8", lip="#f06e24"),
  "oriental_sweetlips": dict(pats=[("hstripes", "#141821", [(-.55, .07), (-.25, .07), (.05, .07), (.35, .07)])], lip=1.35, lipcol="#ffd23a", mood="plain"),

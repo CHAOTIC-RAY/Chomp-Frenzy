@@ -1,25 +1,41 @@
-"""Render per-region backgrounds + tileable seabed strips. usage: make_bgs.py OUTDIR jpg|png"""
-import sys, os, subprocess
+"""Render per-region scenery: backdrop, far/mid/fg parallax strips, seabed, caustics.
+usage: make_bgs.py OUTDIR ts|rs     (ts: jpg/webp full-res; rs: quantised PNG, half-res strips)"""
+import sys, os, glob, subprocess
 from PIL import Image
-import props
+import scenery
 from render import render
-OUT, FMT = sys.argv[1], sys.argv[2]
+OUT, GAME = sys.argv[1], sys.argv[2]
 os.makedirs(OUT, exist_ok=True)
+for f in glob.glob(os.path.join(OUT, "seabed_*")) + glob.glob(os.path.join(OUT, "bg_*")) + glob.glob(os.path.join(OUT, "far_*")) + glob.glob(os.path.join(OUT, "mid_*")) + glob.glob(os.path.join(OUT, "fg_*")):
+    os.remove(f)
 jobs = []
-for r in props.REG:
-    W, H = 1600, 1000
-    open(f"/tmp/bg_{r}.svg", "w").write(props.background(r, 1600, 1000))
-    open(f"/tmp/sb_{r}.svg", "w").write(props.seabed(r))
-    jobs += [(f"/tmp/bg_{r}.svg", f"/tmp/bg_{r}.png", W, H, False), (f"/tmp/sb_{r}.svg", f"/tmp/sb_{r}.png", 1024, 220, True)]
+SIZES = {"bg": (1600, 1000), "far": (2048, 600), "mid": (2048, 540), "fg": (2048, 460), "seabed": (2048, 300)}
+for r in scenery.REG:
+    for nm in SIZES:
+        svg = scenery.background(r) if nm == "bg" else scenery.seabed(r) if nm == "seabed" else scenery.strip(r, nm)
+        open(f"/tmp/sc_{nm}_{r}.svg", "w").write(svg)
+        jobs.append((f"/tmp/sc_{nm}_{r}.svg", f"/tmp/sc_{nm}_{r}.png", *SIZES[nm], nm != "bg"))
+open("/tmp/sc_caustic.svg", "w").write(scenery.caustic(512))
+jobs.append(("/tmp/sc_caustic.svg", "/tmp/sc_caustic.png", 512, 512, True))
 render(jobs)
-for r in props.REG:
-    im = Image.open(f"/tmp/bg_{r}.png").convert("RGB")
-    if FMT == "jpg":
-        im.save(os.path.join(OUT, f"bg_{r}.jpg"), quality=82, optimize=True, progressive=True)
-    else:
-        im.resize((1024, 640), Image.LANCZOS).save(os.path.join(OUT, f"bg_{r}.png"))
-        subprocess.run(["pngquant", "--force", "--quality=60-90", "--output", os.path.join(OUT, f"bg_{r}.png"), os.path.join(OUT, f"bg_{r}.png")])
-    sb = os.path.join(OUT, f"seabed_{r}.png")
-    Image.open(f"/tmp/sb_{r}.png").save(sb)
-    subprocess.run(["pngquant", "--force", "--quality=60-90", "--output", sb, sb])
-print("bgs done")
+
+def quant(path):
+    subprocess.run(["pngquant", "--force", "--quality=55-88", "--speed=3", "--output", path, path], check=False)
+
+for r in scenery.REG:
+    for nm, (w, h) in SIZES.items():
+        im = Image.open(f"/tmp/sc_{nm}_{r}.png")
+        if GAME == "ts":
+            if nm == "bg":
+                im.convert("RGB").save(os.path.join(OUT, f"bg_{r}.jpg"), quality=80, optimize=True, progressive=True)
+            else:
+                im.convert("RGBA").save(os.path.join(OUT, f"{nm}_{r}.webp"), quality=78, method=6)
+        else:
+            k = 1024 / w
+            im = im.convert("RGB" if nm == "bg" else "RGBA").resize((1024, round(h * k)), Image.LANCZOS)
+            p = os.path.join(OUT, f"{nm}_{r}.png"); im.save(p); quant(p)
+c = Image.open("/tmp/sc_caustic.png").convert("RGBA")
+if GAME == "rs":
+    c = c.resize((256, 256), Image.LANCZOS)
+p = os.path.join(OUT, "caustic.png"); c.save(p); quant(p)
+print("scenery done")

@@ -65,8 +65,9 @@ enum Scene { Menu, Map, Customize, Chapters, Story, Play, Paused, ReefGuide, Sta
 
 struct Player { pos: Vec2, vel: Vec2, dir: f32, tilt: f32, tier: u8, growth: f32, mouth: f32, phase: f32, invuln: f32, speed: f32, sick: f32, stung: f32, dash: f32, dead: f32, magnet: f32, shock: f32, grow_t: f32 }
 struct Fish { sp: usize, pos: Vec2, vel: Vec2, dir: f32, speed: f32, phase: f32, mouth: f32, stun: f32, confused: f32, age: f32, alive: bool, talk: &'static str, talk_t: f32, intruder: bool }
-struct Mermaid { pos: Vec2, dir: f32, phase: f32, drop_t: f32 }
-struct Pickup { kind: u8, pos: Vec2, ph: f32, alive: bool }
+struct Mermaid { pos: Vec2, dir: f32, phase: f32, drop_t: f32, drops: u8, stage: u8, st: f32 }
+/// kind: 0 pearl, 1 star, 2 speed, 3 life, 4 freeze, 5 x2, 6 x3, 7 points
+struct Pickup { kind: u8, pos: Vec2, vel: Vec2, ph: f32, alive: bool }
 struct Jelly { pos: Vec2, ph: f32 }
 struct Mine { pos: Vec2, fuse: f32, alive: bool }
 struct Oyster { x: f32, t: f32, pearl: bool }
@@ -97,6 +98,10 @@ struct Game {
     p_talk: (String, f32),
     mermaid: Option<Mermaid>,
     mermaid_t: f32,
+    /// end-of-level bonus: 0 none, 1 fish clearing, 2 mermaid bonus, 3 finishing
+    bonus_phase: u8,
+    bonus_t: f32,
+    mult_t: f32,
     intruder_t: f32,
 }
 
@@ -233,6 +238,12 @@ fn vhero(h: usize, tier: u8, pos: Vec2, phase: f32, mouth: f32, lk: &Look, alpha
     }
 }
 
+/// Random bonus-bubble kind for the mermaid (mostly pearls / stars / points, some power-ups and multipliers).
+fn bonus_kind() -> u8 {
+    let r = rf(0., 1.);
+    if r < 0.26 { 0 } else if r < 0.44 { 1 } else if r < 0.58 { 7 } else if r < 0.68 { 2 } else if r < 0.76 { 4 } else if r < 0.87 { 5 } else if r < 0.94 { 6 } else { 3 }
+}
+
 fn boss_look(kind: u8) -> Look {
     if kind == 1 { species_get(31).look }
     else { species_get(32).look }
@@ -265,6 +276,9 @@ impl Game {
             p_talk: (String::new(), 0.),
             mermaid: None,
             mermaid_t: 22.,
+            bonus_phase: 0,
+            bonus_t: 0.,
+            mult_t: 0.,
             intruder_t: 28.,
         };
         for _ in 0..40 { g.bubbles.push(vec3(rf(0., 2400.), rf(0., 1400.), rf(1.5, 5.))); }
@@ -457,6 +471,9 @@ impl Game {
         self.fish.clear(); self.pickups.clear(); self.jellies.clear(); self.mines.clear(); self.oysters.clear(); self.parts.clear(); self.texts.clear(); self.rings.clear();
         self.mermaid = None;
         self.mermaid_t = rf(20., 30.);
+        self.bonus_phase = 0;
+        self.bonus_t = 0.;
+        self.mult_t = 0.;
         self.intruder_t = rf(24., 36.);
         let boss = l.boss > 0;
         self.p = Player { pos: vec2(self.vw / 2., self.vh / 2.), vel: Vec2::ZERO, dir: 1., tilt: 0., tier: if boss { 3 } else { 1 }, growth: if boss { GOAL } else { 0. }, mouth: 0., phase: 0., invuln: 2., speed: 0., sick: 0., stung: 0., dash: 0., dead: 0., magnet: 0., shock: 0., grow_t: 0. };
@@ -477,15 +494,75 @@ impl Game {
         if !self.time_attack && !LEVELS[idx].story.is_empty() { self.pending = idx; self.go(Scene::Story); } else { self.start_level(idx); }
     }
 
+    /// Round cleared: remaining fish swim away, then the mermaid arrives with a shower of bonus bubbles.
+    fn start_bonus(&mut self) {
+        self.bonus_phase = 1; self.bonus_t = 0.; self.mermaid = None;
+        self.say("LEVEL CLEAR!", rgb(255, 230, 120)); self.sfx(S_CHOMP);
+    }
+
+    fn update_bonus(&mut self, dt: f32) {
+        let vw = self.vw; self.bonus_t += dt; self.p.invuln = self.p.invuln.max(0.3);
+        if self.bonus_phase == 1 {
+            for f in self.fish.iter_mut() {
+                let out = if f.pos.x < vw / 2. { -1. } else { 1. };
+                f.dir = out; f.vel.x = out * f.vel.x.abs().max(260.); f.pos.x += out * 300. * dt; f.confused = f.confused.max(0.5);
+                if f.pos.x < -260. || f.pos.x > vw + 260. { f.alive = false; }
+            }
+            self.fish.retain(|f| f.alive);
+            if self.fish.is_empty() || self.bonus_t > 3.2 {
+                let left: Vec<Vec2> = self.fish.iter().map(|f| f.pos).collect();
+                for p in left { self.burst(p, 6, Color::new(0.87, 0.96, 1., 0.9), 120., 0); }
+                self.fish.clear();
+                self.bonus_phase = 2; self.bonus_t = 0.;
+                let from_left = self.p.pos.x > vw / 2.;
+                self.mermaid = Some(Mermaid { pos: vec2(if from_left { -120. } else { vw + 120. }, (HUD_H + 110.).max(self.vh * 0.36)), dir: if from_left { 1. } else { -1. }, phase: 0., drop_t: 0., drops: 16, stage: 0, st: 0. });
+                self.say("MERMAID BONUS!", rgb(140, 255, 235)); self.sfx(S_POW);
+            }
+            return;
+        }
+        let mut drops: Vec<(Vec2, Vec2)> = vec![];
+        let mut finished = false;
+        if let Some(m) = self.mermaid.as_mut() {
+            m.phase += dt * 4.8; m.st += dt; m.pos.y += (m.phase * 0.9).sin() * 18. * dt;
+            let tx = vw * if m.dir > 0. { 0.42 } else { 0.58 };
+            match m.stage {
+                0 => { m.pos.x += m.dir * 260. * dt; if (m.dir > 0. && m.pos.x >= tx) || (m.dir < 0. && m.pos.x <= tx) { m.stage = 1; m.st = 0.; } }
+                1 => { if m.st > 0.9 { m.stage = 2; m.st = 0.; } }
+                2 => {
+                    m.drop_t -= dt;
+                    if m.drop_t <= 0. && m.drops > 0 {
+                        m.drop_t = 0.2; m.drops -= 1;
+                        let a = rf(-PI, PI); let sp = rf(220., 460.);
+                        drops.push((m.pos + vec2(m.dir * 30., -10.), vec2(a.cos() * sp, a.sin() * sp * 0.75)));
+                    }
+                    if m.drops == 0 && m.st > 5.5 { m.stage = 3; m.st = 0.; }
+                }
+                _ => { m.pos.x += m.dir * 300. * dt; if m.pos.x < -160. || m.pos.x > vw + 160. { finished = true; } }
+            }
+        }
+        for (i, (pos, vel)) in drops.into_iter().enumerate() {
+            self.pickups.push(Pickup { kind: bonus_kind(), pos, vel, ph: rf(0., 6.), alive: true });
+            self.burst(pos, 3, rgb(180, 255, 240), 90., 2);
+            if i == 0 { self.sfx(S_EAT); }
+        }
+        if finished { self.mermaid = None; self.bonus_phase = 3; self.done_t = 0.8; }
+    }
+
     fn spawn_fish(&mut self, initial: bool) {
         let l = self.cur(); let pt = self.p.tier; let r = rf(0., 1.);
         let bonus = l.timed > 0. && !self.time_attack && !self.endless_mode;
         let late = if self.time_attack { (self.lt / 120.).min(0.08) }
             else if self.endless_mode { (self.lt / 90.).min(0.22) + self.endless_wave as f32 * 0.04 } else { 0. };
         let tier: u8 = if l.boss > 0 || bonus { if r < 0.7 { 1 } else { 2 } } else {
-            match pt { 1 => if r < 0.68 - late { 1 } else if r < 0.87 - late * 0.3 { 2 } else if r < 0.96 - late * 0.2 { 3 } else { 4 },
-                       2 => if r < 0.38 { 1 } else if r < 0.74 - late { 2 } else if r < 0.92 - late * 0.3 { 3 } else { 4 },
-                       _ => if r < 0.25 { 1 } else if r < 0.52 { 2 } else if r < 0.86 - late { 3 } else { 4 } } };
+            match pt { 1 => if r < 0.8 - late { 1 } else if r < 0.93 - late * 0.3 { 2 } else if r < 0.985 - late * 0.2 { 3 } else { 4 },
+                       2 => if r < 0.42 { 1 } else if r < 0.86 - late { 2 } else if r < 0.97 - late * 0.3 { 3 } else { 4 },
+                       _ => if r < 0.3 { 1 } else if r < 0.62 { 2 } else if r < 0.92 - late { 3 } else { 4 } } };
+        // cap live predators (bigger than the player): most of the reef is bite-size prey
+        let tier = if tier > pt && !initial {
+            let threats = self.fish.iter().filter(|f| f.alive && { let s = species_get(f.sp); s.tier > pt && !s.ambient }).count();
+            let cap = if self.endless_mode { 3 + self.endless_wave as usize / 3 } else { 2 };
+            if threats >= cap { if rf(0., 1.) < 0.6 { 1 } else { pt.min(2) } } else { tier }
+        } else { tier };
         let roll = ri(0, 999);
         let spi = pick_spi_random(tier, l.poison || self.endless_mode, !self.endless_mode, roll);
         let s = *species_get(spi); let left = rf(0., 1.) < 0.5; let dir = if left { 1. } else { -1. };
@@ -554,7 +631,7 @@ impl Game {
                 self.score += 2000; self.ta_cycle += 1; self.say("MAX SIZE! +2000 - NEW REGION", rgb(255, 210, 60));
                 self.p.growth = 0.; self.p.tier = 1; self.theme = (self.ta_cycle as usize) % 4; self.sfx(S_CHOMP);
                 for f in self.fish.iter_mut() { if species_get(f.sp).tier > 1 { f.confused = 6.; } }
-            } else if self.done_t <= 0. { self.done_t = 1.2; self.say("LEVEL CLEAR!", rgb(255, 230, 120)); self.sfx(S_CHOMP); }
+            } else if self.done_t <= 0. && self.bonus_phase == 0 { self.start_bonus(); }
         }
     }
 
@@ -641,21 +718,20 @@ impl Game {
         let (vw, vh, fy) = (self.vw, self.vh, self.floor_y());
         // timers
         self.freeze -= dt; self.shake = (self.shake - dt).max(0.); self.last_eat += dt;
-        if self.last_eat > 2.6 && (self.chomp > 0 || self.chomp_lvl > 0) { self.chomp = 0; self.chomp_lvl = 0; }
+        self.mult_t = (self.mult_t - dt).max(0.);
+        if self.last_eat > 2.6 && self.mult_t <= 0. && (self.chomp > 0 || self.chomp_lvl > 0) { self.chomp = 0; self.chomp_lvl = 0; }
         if self.done_t > 0. { self.done_t -= dt; if self.done_t <= 0. { self.sfx(S_POW); self.record_story_clear(); self.go(Scene::LevelDone); return; } }
         if l.timed > 0. {
             self.timer -= dt;
-            if self.timer <= 0. {
+            if self.timer <= 0. && self.bonus_phase == 0 {
                 self.timer = 0.;
                 if self.time_attack {
                     persist::SaveData::push_board(&mut self.save.ta_board, self.score, persist::now_secs());
                     self.flush_save();
                     self.go(Scene::GameOver);
-                } else {
-                    self.record_story_clear();
-                    self.go(Scene::LevelDone);
+                    self.sfx(S_CHOMP); return;
                 }
-                self.sfx(S_CHOMP); return;
+                self.start_bonus();
             }
         }
         // player
@@ -707,21 +783,21 @@ impl Game {
             let base = if l.boss > 0 { 1.8 } else if bonus { 2.0 } else if self.endless_mode { 0.85 } else { 1.0 };
             self.spawn_t = rf(0.45, 1.0) * base * (1. - diff * 0.35).max(0.28);
             let cap = if self.endless_mode { 28 } else { 22 };
-            if self.fish.len() < cap { self.spawn_fish(false); }
+            if self.fish.len() < cap && self.bonus_phase == 0 { self.spawn_fish(false); }
         }
         self.pick_t -= dt;
-        if self.pick_t <= 0. {
+        if self.pick_t <= 0. && self.bonus_phase == 0 {
             self.pick_t = if bonus { rf(0.25, 0.45) } else { rf(6., 10.) };
             let r = rf(0., 1.);
             let kind = if bonus { if r < 0.7 { 0 } else { 1 } } else if r < 0.35 { 1 } else if r < 0.55 { 0 } else if r < 0.75 { 2 } else if r < 0.9 { 4 } else { 3 };
-            self.pickups.push(Pickup { kind, pos: vec2(rf(80., vw - 80.), vh + 30.), ph: rf(0., 6.), alive: true });
+            self.pickups.push(Pickup { vel: Vec2::ZERO, kind, pos: vec2(rf(80., vw - 80.), vh + 30.), ph: rf(0., 6.), alive: true });
         }
         if l.mines && (!self.time_attack || self.lt > 30.) {
             self.mine_t -= dt;
             if self.mine_t <= 0. { self.mine_t = rf(5., 9.) * if l.boss > 0 { 0.7 } else { 1. }; self.mines.push(Mine { pos: vec2(rf(100., vw - 100.), HUD_H - 20.), fuse: 5., alive: true }); }
         }
-        // mermaid (periodic bonus pearl-scatterer)
-        if l.boss == 0 {
+        // end-of-level bonus (story levels) or periodic mermaid visits (endless / time attack)
+        if self.bonus_phase > 0 { self.update_bonus(dt); } else if l.boss == 0 && (self.endless_mode || self.time_attack) {
             if let Some(m) = self.mermaid.as_mut() {
                 m.phase += dt * 5.;
                 m.pos.x += m.dir * 135. * dt;
@@ -729,8 +805,8 @@ impl Game {
                 m.drop_t -= dt;
                 if m.drop_t <= 0. {
                     m.drop_t = 0.58;
-                    let kind = if rf(0., 1.) < 0.65 { 0 } else { 1 };
-                    self.pickups.push(Pickup { kind, pos: m.pos + vec2(-m.dir * 20., 10.), ph: rf(0., 6.), alive: true });
+                    let kind = bonus_kind();
+                    self.pickups.push(Pickup { vel: Vec2::ZERO, kind, pos: m.pos + vec2(-m.dir * 20., 10.), ph: rf(0., 6.), alive: true });
                     self.parts.push(Part { pos: m.pos, vel: vec2(rf(-30., 30.), rf(-30., 10.)), life: 0.7, max: 0.7, size: 4., col: rgb(180, 255, 240), kind: 2 });
                 }
                 if m.pos.x < -120. || m.pos.x > vw + 120. { self.mermaid = None; }
@@ -739,7 +815,7 @@ impl Game {
                 if self.mermaid_t <= 0. {
                     self.mermaid_t = rf(24., 34.);
                     let left = rf(0., 1.) < 0.5;
-                    self.mermaid = Some(Mermaid { pos: vec2(if left { -60. } else { vw + 60. }, rf(HUD_H + 80., vh * 0.52)), dir: if left { 1. } else { -1. }, phase: 0., drop_t: 0.3 });
+                    self.mermaid = Some(Mermaid { pos: vec2(if left { -60. } else { vw + 60. }, rf(HUD_H + 80., vh * 0.52)), dir: if left { 1. } else { -1. }, phase: 0., drop_t: 0.3, drops: 0, stage: 9, st: 0. });
                     self.say("MERMAID!", rgb(140, 255, 235));
                     self.sfx(S_POW);
                 }
@@ -857,7 +933,8 @@ impl Game {
         // pickups
         let mut got = vec![];
         for (i, k) in self.pickups.iter_mut().enumerate() {
-            k.ph += dt; k.pos.y -= dt * 60.; k.pos.x += (k.ph * 2.).sin() * dt * 30.;
+            k.ph += dt; k.pos += k.vel * dt; k.vel *= (-2.2 * dt).exp(); k.pos.x = k.pos.x.clamp(30., self.vw - 30.);
+            k.pos.y -= dt * if self.bonus_phase > 0 { 34. } else { 60. }; k.pos.x += (k.ph * 2.).sin() * dt * 30.;
             if palive && self.p.magnet > 0. && k.pos.distance(self.p.pos) < 340. {
                 let pull = (self.p.pos - k.pos).normalize_or_zero();
                 k.pos += pull * 340. * dt;
@@ -874,6 +951,8 @@ impl Game {
                 1 => { self.score += 100 * mult; self.ftext(pos, format!("STAR +{}", 100 * mult), rgb(255, 200, 80), 28.); self.add_growth(2.); }
                 2 => { self.p.speed = 7.; self.ftext(pos, "SPEED UP!".into(), rgb(120, 255, 200), 28.); }
                 3 => { self.lives += 1; self.ftext(pos, "EXTRA LIFE!".into(), rgb(255, 120, 160), 30.); }
+                5 | 6 => { self.chomp_lvl = self.chomp_lvl.max(if kind == 5 { 1 } else { 2 }); self.mult_t = 8.; self.last_eat = 0.; self.ftext(pos, if kind == 5 { "SCORE x2!".into() } else { "SCORE x3!".into() }, rgb(255, 210, 60), 30.); }
+                7 => { self.score += 500 * mult; self.ftext(pos, format!("+{}", 500 * mult), rgb(255, 230, 120), 30.); }
                 _ => { self.freeze = 5.; self.ftext(pos, "FREEZE!".into(), rgb(160, 220, 255), 30.); }
             }
         }
@@ -939,8 +1018,9 @@ impl Game {
         for o in &self.oysters {
             if vec {
                 let ph = o.t % 7.; let open = if ph > 4.2 { ((ph - 4.2) * 4.).min(1.) * ((7. - ph) * 4.).min(1.) } else { 0. };
-                let name = if open < 0.2 { "clam:closed" } else if open < 0.75 { "clam:half" } else if o.pearl { "clam:openp" } else { "clam:open" };
-                vecart::draw(name, vec2(o.x, fy - 14.), 78., 1., 0., 1., None, 1.);
+                let st = if open < 0.2 { "closed" } else if open < 0.75 { "half" } else if o.pearl { "openp" } else { "open" };
+                let v = ["clam", "clam2", "clam3"][((o.x / 131.).floor().abs() as usize) % 3];
+                vecart::draw(&format!("{v}:{st}"), vec2(o.x, fy - 14.), 84., 1., 0., 1., None, 1.);
                 continue;
             }
             let ph = o.t % 7.; let open = if ph > 4.2 { ((ph - 4.2) * 4.).min(1.) * ((7. - ph) * 4.).min(1.) } else { 0. };
@@ -989,8 +1069,11 @@ impl Game {
             let _ = danger;
         }
         if let Some(m) = &self.mermaid {
-            let name = if m.drop_t < 0.4 { "mermaid:throw" } else if (m.phase * 0.8).sin() > 0. { "mermaid:0" } else { "mermaid:1" };
-            if !(vec && vecart::draw(name, m.pos, 120., m.dir, 0., 1., None, 1.)) { draw_mermaid(m.pos, m.dir, m.phase, tm); }
+            let throwing = if m.stage == 9 { m.drop_t < 0.4 } else { m.stage == 2 && m.drops > 0 && m.drop_t > 0.1 };
+            let waving = m.stage == 1 || (m.stage == 2 && m.drops == 0);
+            let name = if throwing { "mermaid:throw".to_string() } else if waving { format!("mermaid:wave{}", ((tm * 4.) as usize) % 2) } else { format!("mermaid:{}", [0, 1, 2, 1][((m.phase * 0.9).abs() as usize) % 4]) };
+            let bob = vec2(0., (tm * 2.).sin() * 4.);
+            if !(vec && vecart::draw(&name, m.pos + bob, 190., m.dir, (m.phase * 0.5).sin() * 0.04, 1., None, 1.)) { draw_mermaid(m.pos, m.dir, m.phase, tm); }
         }
         for j in &self.jellies { self.draw_jelly(j); }
         if let Some(b) = &self.boss { self.draw_boss(b, 1.); }
@@ -1032,7 +1115,7 @@ impl Game {
     fn draw_pickup(&self, k: &Pickup) {
         let p = k.pos; let tm = self.t;
         if vecart::enabled() {
-            let name = match k.kind { 0 => "pk:pearl", 1 => "pk:star", 2 => "pk:speed", 3 => "pk:life", _ => "pk:freeze" };
+            let name = match k.kind { 0 => "pk:pearl", 1 => "pk:star", 2 => "pk:speed", 3 => "pk:life", 5 => "pk:x2", 6 => "pk:x3", 7 => "pk:pts", _ => "pk:freeze" };
             let bob = (tm * 2. + k.ph).sin() * 3.;
             if vecart::draw(name, p + vec2(0., bob), 48., 1., 0., 1., None, 1.) { return; }
         }
@@ -1042,6 +1125,7 @@ impl Game {
             0 => { draw_circle(p.x, p.y, 10., rgb(245, 240, 255)); draw_circle(p.x - 3., p.y - 3., 3., WHITE); }
             1 => draw_star(p, 15., (tm + k.ph).sin() * 0.3, rgb(255, 170, 60)),
             2 => { let c = rgb(120, 255, 200); draw_triangle(p + vec2(-12., -9.), p + vec2(0., 0.), p + vec2(-12., 9.), c); draw_triangle(p + vec2(0., -9.), p + vec2(12., 0.), p + vec2(0., 9.), c); }
+            5..=7 => { let t = match k.kind { 5 => "x2", 6 => "x3", _ => "$" }; draw_text(t, p.x - 9., p.y + 6., 22., rgb(255, 210, 60)); }
             3 => { let mut lk = self.custom_look(self.hero, 1); lk.len = 26.; vhero(self.hero, 1, p, tm * 6., 0., &lk, 1., self.custom_hat()); }
             _ => { for i in 0..3 { let a = i as f32 * PI / 3. + tm; draw_line(p.x - a.cos() * 13., p.y - a.sin() * 13., p.x + a.cos() * 13., p.y + a.sin() * 13., 3., rgb(180, 230, 255)); } }
         }
@@ -1208,6 +1292,7 @@ impl Game {
         let bubble_triplets: Vec<(f32, f32, f32)> = self.bubbles.iter().map(|b| (b.x, b.y, b.z)).collect();
         if !(vecart::enabled() && vecart::draw_background(self.theme, px, self.vw, self.vh, self.t, self.floor_y(), &bubble_triplets)) { draw_reef_bg(self.theme, px, self.vw, self.vh, self.t, self.floor_y(), &bubble_triplets); }
         self.draw_world();
+        vecart::draw_foreground(self.theme, px, self.vw, self.vh, self.floor_y());
         if THEMES[self.theme].dark { self.draw_dark(); }
         for t in &self.texts { text_c(&t.s, t.pos.x, t.pos.y, t.size, wa(t.col, (t.life * 2.).min(1.))); }
         self.draw_warnings();
