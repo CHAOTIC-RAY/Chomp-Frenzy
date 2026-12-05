@@ -48,3 +48,10 @@ Priority: dead > stunned > shocked > hurt > sick > dash > eat > chomp > level-up
 
 ## Integration plan
 Pre-rasterize each species/stage/state to PNG sprites (2x, ~256px) and pack into a texture atlas + JSON of rects; draw with macroquad `draw_texture_ex` (flip_x for facing, rotation from tilt). Animate with tail-wag frames or squash/stretch (scale x/y by speed) and a small tail mesh rotation; tint via `color` for sick/hurt. Rebuild the web version's `sprites.ts` to load the same atlas, so Rust and web share art.
+
+## Pass 3 (tightening: mouths, brighter fills)
+- Brighter, cleaner, more saturated fills; more translucent fins.
+- **Mouths now copy reference.jpg** (see `mouths.png`, reference crops over ours): a low, small, subtle mouth at the snout tip - a short dark curved line / smirk with a soft pinker lip tint, no cut-out on idle fish. Puffer has wide down-turned grumpy thick lips; idol has a tiny puckered tip.
+- **EAT**: opens from the same spot as a big rounded oval with thick body-colour lips + highlight, maroon radial interior, pink tongue; eye shifts back/eager; body squash and stretch forward (sx 1.14, sy .9). **CHOMP**: closed mouth, cheek bulge, crumbs and bubbles.
+- `eat-preview.png`: clownfish + puffer, EAT / CHOMP / SWIM. `mockup.png`, `states-sheet.png`, `compare.png` re-rendered.
+- Regenerate: `python3 art-samples/tools/make_v2.py`.

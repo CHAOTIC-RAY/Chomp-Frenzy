@@ -9,14 +9,14 @@ def body_path(a, b, pt=.5, ny=0.0, belly=1.0):
 from fx import *
 
 PALS = {
- "clown": dict(c0="#fff2a8", c1="#ffc43c", c2="#ff8420", c3="#d83e10", c4="#6e1606", ol="#7a1c08", glow="#ffb25a", rim="#fff6c8",
-               fin0="#ff7a1c", fin1="#ffe27a", lip="#ff8a6a"),
- "parrot": dict(c0="#f6ffa6", c1="#c2f544", c2="#5fd32e", c3="#1c9a48", c4="#06502e", ol="#0b5a2a", glow="#c8ff7a", rim="#f4ffd0",
-                fin0="#b83cf0", fin1="#ffa8ee", lip="#ff8aa0"),
+ "clown": dict(c0="#fff6b0", c1="#ffcc3a", c2="#ff8a1c", c3="#ee5012", c4="#a82c0a", ol="#8a2208", glow="#ffb25a", rim="#fff6c8",
+               fin0="#ff7a1c", fin1="#ffe27a", lip="#ff8a6a", lipc="#ffb27a", lipd="#ee7a3a"),
+ "parrot": dict(c0="#f8ffb4", c1="#c8f84a", c2="#66dc30", c3="#28b04c", c4="#0e6a38", ol="#0f6a30", glow="#c8ff7a", rim="#f4ffd0",
+                fin0="#b83cf0", fin1="#ffa8ee", lip="#ff8aa0", lipc="#ffc8e4", lipd="#f08cc0"),
  "idol": dict(c0="#fffdc0", c1="#ffee52", c2="#ffc61e", c3="#e08a10", c4="#5a3008", ol="#2d1236", glow="#ffe27a", rim="#fffbe0",
-              fin0="#4a2152", fin1="#fff4c8", lip="#ff9a5a"),
- "puffer": dict(c0="#ffa090", c1="#ff5c4a", c2="#e8281f", c3="#b01418", c4="#560510", ol="#650a14", glow="#ff7a68", rim="#ffd0c4",
-                fin0="#e8281f", fin1="#ffb0a0", lip="#ff9a8a"),
+              fin0="#4a2152", fin1="#fff4c8", lip="#ff9a5a", lipc="#ffd070", lipd="#ee9a20"),
+ "puffer": dict(c0="#ffb0a0", c1="#ff6650", c2="#f02c22", c3="#c81a1c", c4="#7a0a14", ol="#7a0c18", glow="#ff7a68", rim="#ffd0c4",
+                fin0="#e8281f", fin1="#ffb0a0", lip="#ff9a8a", lipc="#ffb0a0", lipd="#ee6a60"),
 }
 
 def _wrap(p, defs, sil, back, mid_body, front):
@@ -70,10 +70,6 @@ def clown(p="c_", stage="sub", tail_angle=0, eye_kind="open", mouth_kind="closed
     d4, layers = body_layers(p, bp, pal, a, b, mid2=bands, ao=ao, spec=spec, seed=seed)
     defs += bdefs + d4
     body_g = outlined(p, bp, "none", pal, 5, 12, bot=[(-a * 2, a * 2, b * .12), (-a * 2, -a * .55, -b * 2)])
-    if puff:
-        pe = f"M{a*.2:.1f},{b*.5:.1f} a{a*.34:.1f},{b*.62:.1f} 0 1 0 {a*.68:.1f},0 a{a*.34:.1f},{b*.62:.1f} 0 1 0 {-a*.68:.1f},0 Z"
-        body_g += f'<path d="{pe}" fill="url(#{p}vol)" stroke="{pal["ol"]}" stroke-width="5"/>' + f'<ellipse cx="{a*.5:.1f}" cy="{b*.45:.1f}" rx="{a*.1:.1f}" ry="{b*.16:.1f}" fill="#fff" opacity=".5" filter="url(#{p}b4)"/>'
-        sil.append((pe, ""))
     sil.append((bp, ""))
     body_g += layers + f'<path d="{bp}" fill="none" stroke="{pal["ol"]}" stroke-width="5" stroke-linejoin="round"/>'
     # gill + pectoral
@@ -82,11 +78,19 @@ def clown(p="c_", stage="sub", tail_angle=0, eye_kind="open", mouth_kind="closed
     defs += d5
     front = f'<g transform="rotate({tail_angle*.5:.1f} {a*.3:.1f} {b*.1:.1f})">{ps}</g>'
     # face
-    ex, ey = a * S["ex"], b * S["ey"]
+    ex, ey = a * S["ex"] - (a * .1 if mouth_kind == "open" else 0), b * S["ey"]
     d6, e = eye_big(p, ex, ey, S["er"], pal, eye_kind, mood, "#2f8bff")
     defs += d6
+    md, mo, ms = mouth3(p, mouth_kind, a - 3, b * .3, max(.8, min(1.3, b / 80)), pal)
+    defs += md; sil += [(q, "") for q in ms]
+    if puff:
+        pe = f"M{a*.5:.1f},{b*.5:.1f} a{a*.3:.1f},{b*.48:.1f} 0 1 0 {a*.6:.1f},0 a{a*.3:.1f},{b*.48:.1f} 0 1 0 {-a*.6:.1f},0 Z"
+        sil.append((pe, ""))
+        defs += rgrad(f"{p}ck", [(0, pal["c0"]), (.5, pal["c1"]), (1, pal["c2"])], .4, .3, .8)
+        front += (f'<path d="{pe}" fill="url(#{p}ck)" stroke="{pal["ol"]}" stroke-width="5"/>'
+                  f'<ellipse cx="{a*.74:.1f}" cy="{b*.34:.1f}" rx="{a*.1:.1f}" ry="{b*.09:.1f}" fill="#fff" opacity=".6" transform="rotate(-25 {a*.74:.1f} {b*.34:.1f})"/>')
     front += blush(p, a * .46, b * .34, a * .12, b * .13, "#ff4a6a", .55 if stage != "adult" else .4)
-    front += e + mouth2(mouth_kind, a - 2, b * .24, max(.75, min(1.4, b / 80)), pal)
+    front += mo + e
     return _wrap(p, defs, sil, back, body_g, front)
 
 def parrot(p="p_", tail_angle=0, eye_kind="open", mouth_kind="closed", mood="cheeky", seed=5):
@@ -117,6 +121,7 @@ def parrot(p="p_", tail_angle=0, eye_kind="open", mouth_kind="closed", mood="che
            f'<path d="M{a*.1:.1f},{-b*.55:.1f} Q{-a*.3:.1f},{-b*.3:.1f} {-a*.8:.1f},{-b*.3:.1f}" fill="none" stroke="#ff6ad8" stroke-width="12" stroke-linecap="round" opacity=".75" filter="url(#{p}b2)"/>'
            f'<path d="M{a*.1:.1f},{b*.45:.1f} Q{-a*.3:.1f},{b*.6:.1f} {-a*.8:.1f},{b*.4:.1f}" fill="none" stroke="#ff6ad8" stroke-width="10" stroke-linecap="round" opacity=".6" filter="url(#{p}b2)"/>'
            f'<ellipse cx="{a*.0:.1f}" cy="{b*.85:.1f}" rx="{a*.8:.1f}" ry="{b*.3:.1f}" fill="#e9ffc8" opacity=".6" filter="url(#{p}b7)"/>')
+    mid += f'<ellipse cx="{a+8:.1f}" cy="{-b*.02:.1f}" rx="30" ry="{b*.34:.1f}" fill="#fff6d0" filter="url(#{p}b2)"/><path d="M{a-20:.1f},{-b*.32:.1f} Q{a-30:.1f},{-b*.02:.1f} {a-18:.1f},{b*.3:.1f}" fill="none" stroke="#8a3a10" stroke-opacity=".55" stroke-width="3.5" stroke-linecap="round"/>'
     defs += lgrad(f"{p}head", [(0, "#e04fff"), (.55, "#9a3cf0"), (1, "#ff6ad8")], 0, 0, 1, 1)
     ao = [(a * .1, -b * .96, a * .5, b * .13, 0), (-a * .2, b * .98, a * .5, b * .12, 0), (-a * .8, 0, a * .1, bpk, 0), (a * .3, b * .22, a * .12, b * .1, 0)]
     d5, layers = body_layers(p, bp, pal, a, b, mid=mid, ao=ao, spec=(a * .42, -b * .8, -a * .4, -b * .86, 7), seed=seed)
@@ -128,14 +133,11 @@ def parrot(p="p_", tail_angle=0, eye_kind="open", mouth_kind="closed", mood="che
     d6, ps, _ = fin(p, "pec", (a * .3, b * .1), (a * .15, -b * .12), (-a * .15, b * .0), (-a * .5, b * .62), (-a * .25, b * .8), (a * .1, b * .55), (a * .28, b * .36), pal, rays=6, opacity=.9, ol_w=4)
     defs += d6
     front = f'<g transform="rotate({tail_angle*.5:.1f} {a*.3:.1f} {b*.1:.1f})">{ps}</g>'
-    # parrot beak plates
-    front += (f'<path d="M{a-12:.1f},{-b*.2:.1f} q22,-2 26,12 l0,10 q-2,8 -26,6 Z" fill="#fff8de" stroke="{pal["ol"]}" stroke-width="5" stroke-linejoin="round"/>'
-              f'<path d="M{a-10:.1f},{-b*.05+12:.1f} q22,2 26,12 l0,8 q-8,12 -28,6 Z" fill="#fff0c4" stroke="{pal["ol"]}" stroke-width="5" stroke-linejoin="round"/>')
-    sil.append((f"M{a-12:.1f},{-b*.2:.1f} q30,0 32,22 l0,22 q-8,14 -34,6 Z", ""))
     d7, e = eye_big(p, a * .52, -b * .26, 38, pal, eye_kind, mood, "#16b8c8")
     defs += d7
-    front += blush(p, a * .5, b * .26, a * .12, b * .12, "#ff4aa0", .5) + e
-    front += mouth2(mouth_kind, a - 6, b * .34, 1.0, pal) if mouth_kind != "closed" else f'<path d="M{a-24:.1f},{b*.36:.1f} Q{a-8:.1f},{b*.5:.1f} {a+4:.1f},{b*.3:.1f}" fill="none" stroke="{pal["ol"]}" stroke-width="5" stroke-linecap="round"/>'
+    md, mo, ms = mouth3(p, mouth_kind, a - 3, b * .3, 1.1, pal)
+    defs += md; sil += [(q, "") for q in ms]
+    front += blush(p, a * .5, b * .26, a * .12, b * .12, "#ff4aa0", .5) + mo + e
     return _wrap(p, defs, sil, back, body_g, front)
 
 def idol(p="m_", tail_angle=0, eye_kind="open", mouth_kind="closed", mood="cheeky", seed=7):
@@ -187,10 +189,12 @@ def idol(p="m_", tail_angle=0, eye_kind="open", mouth_kind="closed", mood="cheek
     front = f'<g transform="rotate({tail_angle*.5:.1f} {a*.3:.1f} {b*.2:.1f})">{ps}</g>'
     d6, e = eye_big(p, a * .52, -b * .02, 36, pal, eye_kind, mood, "#3a9bff")
     defs += d6
-    front += blush(p, a * .6, b * .3, a * .1, b * .08, "#ff5a5a", .5) + e + mouth2(mouth_kind, a * 1.48, b * .14, .6, pal)
+    md, mo, ms = mouth3(p, mouth_kind, a * 1.55, b * .12, .62, pal)
+    defs += md; sil += [(q, "") for q in ms]
+    front += blush(p, a * .6, b * .3, a * .1, b * .08, "#ff5a5a", .5) + mo + e
     return _wrap(p, defs, sil, back, body_g, front)
 
-def puffer(p="u_", tail_angle=0, eye_kind="open", mouth_kind="frown", mood="angry", seed=9):
+def puffer(p="u_", tail_angle=0, eye_kind="open", mouth_kind="frown", mood="angry", seed=9, puff=False):
     rx, ry = 132, 118
     a, b = rx, ry
     pal = PALS["puffer"]
@@ -233,15 +237,16 @@ def puffer(p="u_", tail_angle=0, eye_kind="open", mouth_kind="frown", mood="angr
     d3, ps, _ = fin(p, "pec", (rx * .05, ry * .18), (-rx * .05, -ry * .1), (-rx * .35, ry * .0), (-rx * .55, ry * .42), (-rx * .3, ry * .6), (rx * .0, ry * .5), (rx * .05, ry * .4), pal, rays=7, opacity=.95, ol_w=4)
     defs += d3
     front = f'<g transform="rotate({tail_angle*.6:.1f} {rx*.05:.1f} {ry*.2:.1f})">{ps}</g>'
-    # big angry mouth
-    mx, my = rx * .8, ry * .32
-    if mouth_kind == "frown":
-        front += (f'<path d="M{mx-rx*.62:.1f},{my+8:.1f} Q{mx-rx*.2:.1f},{my-30:.1f} {mx+rx*.38:.1f},{my-8:.1f}" fill="none" stroke="#3a0610" stroke-width="12" stroke-linecap="round"/>'
-                  f'<path d="M{mx-rx*.6:.1f},{my+16:.1f} Q{mx-rx*.2:.1f},{my-18:.1f} {mx+rx*.36:.1f},{my+2:.1f}" fill="none" stroke="#ff9a8a" stroke-width="6" stroke-linecap="round" opacity=".9"/>'
-                  f'<path d="M{mx-rx*.1:.1f},{my-14:.1f} l6,16 l8,-14 Z" fill="#fff" stroke="#3a0610" stroke-width="3" stroke-linejoin="round"/>')
-    else:
-        front += mouth2(mouth_kind, mx + 6, my, 1.4, pal)
-    d4, e = eye_big(p, rx * .5, -ry * .2, 42, pal, eye_kind, mood, "#2f8bff")
+    if puff:
+        defs += rgrad(f"{p}ck", [(0, pal["c0"]), (.5, pal["c1"]), (1, pal["c2"])], .4, .3, .8)
+        for (cx_, cy_, rr) in ((rx * .66, ry * .52, 44),):
+            ck = f"M{cx_-rr:.1f},{cy_:.1f} a{rr},{rr*.85:.1f} 0 1 0 {2*rr},0 a{rr},{rr*.85:.1f} 0 1 0 {-2*rr},0 Z"
+            body_g += f'<path d="{ck}" fill="url(#{p}ck)" stroke="{pal["ol"]}" stroke-width="5"/><ellipse cx="{cx_-10:.1f}" cy="{cy_-14:.1f}" rx="14" ry="8" fill="#fff" opacity=".55" transform="rotate(-25 {cx_-10:.1f} {cy_-14:.1f})"/>'
+            sil.append((ck, ""))
+    md, mo, ms = mouth3(p, mouth_kind, rx * .93, ry * .3, 1.3 if mouth_kind == "open" else 1.0, pal)
+    defs += md; sil += [(q, "") for q in ms]
+    front += mo
+    d4, e = eye_big(p, rx * (.44 if mouth_kind == "open" else .5), -ry * .2, 42, pal, eye_kind, mood, "#2f8bff")
     defs += d4
     front += blush(p, rx * .3, ry * .34, rx * .14, ry * .1, "#ff2a4a", .5) + e
     return _wrap(p, defs, sil, back, body_g, front)

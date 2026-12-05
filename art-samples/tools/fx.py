@@ -41,7 +41,7 @@ def fin(p, name, A, c1, c2, T, d1, d2, B, pal, rays=8, opacity=1.0, ol_w=4.5, gh
     path = f"M{pt(A)} C{pt(c1)} {pt(c2)} {pt(T)} C{pt(d1)} {pt(d2)} {pt(B)} Z"
     root = lerp(A, B, .5)
     gid = f"{p}{name}g"
-    d = lgrad(gid, [(0, pal["fin0"], 1), (.5, pal["fin0"], .95 * opacity), (1, pal["fin1"], .78 * opacity)], root[0], root[1], T[0], T[1], "userSpaceOnUse")
+    d = lgrad(gid, [(0, pal["fin0"], .96), (.4, pal["fin0"], .78 * opacity), (.78, pal["fin1"], .55 * opacity), (1, pal["fin1"], .3 * opacity)], root[0], root[1], T[0], T[1], "userSpaceOnUse")
     s = ""
     if ghost:
         # larger translucent "ghost" fin behind for flowing, wispy feel
@@ -98,7 +98,7 @@ def scale_pattern(p, pal, size=24):
 def body_layers(p, bp, pal, a, b, *, mid="", ao=(), spec=None, scales=True, speckle=True, seed=1, head_x=None, belly_glow=True, mid2=""):
     """All shading as clipPath'd layers. Returns (defs, svg) for the *inside* of the body."""
     d = f'<clipPath id="{p}clip"><path d="{bp}"/></clipPath>'
-    d += rgrad(f"{p}vol", [(0, pal["c0"]), (.3, pal["c1"]), (.68, pal["c2"]), (1, pal["c3"])], .66, .26, 1.0, .70, .20)
+    d += rgrad(f"{p}vol", [(0, pal["c0"]), (.4, pal["c1"]), (.78, pal["c2"]), (1, pal["c3"])], .66, .26, 1.05, .70, .20)
     d += scale_pattern(p, pal)
     d += (f'<linearGradient id="{p}smg" gradientUnits="userSpaceOnUse" x1="{-a:.0f}" y1="0" x2="{a*.55:.0f}" y2="0"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient>'
           f'<mask id="{p}sm" maskUnits="userSpaceOnUse" x="{-a*2:.0f}" y="{-b*2:.0f}" width="{a*4:.0f}" height="{b*4:.0f}"><rect x="{-a*2:.0f}" y="{-b*2:.0f}" width="{a*4:.0f}" height="{b*4:.0f}" fill="url(#{p}smg)"/></mask>')
@@ -107,26 +107,26 @@ def body_layers(p, bp, pal, a, b, *, mid="", ao=(), spec=None, scales=True, spec
     s = f'<path d="{bp}" fill="url(#{p}vol)"/>'
     s += mid
     # back/tail-side falloff + inner shadow around the whole outline + heavier at belly
-    s += f'<ellipse cx="{-a*.95:.1f}" cy="{b*.1:.1f}" rx="{a*.5:.1f}" ry="{b*.9:.1f}" fill="{pal["c4"]}" opacity=".26" filter="url(#{p}b18)"/>'
-    s += f'<path d="{bp}" fill="none" stroke="{pal["c4"]}" stroke-opacity=".26" stroke-width="30" filter="url(#{p}b7)"/>'
-    s += f'<ellipse cx="{-a*.05:.1f}" cy="{b*1.08:.1f}" rx="{a*.98:.1f}" ry="{b*.42:.1f}" fill="{pal["c4"]}" opacity=".26" filter="url(#{p}b12)"/>'
+    s += f'<ellipse cx="{-a*.95:.1f}" cy="{b*.1:.1f}" rx="{a*.5:.1f}" ry="{b*.9:.1f}" fill="{pal["c4"]}" opacity=".16" filter="url(#{p}b18)"/>'
+    s += f'<path d="{bp}" fill="none" stroke="{pal["c4"]}" stroke-opacity=".17" stroke-width="30" filter="url(#{p}b7)"/>'
+    s += f'<ellipse cx="{-a*.05:.1f}" cy="{b*1.08:.1f}" rx="{a*.98:.1f}" ry="{b*.42:.1f}" fill="{pal["c4"]}" opacity=".17" filter="url(#{p}b12)"/>'
     if belly_glow:  # subsurface / reflected light just above the dark belly edge
         s += f'<ellipse cx="{a*.0:.1f}" cy="{b*.72:.1f}" rx="{a*.62:.1f}" ry="{b*.13:.1f}" fill="{pal["glow"]}" opacity=".5" filter="url(#{p}b7)"/>'
     if mid2:
         s += mid2
         s += f'<path d="{bp}" fill="none" stroke="{pal["c4"]}" stroke-opacity=".16" stroke-width="24" filter="url(#{p}b7)"/>'
     # lit top + front
-    s += f'<ellipse cx="{a*.18:.1f}" cy="{-b*.62:.1f}" rx="{a*.62:.1f}" ry="{b*.3:.1f}" fill="{pal["c0"]}" opacity=".6" filter="url(#{p}b12)"/>'
+    s += f'<ellipse cx="{a*.18:.1f}" cy="{-b*.62:.1f}" rx="{a*.62:.1f}" ry="{b*.3:.1f}" fill="{pal["c0"]}" opacity=".7" filter="url(#{p}b12)"/>'
     s += f'<ellipse cx="{a*.62:.1f}" cy="{-b*.18:.1f}" rx="{a*.3:.1f}" ry="{b*.38:.1f}" fill="{pal["c0"]}" opacity=".35" filter="url(#{p}b12)"/>'
     for (x, y, rx, ry, rot) in ao:   # ambient occlusion where fins meet body
         s += f'<ellipse cx="{x:.1f}" cy="{y:.1f}" rx="{rx:.1f}" ry="{ry:.1f}" fill="{pal["c4"]}" opacity=".55" filter="url(#{p}b7)" transform="rotate({rot} {x:.1f} {y:.1f})"/>'
     if scales:
-        s += f'<rect x="{-a*1.1:.0f}" y="{-b*1.1:.0f}" width="{a*2.4:.0f}" height="{b*2.4:.0f}" fill="url(#{p}scales)" opacity=".22" mask="url(#{p}sm)"/>'
+        s += f'<rect x="{-a*1.1:.0f}" y="{-b*1.1:.0f}" width="{a*2.4:.0f}" height="{b*2.4:.0f}" fill="url(#{p}scales)" opacity=".09" mask="url(#{p}sm)"/>'
     if speckle:
         r = random.Random(seed)
-        for _ in range(16):
+        for _ in range(9):
             x, y = r.uniform(-a * .7, a * .4), r.uniform(-b * .7, b * .75)
-            s += f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r.uniform(1.4,3.2):.1f}" fill="{pal["c0"] if r.random()<.8 else pal["c4"]}" opacity="{r.uniform(.25,.5):.2f}"/>'
+            s += f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r.uniform(1.4,3.2):.1f}" fill="{pal["c0"]}" opacity="{r.uniform(.25,.5):.2f}"/>'
     # rim light (thin bright edge on the lit top/back-lit side)
     s += f'<g mask="url(#{p}rim)"><path d="{bp}" fill="none" stroke="{pal["rim"]}" stroke-opacity=".75" stroke-width="5" transform="translate(0 5)" filter="url(#{p}b2)"/></g>'
     # crisp curved specular crescent
@@ -153,9 +153,11 @@ def eye_big(p, x, y, r, pal, kind="open", mood="cute", iris="#2a8cff", ring=None
     d += f'<clipPath id="{p}eclip"><circle cx="{x}" cy="{y}" r="{r}"/></clipPath>'
     o = ""
     sw = max(4.5, r * .15)
-    if kind in ("open", "wide"):
-        ir = r * (.56 if kind == "wide" else .72)
-        pr = ir * (.30 if kind == "wide" else .50)
+    if kind == "eager":
+        look = (.40, -.04)
+    if kind in ("open", "wide", "eager"):
+        ir = r * (.56 if kind == "wide" else (.78 if kind == "eager" else .72))
+        pr = ir * (.30 if kind == "wide" else (.58 if kind == "eager" else .50))
         lx, ly = r * look[0], r * look[1]
         o += f'<circle cx="{x}" cy="{y+r*.1:.1f}" r="{r+3}" fill="#000" opacity=".22" filter="url(#{p}b4)"/>'
         o += f'<circle cx="{x}" cy="{y}" r="{r}" fill="url(#{p}scl)" stroke="{ol}" stroke-width="{sw:.1f}"/>'
@@ -198,27 +200,50 @@ def eye_big(p, x, y, r, pal, kind="open", mood="cute", iris="#2a8cff", ring=None
         o += f'<polyline points="{" ".join(pts)}" fill="none" stroke="{col}" stroke-width="{max(3.5,r*.15):.1f}" stroke-linecap="round" stroke-linejoin="round"/>'
     return d, o
 
-# ---------------------------------------------------------------- mouths
-def mouth2(kind, x, y, s, pal):
-    ol = pal["ol"]
-    lip = pal.get("lip", "#ff7a7a")
-    if kind == "closed":
-        return (f'<path d="M{x-20*s:.1f},{y-2*s:.1f} Q{x-4*s:.1f},{y+12*s:.1f} {x+6*s:.1f},{y-8*s:.1f}" fill="none" stroke="{ol}" stroke-width="{5.5*s:.1f}" stroke-linecap="round"/>'
-                f'<path d="M{x-14*s:.1f},{y+4*s:.1f} Q{x-3*s:.1f},{y+13*s:.1f} {x+3*s:.1f},{y+1*s:.1f}" fill="none" stroke="{lip}" stroke-width="{3.4*s:.1f}" stroke-linecap="round" opacity=".9"/>')
-    if kind == "smile":
-        return (f'<path d="M{x-34*s:.1f},{y-8*s:.1f} Q{x-10*s:.1f},{y+26*s:.1f} {x+10*s:.1f},{y-14*s:.1f}" fill="none" stroke="{ol}" stroke-width="{6*s:.1f}" stroke-linecap="round"/>'
-                f'<path d="M{x-24*s:.1f},{y+2*s:.1f} Q{x-8*s:.1f},{y+18*s:.1f} {x+2*s:.1f},{y-4*s:.1f}" fill="none" stroke="{lip}" stroke-width="{3.6*s:.1f}" stroke-linecap="round" opacity=".9"/>')
-    if kind == "open":
-        return (f'<path d="M{x+10*s:.1f},{y-36*s:.1f} Q{x-48*s:.1f},{y-32*s:.1f} {x-50*s:.1f},{y+4*s:.1f} Q{x-46*s:.1f},{y+46*s:.1f} {x+10*s:.1f},{y+42*s:.1f} Z" fill="#6a0c1c" stroke="{ol}" stroke-width="{5.5*s:.1f}" stroke-linejoin="round"/>'
-                f'<path d="M{x-32*s:.1f},{y+32*s:.1f} Q{x-14*s:.1f},{y+4*s:.1f} {x+4*s:.1f},{y+32*s:.1f} Z" fill="#ff7a8a"/>'
-                f'<path d="M{x-36*s:.1f},{y-28*s:.1f} Q{x-16*s:.1f},{y-36*s:.1f} {x+6*s:.1f},{y-32*s:.1f}" fill="none" stroke="{lip}" stroke-width="{6*s:.1f}" stroke-linecap="round"/>')
-    if kind == "o":
-        return f'<ellipse cx="{x-4*s:.1f}" cy="{y:.1f}" rx="{11*s:.1f}" ry="{14*s:.1f}" fill="#6a0c1c" stroke="{ol}" stroke-width="{5*s:.1f}"/>'
-    if kind == "wavy":
-        return f'<path d="M{x-36*s:.1f},{y:.1f} q{8*s:.1f},{-13*s:.1f} {16*s:.1f},0 t{16*s:.1f},0 t{16*s:.1f},0" fill="none" stroke="{ol}" stroke-width="{5.5*s:.1f}" stroke-linecap="round"/>'
-    if kind == "ouch":
-        return f'<path d="M{x-42*s:.1f},{y-10*s:.1f} Q{x-12*s:.1f},{y-36*s:.1f} {x+8*s:.1f},{y-6*s:.1f}" fill="none" stroke="{ol}" stroke-width="{6.5*s:.1f}" stroke-linecap="round"/>'
-    return ""
+# ---------------------------------------------------------------- mouths (reference style)
+def mouth3(p, kind, x, y, s, pal):
+    """Reference-style mouths. (x, y) = the point on the snout outline where the mouth sits (low, at the tip).
+    Returns (defs, svg, silhouette_paths)."""
+    ol = pal["ol"]; lipc = pal["lipc"]; lipd = pal["lipd"]
+    d = lgrad(f"{p}lipg", [(0, "#ffffff"), (.35, lipc), (1, lipd)], 0, 0, 0, 1)
+    d += rgrad(f"{p}mint", [(0, "#2a0410"), (.55, "#6a0b1c"), (1, "#b52a3c")], .5, .75, .75)
+    d += lgrad(f"{p}tng", [(0, "#ffa0b8"), (1, "#ff5a80")])
+    o, sil = "", []
+    def ell(cx, cy, rx, ry):
+        return f"M{cx-rx:.1f},{cy:.1f} a{rx:.1f},{ry:.1f} 0 1 0 {2*rx:.1f},0 a{rx:.1f},{ry:.1f} 0 1 0 {-2*rx:.1f},0 Z"
+    if kind in ("closed", "smile"):
+        L = 24 if kind == "closed" else 32
+        up = 5 if kind == "closed" else 11
+        # soft lighter lower-lip tint + tiny highlight, then the short dark mouth line that smirks up toward the eye
+        o += f'<ellipse cx="{x-13*s:.1f}" cy="{y+8*s:.1f}" rx="{17*s:.1f}" ry="{7*s:.1f}" fill="{lipc}" opacity=".7" filter="url(#{p}b2)"/>'
+        o += f'<ellipse cx="{x-15*s:.1f}" cy="{y+7*s:.1f}" rx="{7*s:.1f}" ry="{1.8*s:.1f}" fill="#fff" opacity=".7"/>'
+        o += f'<path d="M{x+1*s:.1f},{y:.1f} C{x-8*s:.1f},{y+4*s:.1f} {x-(L-10)*s:.1f},{y+3*s:.1f} {x-L*s:.1f},{y-up*s:.1f}" fill="none" stroke="{ol}" stroke-width="{4.2*s:.1f}" stroke-linecap="round"/>'
+    elif kind == "o":
+        o += f'<path d="{ell(x-3*s, y, 10*s, 12*s)}" fill="url(#{p}lipg)" stroke="{ol}" stroke-width="{3.6*s:.1f}"/>'
+        o += f'<path d="{ell(x-4*s, y+1*s, 4*s, 5.5*s)}" fill="#4a0816"/>'
+        sil.append(ell(x - 3 * s, y, 10 * s, 12 * s))
+    elif kind == "open":
+        cx, cy, rx, ry = x + 2 * s, y - 2 * s, 26 * s, 35 * s
+        ring = ell(cx, cy, rx + 9 * s, ry + 8 * s)
+        d += f'<clipPath id="{p}mc"><path d="{ell(cx, cy, rx, ry)}"/></clipPath>'
+        o += f'<path d="{ring}" fill="url(#{p}lipg)" stroke="{ol}" stroke-width="{5*s:.1f}"/>'
+        o += f'<path d="{ell(cx, cy, rx, ry)}" fill="url(#{p}mint)" stroke="{ol}" stroke-width="{3*s:.1f}"/>'
+        o += f'<g clip-path="url(#{p}mc)"><ellipse cx="{cx:.1f}" cy="{cy-ry*.55:.1f}" rx="{rx:.1f}" ry="{ry*.45:.1f}" fill="#1a0208" opacity=".6" filter="url(#{p}b4)"/>'
+        o += f'<ellipse cx="{cx-2*s:.1f}" cy="{cy+ry*.62:.1f}" rx="{rx*.8:.1f}" ry="{ry*.42:.1f}" fill="url(#{p}tng)"/>'
+        o += f'<path d="M{cx-rx*.5:.1f},{cy+ry*.55:.1f} Q{cx:.1f},{cy+ry*.4:.1f} {cx+rx*.5:.1f},{cy+ry*.55:.1f}" fill="none" stroke="#ff3a66" stroke-width="{2*s:.1f}" opacity=".8"/></g>'
+        o += f'<path d="M{cx-rx-5*s:.1f},{cy-ry*.35:.1f} Q{cx-rx-3*s:.1f},{cy-ry-4*s:.1f} {cx+2*s:.1f},{cy-ry-6*s:.1f}" fill="none" stroke="#fff" stroke-width="{3.4*s:.1f}" stroke-linecap="round" opacity=".85"/>'
+        sil.append(ring)
+    elif kind == "frown":   # puffer: wide down-turned grumpy mouth, thick lips
+        arch = f"M{x-46*s:.1f},{y+6*s:.1f} Q{x-12*s:.1f},{y-20*s:.1f} {x+14*s:.1f},{y+4*s:.1f}"
+        o += f'<path d="{arch}" fill="none" stroke="{ol}" stroke-width="{24*s:.1f}" stroke-linecap="round" transform="translate(0 {8*s:.1f})"/>'
+        o += f'<path d="{arch}" fill="none" stroke="{lipc}" stroke-width="{16*s:.1f}" stroke-linecap="round" transform="translate(0 {8*s:.1f})"/>'
+        o += f'<path d="{arch}" fill="none" stroke="#fff" stroke-width="{3*s:.1f}" stroke-linecap="round" opacity=".7" transform="translate({-2*s:.1f} {12*s:.1f})"/>'
+        o += f'<path d="{arch}" fill="none" stroke="{ol}" stroke-width="{5.5*s:.1f}" stroke-linecap="round"/>'
+    elif kind == "wavy":
+        o += f'<path d="M{x-34*s:.1f},{y:.1f} q{7*s:.1f},{-11*s:.1f} {14*s:.1f},0 t{14*s:.1f},0 t{14*s:.1f},0" fill="none" stroke="{ol}" stroke-width="{4.5*s:.1f}" stroke-linecap="round"/>'
+    elif kind == "ouch":
+        o += f'<path d="M{x-34*s:.1f},{y+4*s:.1f} Q{x-12*s:.1f},{y-12*s:.1f} {x+2*s:.1f},{y+4*s:.1f}" fill="none" stroke="{ol}" stroke-width="{5*s:.1f}" stroke-linecap="round"/>'
+    return d, o, sil
 
 def blush(p, x, y, rx, ry, col="#ff5a7a", op=.55):
     return f'<ellipse cx="{x:.1f}" cy="{y:.1f}" rx="{rx:.1f}" ry="{ry:.1f}" fill="{col}" opacity="{op}" filter="url(#{p}b4)"/>'
