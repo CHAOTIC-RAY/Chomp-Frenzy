@@ -41,6 +41,8 @@ export interface FishLook {
   shape: FishShape;
   variant: string;
   tier?: number;
+  /** Hero sprite key (vector art) — set for playable heroes. */
+  hero?: string;
 }
 
 export interface Species {

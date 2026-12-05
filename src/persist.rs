@@ -46,6 +46,8 @@ pub struct SaveData {
     pub ta_hero: u8,
     /// Pixel Art world post-process (false = Classic, true = Pixel Art).
     pub pixel_style: bool,
+    /// Use the old procedural art instead of the glossy vector sprites.
+    pub classic_art: bool,
     /// On-screen virtual joystick (default on; shown only on touch).
     pub joystick: bool,
     /// Swap stick/special sides for left-handed play.
@@ -82,6 +84,7 @@ impl Default for SaveData {
             vibrate: true,
             ta_hero: 0,
             pixel_style: false,
+            classic_art: false,
             joystick: true,
             left_handed: false,
             hero_custom: false,
@@ -231,6 +234,7 @@ impl SaveData {
         s.push_str(&format!("vib={}\n", self.vibrate as u8));
         s.push_str(&format!("th={}\n", self.ta_hero));
         s.push_str(&format!("px={}\n", self.pixel_style as u8));
+        s.push_str(&format!("ca={}\n", self.classic_art as u8));
         s.push_str(&format!("joy={}\n", self.joystick as u8));
         s.push_str(&format!("lh={}\n", self.left_handed as u8));
         s.push_str(&format!("hc={}\n", self.hero_custom as u8));
@@ -279,6 +283,7 @@ impl SaveData {
                 "vib" => d.vibrate = v != "0",
                 "th" => d.ta_hero = v.parse().unwrap_or(0).min((N_HEROES - 1) as u8),
                 "px" => d.pixel_style = v != "0",
+                "ca" => d.classic_art = v != "0",
                 "joy" => d.joystick = v != "0",
                 "lh" => d.left_handed = v != "0",
                 "hc" => d.hero_custom = v != "0",

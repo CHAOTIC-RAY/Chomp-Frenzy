@@ -1,3 +1,4 @@
+import { drawVecBackground } from "./vecart";
 import { createOutlinedPixelSprite, mixHex } from "./art";
 import { CORAL_SPRITE_FILES, getCleanSprite } from "./sprites";
 
@@ -1143,6 +1144,7 @@ export function drawReefBackground(
   bubbles: Array<{ x: number; y: number; r: number }>
 ): void {
   const t = THEMES[thIdx] ?? THEMES[0];
+  if (drawVecBackground(ctx, t.kind, levelIdx, px, camY, vw, vh, tm, floorY, SURFACE_Y, bubbles)) return;
   const worldFloorY = floorY - camY;
 
   // 1. 16-bit Pixel Sky (revealed only as camera pans up) & Wavy Ocean Depth Strata

@@ -177,7 +177,7 @@ def eye_big(p, x, y, r, pal, kind="open", mood="cute", iris="#2a8cff", ring=None
             d += f'<clipPath id="{p}eclip2"><circle cx="{x}" cy="{y}" r="{r+sw}"/></clipPath>'
             o += f'<path d="M{x-r-5:.1f},{y-r*.95:.1f} L{x+r+6:.1f},{y-r*.18:.1f}" stroke="{ol}" stroke-width="{sw*1.5:.1f}" stroke-linecap="round" fill="none"/>'
             o += f'<path d="M{x-r*.9:.1f},{y-r*1.28:.1f} Q{x:.1f},{y-r*1.1:.1f} {x+r*1.05:.1f},{y-r*.5:.1f}" stroke="{ol}" stroke-width="{sw*1.9:.1f}" stroke-linecap="round" fill="none"/>'
-        else:
+        elif mood != "none":
             o += f'<path d="M{x-r*.98:.1f},{y-r*.25:.1f} A{r:.1f},{r:.1f} 0 0 1 {x+r*.98:.1f},{y-r*.25:.1f}" fill="none" stroke="{ol}" stroke-width="{sw*1.45:.1f}" stroke-linecap="round"/>'
             o += f'<path d="M{x+r*.7:.1f},{y-r*.72:.1f} q{r*.25:.1f},{-r*.1:.1f} {r*.42:.1f},{r*.15:.1f}" fill="none" stroke="{ol}" stroke-width="{sw:.1f}" stroke-linecap="round"/>'
     elif kind == "x":

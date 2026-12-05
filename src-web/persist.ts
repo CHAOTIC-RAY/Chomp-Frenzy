@@ -47,6 +47,8 @@ export interface SaveData {
   heroPattern: number;
   heroStyle: number;
   heroHat: number;
+  /** Legacy 16-bit pixel art instead of the glossy vector art (default off). */
+  pixelArt: boolean;
 }
 
 export function createDefaultSave(): SaveData {
@@ -84,6 +86,7 @@ export function createDefaultSave(): SaveData {
     heroPattern: 0,
     heroStyle: 0,
     heroHat: 0,
+    pixelArt: false,
   };
 }
 
@@ -277,6 +280,7 @@ function sanitizeSave(d: SaveData, def: SaveData): void {
   d.taBoard = d.taBoard.map((e) => ({ score: num(e?.score, 0, 1e12, 0), at: num(e?.at, 0, 1e12, 0) }));
   d.endlessBoard = d.endlessBoard.map((e) => ({ score: num(e?.score, 0, 1e12, 0), at: num(e?.at, 0, 1e12, 0) }));
   d.discoveredIds = d.discoveredIds.filter((i) => Number.isInteger(i) && i >= 0 && i < SPECIES_COUNT);
+  d.pixelArt = d.pixelArt === true;
   d.sound = d.sound !== false;
   d.music = d.music !== false;
 }

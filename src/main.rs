@@ -5,6 +5,8 @@ mod persist;
 mod pixel;
 mod reef;
 mod species;
+mod vec_frames;
+mod vecart;
 
 use art::{draw_fish, draw_fish_ex, draw_intruder, draw_mermaid, draw_star, mix, rgb, wa, Look};
 use macroquad::audio::{load_sound_from_bytes, play_sound, PlaySoundParams, Sound};
@@ -61,7 +63,7 @@ const VICTORY: &str = "THE CROWN SHINES AGAIN|With the final shard freed, the Co
 #[derive(Clone, Copy, PartialEq)]
 enum Scene { Menu, Map, Customize, Chapters, Story, Play, Paused, ReefGuide, Stats, Settings, ConfirmReset, LevelDone, GameOver, Victory }
 
-struct Player { pos: Vec2, vel: Vec2, dir: f32, tilt: f32, tier: u8, growth: f32, mouth: f32, phase: f32, invuln: f32, speed: f32, sick: f32, stung: f32, dash: f32, dead: f32, magnet: f32 }
+struct Player { pos: Vec2, vel: Vec2, dir: f32, tilt: f32, tier: u8, growth: f32, mouth: f32, phase: f32, invuln: f32, speed: f32, sick: f32, stung: f32, dash: f32, dead: f32, magnet: f32, shock: f32, grow_t: f32 }
 struct Fish { sp: usize, pos: Vec2, vel: Vec2, dir: f32, speed: f32, phase: f32, mouth: f32, stun: f32, confused: f32, age: f32, alive: bool, talk: &'static str, talk_t: f32, intruder: bool }
 struct Mermaid { pos: Vec2, dir: f32, phase: f32, drop_t: f32 }
 struct Pickup { kind: u8, pos: Vec2, ph: f32, alive: bool }
@@ -215,6 +217,22 @@ fn draw_speech_bubble(pos: Vec2, msg: &str, alpha: f32) {
     dtext(msg, pos.x - d.width / 2., ry + h - 7., sz, wa(rgb(20, 45, 55), alpha));
 }
 
+/// Draw a species fish with the glossy vector sprite when enabled, else the classic renderer.
+#[allow(clippy::too_many_arguments)]
+fn vfish(spi: usize, pos: Vec2, dir: f32, tilt: f32, phase: f32, mouth: f32, lk: &Look, alpha: f32, tint: Option<Color>) {
+    if !(vecart::enabled() && vecart::draw(&vecart::fish_frame(spi, phase, mouth), pos, lk.len * 1.12, dir, tilt, alpha, tint, 1.)) {
+        draw_fish(pos, dir, tilt, phase, mouth, lk, alpha, tint);
+    }
+}
+/// Draw a hero with the glossy vector sprite (swim/eat state) when enabled, else the classic renderer.
+#[allow(clippy::too_many_arguments)]
+fn vhero(h: usize, tier: u8, pos: Vec2, phase: f32, mouth: f32, lk: &Look, alpha: f32, hat: u8) {
+    let st = if mouth > 0.3 { "eat" } else { "swim" };
+    if !(vecart::enabled() && vecart::draw(&vecart::hero_frame(h, tier, st, phase), pos, lk.len * 1.12, 1., 0., alpha, None, 1.)) {
+        draw_fish_ex(pos, 1., 0., phase, mouth, lk, alpha, None, hat);
+    }
+}
+
 fn boss_look(kind: u8) -> Look {
     if kind == 1 { species_get(31).look }
     else { species_get(32).look }
@@ -229,10 +247,10 @@ impl Game {
             let t = ((d - 0.35) / 0.65).clamp(0., 1.); let a = t * t * (3. - 2. * t) * 0.96;
             img.set_pixel(x as u32, y as u32, Color::new(0., 0., 0., a));
         } }
-        prewarm(); let vignette = Texture2D::from_image(&img); vignette.set_filter(FilterMode::Linear);
+        prewarm(); vecart::init(); let vignette = Texture2D::from_image(&img); vignette.set_filter(FilterMode::Linear);
         let mut g = Game {
             scene: Scene::Menu, vw: 1280., vh: 720., t: 0., block: 0., level: 0, pending: 0, time_attack: false, endless_mode: false, endless_wave: 0, ta_hero: 0, hero: 0, theme: 0, ta_cycle: 0,
-            p: Player { pos: vec2(640., 360.), vel: Vec2::ZERO, dir: 1., tilt: 0., tier: 1, growth: 0., mouth: 0., phase: 0., invuln: 0., speed: 0., sick: 0., stung: 0., dash: 0., dead: 0., magnet: 0. },
+            p: Player { pos: vec2(640., 360.), vel: Vec2::ZERO, dir: 1., tilt: 0., tier: 1, growth: 0., mouth: 0., phase: 0., invuln: 0., speed: 0., sick: 0., stung: 0., dash: 0., dead: 0., magnet: 0., shock: 0., grow_t: 0. },
             fish: vec![], pickups: vec![], jellies: vec![], mines: vec![], oysters: vec![], boss: None, parts: vec![], texts: vec![], bubbles: vec![], rings: vec![],
             score: 0, level_start: 0, lives: 3, chomp: 0, chomp_lvl: 0, last_eat: 9., ability: 0., freeze: 0., timer: 0., spawn_t: 0., pick_t: 5., mine_t: 6., lt: 0., shake: 0., done_t: 0.,
             target: vec2(640., 360.), msg: (String::new(), 0., WHITE), vignette, snd: vec![],
@@ -252,6 +270,7 @@ impl Game {
         for _ in 0..40 { g.bubbles.push(vec3(rf(0., 2400.), rf(0., 1400.), rf(1.5, 5.))); }
         g.snd = make_sounds().await;
         g.ta_hero = g.save.ta_hero as usize;
+        vecart::set_enabled(!g.save.classic_art && !g.save.pixel_style);
         g
     }
     fn sfx(&self, i: usize) {
@@ -383,7 +402,7 @@ impl Game {
     }
     fn end_world_rt(&mut self) {
         let px = PixelFx::pixel_size(self.vh);
-        let mode = if self.save.pixel_style { 1.0 } else { 0.0 };
+        let mode: f32 = if self.save.pixel_style { 1.0 } else { 0.0 };
         let vw = self.vw; let vh = self.vh;
         let Some(fx) = self.pixel.as_ref() else { return; };
         set_camera(&Camera2D { target: vec2(vw / 2., vh / 2.), zoom: vec2(2. / vw, 2. / vh), ..Default::default() });
@@ -440,7 +459,7 @@ impl Game {
         self.mermaid_t = rf(20., 30.);
         self.intruder_t = rf(24., 36.);
         let boss = l.boss > 0;
-        self.p = Player { pos: vec2(self.vw / 2., self.vh / 2.), vel: Vec2::ZERO, dir: 1., tilt: 0., tier: if boss { 3 } else { 1 }, growth: if boss { GOAL } else { 0. }, mouth: 0., phase: 0., invuln: 2., speed: 0., sick: 0., stung: 0., dash: 0., dead: 0., magnet: 0. };
+        self.p = Player { pos: vec2(self.vw / 2., self.vh / 2.), vel: Vec2::ZERO, dir: 1., tilt: 0., tier: if boss { 3 } else { 1 }, growth: if boss { GOAL } else { 0. }, mouth: 0., phase: 0., invuln: 2., speed: 0., sick: 0., stung: 0., dash: 0., dead: 0., magnet: 0., shock: 0., grow_t: 0. };
         self.target = self.p.pos;
         for _ in 0..l.jelly { self.jellies.push(Jelly { pos: vec2(rf(150., self.vw - 150.), rf(HUD_H + 100., self.vh - 120.)), ph: rf(0., 6.) }); }
         if !boss { let n = if l.timed > 0. && !self.time_attack { 3 } else { 1 + ri(0, 2) };
@@ -521,7 +540,7 @@ impl Game {
         let l = self.cur(); if l.boss > 0 || (l.timed > 0. && !self.time_attack && !self.endless_mode) { return; }
         self.p.growth += g;
         let nt = if self.p.growth >= T3 { 3 } else if self.p.growth >= T2 { 2 } else { 1 };
-        if nt > self.p.tier { self.p.tier = nt; self.say("YOU GREW!", rgb(140, 255, 160)); self.sfx(S_POW); self.p.invuln = self.p.invuln.max(1.); let pp = self.p.pos; self.burst(pp, 20, rgb(255, 255, 200), 200., 2); }
+        if nt > self.p.tier { self.p.tier = nt; self.p.grow_t = 1.2; self.say("YOU GREW!", rgb(140, 255, 160)); self.sfx(S_POW); self.p.invuln = self.p.invuln.max(1.); let pp = self.p.pos; self.burst(pp, 20, rgb(255, 255, 200), 200., 2); }
         if self.p.growth >= GOAL {
             if self.endless_mode {
                 self.endless_wave += 1;
@@ -643,7 +662,7 @@ impl Game {
         let stick_vec = self.stick_vector();
         {
             let p = &mut self.p;
-            p.mouth = (p.mouth - dt * 3.).max(0.); p.invuln -= dt; p.speed -= dt; p.sick -= dt; p.stung -= dt; p.dash -= dt; p.magnet -= dt;
+            p.mouth = (p.mouth - dt * 3.).max(0.); p.invuln -= dt; p.speed -= dt; p.sick -= dt; p.stung -= dt; p.dash -= dt; p.magnet -= dt; p.shock -= dt; p.grow_t -= dt;
             if p.dead > 0. {
                 p.dead -= dt;
                 if p.dead <= 0. {
@@ -811,7 +830,7 @@ impl Game {
             let pl = plen(self.p.tier);
             if let Some(j) = self.jellies.iter().find(|j| j.pos.distance(self.p.pos) < 30. + pl * 0.3) {
                 let away = (self.p.pos - j.pos).normalize_or_zero();
-                self.p.stung = 1.3; self.p.vel = away * 350.; self.p.invuln = 1.6; self.chomp = 0;
+                self.p.stung = 1.3; self.p.shock = 0.9; self.p.vel = away * 350.; self.p.invuln = 1.6; self.chomp = 0;
                 let pp = self.p.pos; self.ftext(pp, "ZAP!".into(), rgb(255, 140, 220), 32.); self.sfx(S_ZAP); self.burst(pp, 12, rgb(255, 160, 230), 150., 2);
             }
         }
@@ -910,12 +929,20 @@ impl Game {
 
     fn draw_bg(&self, th: usize, px: f32) {
         let bubble_triplets: Vec<(f32, f32, f32)> = self.bubbles.iter().map(|b| (b.x, b.y, b.z)).collect();
+        if vecart::enabled() && vecart::draw_background(th, px, self.vw, self.vh, self.t, self.floor_y(), &bubble_triplets) { return; }
         draw_reef_bg(th, px, self.vw, self.vh, self.t, self.floor_y(), &bubble_triplets);
     }
 
     fn draw_world(&self) {
         let fy = self.floor_y(); let tm = self.t;
+        let vec = vecart::enabled();
         for o in &self.oysters {
+            if vec {
+                let ph = o.t % 7.; let open = if ph > 4.2 { ((ph - 4.2) * 4.).min(1.) * ((7. - ph) * 4.).min(1.) } else { 0. };
+                let name = if open < 0.2 { "clam:closed" } else if open < 0.75 { "clam:half" } else if o.pearl { "clam:openp" } else { "clam:open" };
+                vecart::draw(name, vec2(o.x, fy - 14.), 78., 1., 0., 1., None, 1.);
+                continue;
+            }
             let ph = o.t % 7.; let open = if ph > 4.2 { ((ph - 4.2) * 4.).min(1.) * ((7. - ph) * 4.).min(1.) } else { 0. };
             let c = rgb(150, 120, 140);
             let mut lo = vec![]; for i in 0..=10 { let a = i as f32 / 10. * PI; lo.push(vec2(o.x + a.cos() * 34., fy - 6. + a.sin() * 12.)); }
@@ -927,6 +954,11 @@ impl Game {
         }
         for mn in &self.mines {
             let p = mn.pos; let wob = (tm * 2. + p.x).sin() * 3.;
+            if vec {
+                let blink = if mn.fuse < 5. { (tm * (14. - mn.fuse * 2.)).sin() > 0. } else { (tm * 3.).sin() > 0. };
+                vecart::draw(if blink { "mine:on" } else { "mine:off" }, vec2(p.x, p.y + wob), 64., 1., 0., 1., None, 1.);
+                continue;
+            }
             for k in 0..8 { let a = k as f32 * PI / 4.; draw_line(p.x, p.y + wob, p.x + a.cos() * 26., p.y + wob + a.sin() * 26., 4., rgb(60, 60, 70)); }
             draw_circle(p.x, p.y + wob, 20., rgb(50, 52, 62)); draw_circle(p.x - 6., p.y + wob - 6., 5., rgb(100, 100, 115));
             let blink = if mn.fuse < 5. { (tm * (14. - mn.fuse * 2.)).sin() > 0. } else { (tm * 3.).sin() > 0. };
@@ -937,7 +969,15 @@ impl Game {
         for f in &self.fish {
             let s = *species_get(f.sp); let danger = s.tier > ptier;
             let tilt = (f.vel.y / (f.vel.x.abs() + 100.)).atan() * 0.6;
-            if f.intruder {
+            let ftint = if self.freeze > 0. { Some(rgb(180, 230, 255)) } else { None };
+            let drawn = vec && if f.intruder {
+                let nm = if f.mouth > 0.3 { "f:intruder:eat" } else { ["f:intruder:swim0", "f:intruder:swim1", "f:intruder:swim2"][vecart::swim_frame(f.phase)] };
+                vecart::draw(nm, f.pos, 118. * 1.12, f.dir, tilt, 1., ftint, 1.)
+            } else {
+                vecart::draw(&vecart::fish_frame(f.sp, f.phase, f.mouth), f.pos, s.look.len * 1.12, f.dir, tilt, 1., ftint, 1.)
+            };
+            if drawn {
+            } else if f.intruder {
                 draw_intruder(f.pos, f.dir, tilt, f.phase, f.mouth, 118., 1.);
             } else {
                 draw_fish(f.pos, f.dir, tilt, f.phase, f.mouth, &s.look, 1., if self.freeze > 0. { Some(rgb(180, 230, 255)) } else { None });
@@ -948,11 +988,30 @@ impl Game {
             }
             let _ = danger;
         }
-        if let Some(m) = &self.mermaid { draw_mermaid(m.pos, m.dir, m.phase, tm); }
+        if let Some(m) = &self.mermaid {
+            let name = if m.drop_t < 0.4 { "mermaid:throw" } else if (m.phase * 0.8).sin() > 0. { "mermaid:0" } else { "mermaid:1" };
+            if !(vec && vecart::draw(name, m.pos, 120., m.dir, 0., 1., None, 1.)) { draw_mermaid(m.pos, m.dir, m.phase, tm); }
+        }
         for j in &self.jellies { self.draw_jelly(j); }
         if let Some(b) = &self.boss { self.draw_boss(b, 1.); }
         let p = &self.p;
-        if p.dead <= 0. {
+        if vec && p.dead > 0. {
+            let name = vecart::hero_frame(self.hero, p.tier, "ko", p.phase);
+            vecart::draw(&name, p.pos + vec2(0., (1.6 - p.dead) * 30.), plen(p.tier) * 1.12, p.dir, 0., (p.dead / 1.6).clamp(0., 1.), None, 1.);
+        }
+        if p.dead <= 0. && vec {
+            let blink = p.invuln > 0. && (tm * 18.).sin() > 0.;
+            let st = if p.shock > 0. { "shocked" } else if p.stung > 0. { "stunned" } else if p.sick > 0. { "sick" } else if p.grow_t > 0. { "levelup" }
+                else if p.mouth > 0.6 { "eat" } else if p.mouth > 0.05 { "chomp" } else if p.invuln > 1.2 { "hurt" } else if p.dash > 0. || p.speed > 0. { "dash" } else { "swim" };
+            let name = vecart::hero_frame(self.hero, p.tier, st, p.phase);
+            let len = plen(p.tier) * 1.12;
+            if p.speed > 0. || p.dash > 0. { for k in 1..4 { let off = p.vel * -0.03 * k as f32; vecart::draw(&name, p.pos + off, len, p.dir, p.tilt, 0.18, None, 1.); } }
+            let squash = if st == "eat" { 1.0 + (p.mouth - 0.6) * 0.15 } else { 1. };
+            vecart::draw(&name, p.pos, len, p.dir, p.tilt, if blink { 0.45 } else { 1. }, None, squash);
+            if self.p_talk.1 > 0. && !self.p_talk.0.is_empty() {
+                draw_speech_bubble(p.pos + vec2(0., -plen(p.tier) * 0.38 - 28.), &self.p_talk.0, (self.p_talk.1 * 2.).min(1.));
+            }
+        } else if p.dead <= 0. {
             let blink = p.invuln > 0. && (tm * 18.).sin() > 0.;
             let tint = if p.sick > 0. { Some(rgb(120, 220, 60)) } else if p.stung > 0. { Some(rgb(255, 150, 220)) } else { None };
             let hl = self.custom_look(self.hero, p.tier);
@@ -972,18 +1031,29 @@ impl Game {
     }
     fn draw_pickup(&self, k: &Pickup) {
         let p = k.pos; let tm = self.t;
+        if vecart::enabled() {
+            let name = match k.kind { 0 => "pk:pearl", 1 => "pk:star", 2 => "pk:speed", 3 => "pk:life", _ => "pk:freeze" };
+            let bob = (tm * 2. + k.ph).sin() * 3.;
+            if vecart::draw(name, p + vec2(0., bob), 48., 1., 0., 1., None, 1.) { return; }
+        }
         draw_circle(p.x, p.y, 22., Color::new(0.8, 0.95, 1., 0.18)); draw_circle_lines(p.x, p.y, 22., 2., Color::new(1., 1., 1., 0.7));
         draw_circle(p.x - 8., p.y - 9., 4., Color::new(1., 1., 1., 0.6));
         match k.kind {
             0 => { draw_circle(p.x, p.y, 10., rgb(245, 240, 255)); draw_circle(p.x - 3., p.y - 3., 3., WHITE); }
             1 => draw_star(p, 15., (tm + k.ph).sin() * 0.3, rgb(255, 170, 60)),
             2 => { let c = rgb(120, 255, 200); draw_triangle(p + vec2(-12., -9.), p + vec2(0., 0.), p + vec2(-12., 9.), c); draw_triangle(p + vec2(0., -9.), p + vec2(12., 0.), p + vec2(0., 9.), c); }
-            3 => { let mut lk = self.custom_look(self.hero, 1); lk.len = 26.; draw_fish_ex(p, 1., 0., tm * 6., 0., &lk, 1., None, self.custom_hat()); }
+            3 => { let mut lk = self.custom_look(self.hero, 1); lk.len = 26.; vhero(self.hero, 1, p, tm * 6., 0., &lk, 1., self.custom_hat()); }
             _ => { for i in 0..3 { let a = i as f32 * PI / 3. + tm; draw_line(p.x - a.cos() * 13., p.y - a.sin() * 13., p.x + a.cos() * 13., p.y + a.sin() * 13., 3., rgb(180, 230, 255)); } }
         }
     }
     fn draw_jelly(&self, j: &Jelly) {
-        let p = j.pos; let pulse = (j.ph * 3.).sin() * 0.12; let c = Color::new(1., 0.5, 0.85, 0.65);
+        let p = j.pos;
+        if vecart::enabled() {
+            let k = ((j.ph * 3.).rem_euclid(PI * 2.) / (PI * 2.) * 4.) as usize % 4;
+            let name = if self.theme == 3 { ["jellyd:0", "jellyd:1", "jellyd:2", "jellyd:3"][k] } else { ["jelly:0", "jelly:1", "jelly:2", "jelly:3"][k] };
+            if vecart::draw(name, p + vec2(0., 14.), 62., 1., 0., 1., None, 1.) { return; }
+        }
+        let pulse = (j.ph * 3.).sin() * 0.12; let c = Color::new(1., 0.5, 0.85, 0.65);
         for k in 0..5 { let x0 = p.x - 16. + k as f32 * 8.; let mut prev = vec2(x0, p.y);
             for s in 1..8 { let pt = vec2(x0 + (j.ph * 3. + s as f32 * 0.8 + k as f32).sin() * 5., p.y + s as f32 * 7.); draw_line(prev.x, prev.y, pt.x, pt.y, 2., wa(c, 0.8)); prev = pt; } }
         let mut pts = vec![]; for i in 0..=12 { let a = PI + i as f32 / 12. * PI; pts.push(vec2(p.x + a.cos() * 26. * (1. + pulse), p.y + a.sin() * 22. * (1. - pulse))); }
@@ -994,7 +1064,8 @@ impl Game {
         let shake = if b.state == 1 { vec2((tm * 60.).sin() * 4., 0.) } else { Vec2::ZERO };
         let tilt = if b.state == 4 { 0.5 } else { (b.vel.y / (b.vel.x.abs() + 150.)).atan() * 0.5 };
         let a = if b.state == 4 { alpha * (b.t / 2.6).clamp(0., 1.) } else { alpha };
-        draw_fish(b.pos + shake, b.dir, tilt, b.phase, b.mouth, &lk, a, if b.flash > 0. { Some(rgb(255, 80, 60)) } else { None });
+        let btint = if b.flash > 0. { Some(rgb(255, 80, 60)) } else { None };
+        vfish(if b.kind == 1 { 31 } else { 32 }, b.pos + shake, b.dir, tilt, b.phase, b.mouth, &lk, a, btint);
         if b.state == 3 { for k in 0..4 { let ang = tm * 3. + k as f32 * PI / 2.; draw_star(b.pos + vec2(ang.cos() * 50., -lk.len * lk.h * 0.6 + ang.sin() * 12.), 9., ang, rgb(255, 240, 120)); } }
         if b.state == 1 { text_c("!", b.pos.x, b.pos.y - lk.len * lk.h * 0.7, 70., rgb(255, 70, 60)); }
     }
@@ -1039,7 +1110,7 @@ impl Game {
         if vw < 820. {
             // Compact two-row HUD for portrait screens
             let mut lk = self.custom_look(self.hero, 1); lk.len = 28.;
-            draw_fish_ex(vec2(26., 22.), 1., 0., tm * 4., 0., &lk, 1., None, self.custom_hat());
+            vhero(self.hero, 2, vec2(26., 22.), tm * 4., 0., &lk, 1., self.custom_hat());
             text_l(&format!("x{}", self.lives.max(0)), 44., 30., 24., WHITE);
             let sc = format!("{}", self.score);
             let d = mtext(&sc, 28.);
@@ -1056,7 +1127,7 @@ impl Game {
                 let x = x0 + 12. + (gw - 24.) * at; let ok = full || self.p.tier as usize > i;
                 if i > 0 { draw_line(x0 + gw * at, 53., x0 + gw * at, 68., 2., rgb(60, 34, 14)); }
                 let mut lk = species_get(*spi).look; lk.len = [20., 25., 30.][i];
-                draw_fish(vec2(x, 42.), 1., 0., tm * 3. + i as f32, 0., &lk, if ok { 1. } else { 0.4 }, if ok { None } else { Some(rgb(60, 40, 40)) });
+                vfish(*spi, vec2(x, 42.), 1., 0., tm * 3. + i as f32, 0., &lk, if ok { 1. } else { 0.4 }, if ok { None } else { Some(rgb(60, 40, 40)) });
             }
             let x1 = x0 + gw + 18.;
             for (i, s) in letters.iter().enumerate() {
@@ -1067,7 +1138,7 @@ impl Game {
             if self.chomp_lvl > 0 { text_l(&format!("x{}", self.chomp_lvl + 1), x1 + 124., 61., 20., rgb(255, 220, 80)); }
         } else {
             let mut lk = self.custom_look(self.hero, 1); lk.len = 38.;
-            draw_fish_ex(vec2(34., 38.), 1., 0., tm * 4., 0., &lk, 1., None, self.custom_hat());
+            vhero(self.hero, 2, vec2(34., 38.), tm * 4., 0., &lk, 1., self.custom_hat());
             text_l(&format!("x{}", self.lives.max(0)), 58., 48., 32., WHITE);
             let x0 = 130.; let gw = (vw * 0.30).clamp(240., 440.);
             draw_rectangle(x0, 50., gw, 13., rgb(50, 28, 12));
@@ -1076,7 +1147,7 @@ impl Game {
                 let x = x0 + 18. + (gw - 36.) * at; let ok = full || self.p.tier as usize > i;
                 if i > 0 { draw_line(x0 + gw * at, 46., x0 + gw * at, 66., 3., rgb(60, 34, 14)); }
                 let mut lk = species_get(*spi).look; lk.len = [26., 34., 42.][i];
-                draw_fish(vec2(x, 26.), 1., 0., tm * 3. + i as f32, 0., &lk, if ok { 1. } else { 0.4 }, if ok { None } else { Some(rgb(60, 40, 40)) });
+                vfish(*spi, vec2(x, 26.), 1., 0., tm * 3. + i as f32, 0., &lk, if ok { 1. } else { 0.4 }, if ok { None } else { Some(rgb(60, 40, 40)) });
             }
             let x1 = x0 + gw + 26.;
             for (i, s) in letters.iter().enumerate() {
@@ -1135,7 +1206,7 @@ impl Game {
         }
         let px = self.p.pos.x - self.vw / 2.;
         let bubble_triplets: Vec<(f32, f32, f32)> = self.bubbles.iter().map(|b| (b.x, b.y, b.z)).collect();
-        draw_reef_bg(self.theme, px, self.vw, self.vh, self.t, self.floor_y(), &bubble_triplets);
+        if !(vecart::enabled() && vecart::draw_background(self.theme, px, self.vw, self.vh, self.t, self.floor_y(), &bubble_triplets)) { draw_reef_bg(self.theme, px, self.vw, self.vh, self.t, self.floor_y(), &bubble_triplets); }
         self.draw_world();
         if THEMES[self.theme].dark { self.draw_dark(); }
         for t in &self.texts { text_c(&t.s, t.pos.x, t.pos.y, t.size, wa(t.col, (t.life * 2.).min(1.))); }
@@ -1197,7 +1268,7 @@ impl Game {
             Scene::Menu => {
                 self.menu_ambient(dt);
                 self.draw_bg(0, (m.x - cx) * 0.5);
-                for f in &self.fish { draw_fish(f.pos, f.dir, 0., f.phase, 0., &species_get(f.sp).look, 1., None); }
+                for f in &self.fish { vfish(f.sp, f.pos, f.dir, 0., f.phase, 0., &species_get(f.sp).look, 1., None); }
                 let compact_h = vh < 620.;
                 let tm = self.t; let title = "CHOMP";
                 let size = if compact_h { 74. } else if vw < 700. { (vw * 0.16).clamp(64., 92.) } else { 104. };
@@ -1217,7 +1288,7 @@ impl Game {
                     let fx = cx + (h as f32 - (HEROES.len() - 1) as f32 * 0.5) * spread;
                     let fy = fish_y + (tm * 2. + h as f32).sin() * 5.;
                     if selected { draw_circle(fx, fy, lk.len * 0.52, Color::new(1.0, 0.9, 0.4, 0.18)); }
-                    draw_fish_ex(vec2(fx, fy), 1., 0., tm * 6. + h as f32, 0., &lk, alpha, None, if selected { self.custom_hat() } else { 0 });
+                    vhero(h, 2, vec2(fx, fy), tm * 6. + h as f32, 0., &lk, alpha, if selected { self.custom_hat() } else { 0 });
                 }
                 let has_cont = self.save.has_continue();
                 if compact_h {
@@ -1324,7 +1395,7 @@ impl Game {
                 let sel = self.map_sel.min(LEVELS.len() - 1);
                 let cur_l = LEVELS[sel];
                 self.draw_bg(cur_l.theme, (self.t * 10.).sin() * 25.);
-                for f in &self.fish { draw_fish(f.pos, f.dir, 0., f.phase, 0., &species_get(f.sp).look, 0.45, None); }
+                for f in &self.fish { vfish(f.sp, f.pos, f.dir, 0., f.phase, 0., &species_get(f.sp).look, 0.45, None); }
 
                 let portrait = vh > vw;
                 let compact_h = vh < 620.;
@@ -1457,7 +1528,7 @@ impl Game {
                 let mut hl = self.custom_look(cur_l.hero, 2);
                 hl.len = if compact_h { 44. } else { 54. };
                 let fpos = vec2(sp.x, sp.y - node_r - 22. + (self.t * 3.5).sin() * 4.);
-                draw_fish_ex(fpos, 1., 0., self.t * 6., 0., &hl, 1., None, self.custom_hat());
+                vhero(cur_l.hero, 2, fpos, self.t * 6., 0., &hl, 1., self.custom_hat());
 
                 // Bottom info & action bar
                 let card_w = (vw - 40.).min(720.);
@@ -1585,7 +1656,7 @@ impl Game {
             }
             Scene::Chapters => {
                 self.menu_ambient(dt); self.draw_bg(2, 0.);
-                for f in &self.fish { draw_fish(f.pos, f.dir, 0., f.phase, 0., &species_get(f.sp).look, 1., None); }
+                for f in &self.fish { vfish(f.sp, f.pos, f.dir, 0., f.phase, 0., &species_get(f.sp).look, 1., None); }
                 let compact_h = vh < 620.;
                 text_c("CHAPTERS", cx, if compact_h { 52. } else { 80. }, if compact_h { 48. } else { 64. }, rgb(255, 210, 60));
                 let cols = if vw < 680. { 2 } else if vw < 1100. { 3 } else { 4 };
@@ -1630,7 +1701,7 @@ impl Game {
                 let heroes: Vec<usize> = if victory { vec![0, 1, 2] } else { vec![hero] };
                 let fish_y = r.y + if compact { 105. } else { 150. };
                 for (i, h) in heroes.iter().enumerate() { let mut lk = hero_look(*h, 3); lk.len = if compact { 74. } else { 110. }; let x = cx + (i as f32 - (heroes.len() - 1) as f32 / 2.) * if compact { 110. } else { 150. };
-                    draw_fish(vec2(x, fish_y + (self.t * 2. + i as f32).sin() * 6.), 1., 0., self.t * 6., 0., &lk, 1., None); }
+                    vhero(*h, 3, vec2(x, fish_y + (self.t * 2. + i as f32).sin() * 6.), self.t * 6., 0., &lk, 1., 0); }
                 if !victory { let h = &HEROES[hero]; text_c(&format!("{} {}  -  Ability: {}", h.name, h.title, h.ab), cx, r.y + if compact { 160. } else { 225. }, if compact { 20. } else { 26. }, rgb(200, 240, 255)); }
                 let body_sz = if compact { 22. } else { 30. };
                 let line_h = if compact { 28. } else { 38. };
@@ -1687,7 +1758,7 @@ impl Game {
                     let y = panel.y + 104. + row as f32 * row_h;
                     if y + row_h > panel.y + panel.h - 62. { break; }
                     let mut lk = species_get(spi).look; lk.len = 34.;
-                    draw_fish(vec2(x + 24., y + 26.), 1., 0., self.t * 4. + spi as f32, 0., &lk, 1., None);
+                    vfish(spi, vec2(x + 24., y + 26.), 1., 0., self.t * 4. + spi as f32, 0., &lk, 1., None);
                     text_l(species_get(spi).common, x + 56., y + 24., 21., WHITE);
                     text_l(&format!("eaten {}", self.save.species_eaten[spi]), x + 56., y + 43., 16., rgb(180, 220, 240));
                     idx += 1;
@@ -1753,7 +1824,15 @@ impl Game {
                 y += step;
                 if self.button(if self.save.vibrate { "VIBRATION: ON" } else { "VIBRATION: OFF" }, Rect::new(bx, y, bw, bh), m, clicked) { self.save.vibrate = !self.save.vibrate; self.flush_save(); if self.save.vibrate { self.buzz(25); } }
                 y += step;
-                if self.button(if self.save.pixel_style { "VISUAL: PIXEL ART" } else { "VISUAL: CLASSIC" }, Rect::new(bx, y, bw, bh), m, clicked) { self.save.pixel_style = !self.save.pixel_style; self.flush_save(); }
+                let vis = if self.save.pixel_style { "VISUAL: PIXEL ART" } else if self.save.classic_art { "VISUAL: CLASSIC" } else { "VISUAL: GLOSSY CARTOON" };
+                if self.button(vis, Rect::new(bx, y, bw, bh), m, clicked) {
+                    // cycle glossy -> classic -> pixel -> glossy
+                    if self.save.pixel_style { self.save.pixel_style = false; self.save.classic_art = false; }
+                    else if self.save.classic_art { self.save.pixel_style = true; }
+                    else { self.save.classic_art = true; }
+                    vecart::set_enabled(!self.save.classic_art && !self.save.pixel_style);
+                    self.flush_save();
+                }
                 y += step;
                 if self.button(if self.save.joystick { "JOYSTICK: ON" } else { "JOYSTICK: OFF" }, Rect::new(bx, y, bw, bh), m, clicked) { self.save.joystick = !self.save.joystick; self.flush_save(); }
                 y += step;
@@ -1816,7 +1895,7 @@ impl Game {
             }
             Scene::Victory => {
                 self.menu_ambient(dt); self.draw_bg(0, 0.);
-                for f in &self.fish { draw_fish(f.pos, f.dir, 0., f.phase, 0., &species_get(f.sp).look, 1., None); }
+                for f in &self.fish { vfish(f.sp, f.pos, f.dir, 0., f.phase, 0., &species_get(f.sp).look, 1., None); }
                 text_c("THE END", cx, vh * 0.3, 92., rgb(255, 210, 60));
                 text_c(&format!("Final score: {}", self.score), cx, vh * 0.3 + 70., 40., WHITE);
                 text_c("Thanks for playing CHOMP!", cx, vh * 0.3 + 120., 30., rgb(200, 240, 255));

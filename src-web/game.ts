@@ -36,6 +36,7 @@ import {
 import { drawPixelBubbleSprite, drawReefBackground, SURFACE_Y, THEMES } from "./reef";
 import { FishLook, FishShape, getSpecies, pickSpeciesRandom, SPECIES, SPECIES_COUNT } from "./species";
 import { preloadAllSprites } from "./sprites";
+import { drawPopText, drawVec, setVectorArt, vecWanted } from "./vecart";
 
 const HUD_H = 68;
 const GOAL = 50;
@@ -429,6 +430,8 @@ interface PlayerState {
   dash: number;
   magnet: number;
   dead: number;
+  /** Jellyfish shock timer (drives the SHOCKED sprite state). */
+  shock: number;
 }
 
 interface FishEntity {
@@ -672,6 +675,7 @@ function heroLook(heroIdx: number, tier: number, growth = 0): FishLook {
     shape: hd.shape,
     variant: hd.variant,
     tier,
+    hero: hd.variant,
   };
 }
 
@@ -732,6 +736,8 @@ export class ChompGame {
   private lives = 3;
   private chomp = 0;
   private chompLvl = 0;
+  private levelUpT = 0;
+  private chompT = 0;
   private lastEat = 9;
   private ability = 0.35;
   private freeze = 0;
@@ -801,6 +807,7 @@ export class ChompGame {
 
     this.uiRoot = uiRoot;
     this.save = loadSave();
+    setVectorArt(!this.save.pixelArt);
     this.taHero = this.save.taHero;
     this.mapSel = continueLevel(this.save);
 
@@ -823,6 +830,7 @@ export class ChompGame {
       dash: 0,
       magnet: 0,
       dead: 0,
+      shock: 0,
     };
 
     for (let i = 0; i < 8; i++) {
@@ -1196,6 +1204,7 @@ export class ChompGame {
       dash: 0,
       magnet: 0,
       dead: 0,
+      shock: 0,
     };
     this.targetX = this.p.x;
     this.targetY = this.p.y;
@@ -1367,6 +1376,7 @@ export class ChompGame {
   private onEat(spi: number, x: number, y: number): void {
     const s = getSpecies(spi);
     this.p.mouth = 1;
+    this.chompT = 0.75;
     this.p.vx += this.p.dir * 55;
     if (s.tier >= 2) this.burst(x, y, 2, "rgba(230,246,250,0.55)", 70, 0);
     this.burst(x, y, 3, s.look.accent, 110, 1);
@@ -1429,6 +1439,7 @@ export class ChompGame {
     if (nt > this.p.tier) {
       this.p.tier = nt;
       this.say("YOU GREW!", "#8cffaa");
+      this.levelUpT = 1.2;
       this.sfx(SfxId.Powerup);
       this.p.invuln = Math.max(this.p.invuln, 1);
       this.burst(this.p.x, this.p.y, 16, "#ffffc8", 180, 2);
@@ -1687,6 +1698,9 @@ export class ChompGame {
     p.sick -= dt;
     p.stung -= dt;
     p.dash -= dt;
+    p.shock = Math.max(0, p.shock - dt);
+    this.levelUpT = Math.max(0, this.levelUpT - dt);
+    this.chompT = Math.max(0, this.chompT - dt);
     p.magnet -= dt;
 
     if (p.dead > 0) {
@@ -2070,6 +2084,7 @@ export class ChompGame {
         const dy = p.y - hit.y;
         const len = Math.hypot(dx, dy) || 1;
         p.stung = 1.3;
+        p.shock = 1.0;
         p.vx = (dx / len) * 350;
         p.vy = (dy / len) * 350;
         p.invuln = 1.6;
@@ -2518,6 +2533,10 @@ export class ChompGame {
     for (const mn of this.mines) {
       const wob = Math.sin(tm * 2 + mn.x) * 3;
       const my = mn.y + wob;
+      if (vecWanted()) {
+        const blinkV = mn.fuse < 5 ? Math.sin(tm * (14 - mn.fuse * 2)) > 0 : Math.sin(tm * 3) > 0;
+        if (drawVec(ctx, blinkV ? "mine:on" : "mine:off", mn.x, my, 62, 1, Math.sin(tm + mn.x) * 0.08)) continue;
+      }
       ctx.save();
       // 8 Directional Spikes
       ctx.fillStyle = "#384052";
@@ -2717,6 +2736,22 @@ export class ChompGame {
           );
         }
       }
+      const vstate =
+        p.shock > 0
+          ? "shocked"
+          : p.stung > 0 || p.invuln > 1.75
+            ? "hurt"
+            : p.sick > 0
+              ? "sick"
+              : this.levelUpT > 0
+                ? "levelup"
+                : p.mouth > 0.15
+                  ? "eat"
+                  : this.chompT > 0
+                    ? "chomp"
+                    : p.dash > 0
+                      ? "dash"
+                      : "swim";
       drawFish(
         ctx,
         { x: p.x, y: p.y },
@@ -2726,10 +2761,11 @@ export class ChompGame {
         p.mouth,
         lk,
         blink ? 0.5 : 1,
-        tint,
+        vecWanted() ? null : tint,
         p.turnScale,
         hurtMode,
-        hat
+        hat,
+        vstate
       );
       if (this.pTalk.t > 0 && this.pTalk.text) {
         drawSpeechBubble(
@@ -2740,6 +2776,12 @@ export class ChompGame {
           Math.min(1, this.pTalk.t * 2)
         );
       }
+    }
+
+    if (p.dead > 0 && vecWanted()) {
+      const k = 1 - p.dead / 1.6;
+      const lk = this.customLook(this.hero, p.tier, p.growth);
+      drawVec(ctx, `h:${HEROES[this.hero].variant}:${p.tier >= 3 ? "adult" : p.tier === 2 ? "sub" : "juv"}:ko`, p.x, p.y - k * 40, lk.len * 1.12, p.dir >= 0 ? 1 : -1, Math.PI * Math.min(1, k * 1.6), Math.max(0, 1 - k * 0.8));
     }
 
     // Pixel Particles
@@ -2780,6 +2822,12 @@ export class ChompGame {
 
     // World-space floating score texts
     for (const ft of this.texts) {
+      if (vecWanted()) {
+        const a = Math.min(1, ft.life * 2);
+        const pop = 1 + Math.max(0, ft.life - 0.9) * 2.5;
+        drawPopText(ctx, ft.s, ft.x, ft.y, ft.size * 1.05 * pop, ft.col, a);
+        continue;
+      }
       ctx.save();
       ctx.globalAlpha = Math.min(1, ft.life * 2);
       ctx.font = `700 ${Math.round(ft.size * 0.85)}px "Silkscreen", monospace`;
@@ -2793,6 +2841,11 @@ export class ChompGame {
   }
 
   private drawPickup(ctx: CanvasRenderingContext2D, k: PickupEntity): void {
+    if (vecWanted()) {
+      const nm = ["pk:pearl", "pk:star", "pk:speed", "pk:life", "pk:freeze"][k.kind] ?? "pk:pearl";
+      const bob = Math.sin(this.t * 2.4 + k.ph) * 3;
+      if (drawVec(ctx, nm, k.x, k.y + bob, 50 + Math.sin(this.t * 4 + k.ph) * 1.5)) return;
+    }
     ctx.save();
     ctx.imageSmoothingEnabled = false;
     // Soft low-key pixel bubble ring
@@ -2837,6 +2890,11 @@ export class ChompGame {
   private jellySprites: HTMLCanvasElement[] = [];
 
   private drawJelly(ctx: CanvasRenderingContext2D, j: JellyEntity): void {
+    if (vecWanted()) {
+      const fr = Math.floor((((j.ph * 1.5) % 1) + 1) % 1 * 4) % 4;
+      const deep = (THEMES[this.theme]?.kind ?? 0) === 3;
+      if (drawVec(ctx, `${deep ? "jellyd" : "jelly"}:${fr}`, j.x, j.y + 10, 78)) return;
+    }
     if (this.jellySprites.length === 0) {
       for (let f = 0; f < 6; f++) {
         const pulse = Math.sin((f / 6) * Math.PI * 2) * 0.14;
@@ -4533,6 +4591,14 @@ export class ChompGame {
         volRow.appendChild(vc);
         list.appendChild(volRow);
 
+        list.appendChild(
+          this.makeBtn(`Visual: ${this.save.pixelArt ? "16-bit Pixel" : "Glossy Cartoon"}`, "", () => {
+            this.save.pixelArt = !this.save.pixelArt;
+            setVectorArt(!this.save.pixelArt);
+            this.flushSave();
+            this.renderUi();
+          })
+        );
         list.appendChild(
           this.makeBtn(`On-Screen Joystick: ${this.save.joystick ? "ON" : "OFF"}`, "", () => {
             this.save.joystick = !this.save.joystick;

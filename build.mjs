@@ -20,6 +20,17 @@ if (fs.existsSync(assetsSrc)) {
   }
 }
 
+// Glossy vector art atlas + backgrounds (built by art-samples/tools/build_atlas.py + make_bgs.py)
+const vecSrc = path.resolve("public/assets/vector");
+const vecDst = path.join(outDir, "assets/vector");
+if (fs.existsSync(vecSrc)) {
+  fs.rmSync(vecDst, { recursive: true, force: true });
+  fs.mkdirSync(vecDst, { recursive: true });
+  for (const file of fs.readdirSync(vecSrc)) {
+    fs.copyFileSync(path.join(vecSrc, file), path.join(vecDst, file));
+  }
+}
+
 await esbuild.build({
   entryPoints: ["src-web/main.ts"],
   bundle: true,

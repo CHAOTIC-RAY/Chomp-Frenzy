@@ -1,4 +1,5 @@
 import { FishLook, FishShape } from "./species";
+import { drawVec, hasFrame, heroStage, swimFrame, vecWanted } from "./vecart";
 import {
   CleanSprite,
   getCleanSprite,
@@ -1975,8 +1976,32 @@ export function drawFish(
   tint: string | null = null,
   turnScale = 1,
   hurtMode: HurtVisualMode = "none",
-  hat = 0
+  hat = 0,
+  state?: string
 ): void {
+  if (vecWanted()) {
+    const open = mouth > 0.15;
+    let name: string;
+    if (lk.hero) {
+      let st = state ?? (open ? "eat" : "swim");
+      if (st === "swim") st = "swim" + swimFrame(phase);
+      name = `h:${lk.hero}:${heroStage(lk.tier ?? 1)}:${st}`;
+    } else {
+      let v = lk.variant;
+      if (v === "intruder_boss") v = lk.body === "#9ee628" ? "intruder_charge" : "intruder";
+      name = `f:${v}:${open ? "eat" : "swim" + swimFrame(phase)}`;
+    }
+    if (hasFrame(name)) {
+      const bobY = Math.sin(phase * 1.4) * Math.min(2.2, lk.len * 0.025);
+      const clampedTilt = Math.max(-0.3, Math.min(0.3, tilt));
+      const sq = Math.max(0.25, Math.abs(turnScale));
+      const vtint = hurtMode === "flash" ? "#ffffff" : tint;
+      if (drawVec(ctx, name, pos.x, pos.y + bobY, lk.len * 1.12, dir, clampedTilt, alpha, vtint, sq, 1)) {
+        if (hat > 0) drawPixelHat(ctx, pos, dir, tilt, lk, alpha, phase, turnScale, hat);
+        return;
+      }
+    }
+  }
   // Quantize swim animation to 8 crisp 16-bit frames
   const normPhase = ((phase % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
   const animFrame = Math.floor((normPhase / (Math.PI * 2)) * 8) & 7;
@@ -2118,6 +2143,10 @@ export function drawMermaid(
   tm: number,
   celebrating = false
 ): void {
+  if (vecWanted()) {
+    const nm = celebrating ? "mermaid:throw" : `mermaid:${Math.floor(Math.abs(phase * 1.4)) % 2}`;
+    if (drawVec(ctx, nm, x, y + Math.sin(tm * 2) * 3, 118, dir)) return;
+  }
   ctx.save();
   ctx.imageSmoothingEnabled = false;
   // Soft cyan pearl aura
@@ -2395,6 +2424,7 @@ export function drawShrinkShroom(
   r = 13,
   tm = 0
 ): void {
+  if (vecWanted() && drawVec(ctx, "shroom", x, y + Math.sin(tm * 3.2 + x * 0.1) * 3.5, r * 4.2)) return;
   ctx.save();
   ctx.imageSmoothingEnabled = false;
   const bobY = Math.sin(tm * 3.2 + x * 0.1) * 3.5;
@@ -2495,6 +2525,7 @@ export function drawPixelPearl(
   radius = 8,
   tint: "white" | "gold" | "pink" = "white"
 ): void {
+  if (vecWanted() && drawVec(ctx, "pearl", x, y, radius * 5.2)) return;
   const r = Math.max(5, Math.round(radius));
   const key = `${r}|${tint}`;
   let spr = pearlCache.get(key);
@@ -2561,6 +2592,10 @@ export function drawPixelClam(
   hasPearl: boolean,
   tm: number
 ): void {
+  if (vecWanted()) {
+    const nm = open < 0.08 ? "clam:closed" : open < 0.7 ? "clam:half" : hasPearl ? "clam:openp" : "clam:open";
+    if (drawVec(ctx, nm, x, floorY - 22, 104)) return;
+  }
   if (!clamBottomSpr) {
     clamBottomSpr = createOutlinedPixelSprite(40, 18, (g) => {
       const cx = 20;
