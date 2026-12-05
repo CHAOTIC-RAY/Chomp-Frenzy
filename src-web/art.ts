@@ -1994,7 +1994,7 @@ export function drawFish(
     if (hasFrame(name)) {
       const bobY = Math.sin(phase * 1.4) * Math.min(2.2, lk.len * 0.025);
       const clampedTilt = Math.max(-0.3, Math.min(0.3, tilt));
-      const sq = Math.max(0.25, Math.abs(turnScale));
+      const sq = 0.6 + 0.4 * Math.min(1, Math.abs(turnScale));
       const vtint = hurtMode === "flash" ? "#ffffff" : tint;
       if (drawVec(ctx, name, pos.x, pos.y + bobY, lk.len * 1.12, dir, clampedTilt, alpha, vtint, sq, 1)) {
         if (hat > 0) drawPixelHat(ctx, pos, dir, tilt, lk, alpha, phase, turnScale, hat);

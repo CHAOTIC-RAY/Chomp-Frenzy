@@ -94,6 +94,14 @@ export function drawVec(
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
   ctx.translate(x, y);
+  // The phone layout draws the world with a non-uniform scale; undo it locally so sprites keep their proportions.
+  const t = ctx.getTransform();
+  const wx = Math.hypot(t.a, t.b);
+  const wy = Math.hypot(t.c, t.d);
+  if (wx > 0 && wy > 0 && Math.abs(wx - wy) > 0.01 * wy) {
+    const u = Math.sqrt(wx * wy);
+    ctx.scale(u / wx, u / wy);
+  }
   ctx.scale((dir >= 0 ? 1 : -1) * sx, sy);
   if (rot) ctx.rotate(rot);
   ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
