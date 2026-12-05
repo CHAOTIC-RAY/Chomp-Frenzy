@@ -1,3 +1,4 @@
+#![allow(clippy::too_many_arguments)]
 // CHOMP - an original fish-eating arcade game. All art is procedural, all sounds synthesized.
 mod art;
 mod persist;
@@ -655,7 +656,10 @@ impl Game {
                     p.pos = vec2(vw / 2., HUD_H + 80.); p.vel = Vec2::ZERO; p.invuln = 3.; self.target = p.pos;
                 }
             } else {
-                let mut maxs: f32 = 440.; if p.speed > 0. { maxs *= 1.45; } if p.dash > 0. { maxs *= 2.4; } if p.sick > 0. { maxs *= 0.55; }
+                let mut maxs: f32 = 440.;
+                if p.speed > 0. { maxs *= 1.45; }
+                if p.dash > 0. { maxs *= 2.4; }
+                if p.sick > 0. { maxs *= 0.55; }
                 if p.stung > 0. { p.vel *= 1. - (dt * 3.).min(1.); } else {
                     let mut desired = if let Some(sv) = stick_vec {
                         sv * maxs
@@ -1612,7 +1616,7 @@ impl Game {
             Scene::Story => {
                 let victory = self.pending >= LEVELS.len();
                 let endless_intro = self.endless_mode && self.pending == 0;
-                let th = if victory { 0 } else if endless_intro { 0 } else { LEVELS[self.pending].theme };
+                let th = if victory || endless_intro { 0 } else { LEVELS[self.pending].theme };
                 self.draw_bg(th, (self.t * 20.).sin() * 50.);
                 let text = if victory { VICTORY } else if endless_intro { ENDLESS_LEVEL.story } else { LEVELS[self.pending].story };
                 let mut it = text.splitn(2, '|'); let mut title = it.next().unwrap_or("").to_string(); let body = it.next().unwrap_or("");
@@ -1667,7 +1671,7 @@ impl Game {
                 self.draw_play(); self.set_cam();
                 draw_rectangle(0., 0., vw, vh, Color::new(0., 0., 0., 0.55));
                 let cols = if vw < 680. { 1 } else { 2 }; let row_h = 52.; let found = (0..SPECIES_COUNT).filter(|i| (self.save.discovered >> i) & 1 == 1).count();
-                let rows = ((found + cols - 1) / cols).max(1);
+                let rows = found.div_ceil(cols).max(1);
                 let pw = (vw - 32.).min(840.);
                 let ph = (rows as f32 * row_h + 150.).min(vh - 48.);
                 let panel = Rect::new(cx - pw / 2., vh / 2. - ph / 2., pw, ph);

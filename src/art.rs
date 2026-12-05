@@ -386,7 +386,7 @@ fn render_fish_3d_texture(lk: &Look) -> Texture2D {
 
                 // Ventral fin
                 let v_top = if lk.style == 5 { 1.62 } else { 1.32 };
-                if fx >= -0.35 && fx <= 0.10 && fy > 0.3 {
+                if (-0.35..=0.10).contains(&fx) && fy > 0.3 {
                     let u = (fx + 0.35) / 0.45;
                     let arch = (u * PI).sin().powf(0.8);
                     let bot_y = 0.78 + (v_top - 0.78) * arch;
@@ -494,7 +494,7 @@ fn render_pec_3d_texture(lk: &Look) -> Texture2D {
             let center_v = u * 0.32;
             let half_v = (0.18 + 0.62 * (u * PI).sin().powf(0.7)).max(0.05);
             let d = (v - center_v).abs() / half_v;
-            if d <= 1.02 && u >= 0.06 && u <= 0.94 {
+            if d <= 1.02 && (0.06..=0.94).contains(&u) {
                 let aa = (1.0 - smoothstep(0.88, 1.02, d))
                     .min(smoothstep(0.06, 0.16, u))
                     .min(1.0 - smoothstep(0.84, 0.94, u));

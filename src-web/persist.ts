@@ -251,6 +251,36 @@ function parseLegacyRustSave(text: string): SaveData | null {
   return d;
 }
 
+/** Clamp numeric fields so a corrupt/hand-edited save can never feed NaN/huge values into the game. */
+function sanitizeSave(d: SaveData, def: SaveData): void {
+  const num = (v: unknown, lo: number, hi: number, fb: number): number => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fb;
+  };
+  d.volume = num(d.volume, 0, 100, def.volume);
+  d.joyScale = num(d.joyScale, 0.7, 1.5, 1);
+  d.abScale = num(d.abScale, 0.7, 1.5, 1);
+  d.joyPosX = num(d.joyPosX, -600, 600, 0);
+  d.joyPosY = num(d.joyPosY, -600, 600, 0);
+  d.abPosX = num(d.abPosX, -600, 600, 0);
+  d.abPosY = num(d.abPosY, -600, 600, 0);
+  d.storyFurthest = Math.floor(num(d.storyFurthest, 0, N_LEVELS, 0));
+  d.storyCleared = Math.floor(num(d.storyCleared, 0, N_LEVELS, 0));
+  d.taHero = Math.floor(num(d.taHero, 0, N_HEROES - 1, 0));
+  d.heroes = Math.floor(num(d.heroes, 1, (1 << N_HEROES) - 1, 1)) | 1;
+  d.fishEaten = Math.max(0, Math.floor(num(d.fishEaten, 0, 1e12, 0)));
+  d.playTime = num(d.playTime, 0, 1e12, 0);
+  d.bossesBeaten = Math.floor(num(d.bossesBeaten, 0, 1e6, 0));
+  d.levelBest = d.levelBest.map((v) => num(v, 0, 1e12, 0));
+  d.levelStars = d.levelStars.map((v) => Math.floor(num(v, 0, 3, 0)));
+  d.speciesEaten = d.speciesEaten.map((v) => Math.floor(num(v, 0, 1e9, 0)));
+  d.taBoard = d.taBoard.map((e) => ({ score: num(e?.score, 0, 1e12, 0), at: num(e?.at, 0, 1e12, 0) }));
+  d.endlessBoard = d.endlessBoard.map((e) => ({ score: num(e?.score, 0, 1e12, 0), at: num(e?.at, 0, 1e12, 0) }));
+  d.discoveredIds = d.discoveredIds.filter((i) => Number.isInteger(i) && i >= 0 && i < SPECIES_COUNT);
+  d.sound = d.sound !== false;
+  d.music = d.music !== false;
+}
+
 export function loadSave(): SaveData {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
@@ -283,6 +313,7 @@ export function loadSave(): SaveData {
         heroStyle: Math.max(0, Number(parsed.heroStyle) || 0) % 4,
         heroHat: Math.max(0, Number(parsed.heroHat) || 0) % 6,
       };
+      sanitizeSave(merged, def);
       unlockHeroesForProgress(merged);
       return merged;
     }
