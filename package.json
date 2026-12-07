@@ -1,20 +1,14 @@
 {
-  "name": "chomp",
+  "name": "chomp-reef-adventure",
   "version": "1.0.0",
-  "description": "CHOMP — Maldivian reef arcade game",
-  "main": "server.js",
-  "type": "module",
+  "private": true,
+  "description": "CHOMP! - Underwater survival and growth arcade game",
   "scripts": {
-    "dev": "node build.mjs && node server.js",
-    "start": "node server.js",
-    "build": "npx tsc --noEmit && node build.mjs",
-    "lint": "npx tsc --noEmit && node -c server.js build.mjs"
+    "build": "esbuild src/main.ts --bundle --format=iife --outfile=dist/bundle.js --external:phaser --define:global=window && echo 'Static build ready in project root (index.html, dist/bundle.js, assets/)'",
+    "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "typescript": "^7.0.2",
-    "wrangler": "^4.170.0"
-  },
-  "dependencies": {
-    "express": "^5.3.0"
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.0"
   }
 }

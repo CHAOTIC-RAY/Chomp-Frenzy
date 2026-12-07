@@ -1,4 +1,4 @@
-name: Deploy Cloudflare Worker
+﻿name: Deploy Cloudflare Worker
 
 on:
   push:
@@ -22,13 +22,6 @@ jobs:
           else
             echo "configured=true" >> "$GITHUB_OUTPUT"
           fi
-      - uses: dtolnay/rust-toolchain@stable
-        if: steps.cf.outputs.configured == 'true'
-        with:
-          targets: wasm32-unknown-unknown
-      - name: Build WASM
-        if: steps.cf.outputs.configured == 'true'
-        run: ./scripts/build-wasm.sh
       - name: Deploy Worker
         if: steps.cf.outputs.configured == 'true'
         uses: cloudflare/wrangler-action@v3

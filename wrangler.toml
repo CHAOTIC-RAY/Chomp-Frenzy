@@ -1,7 +1,7 @@
-name = "reef-rampage"
+﻿name = "chomp"
 compatibility_date = "2025-01-01"
 workers_dev = true
 
 [assets]
-directory = "./web-release"
+directory = "."
 not_found_handling = "single-page-application"

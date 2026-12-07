@@ -1,0 +1,12 @@
+﻿.git
+.github
+.gitignore
+.assetsignore
+node_modules
+src
+pillowfort
+package.json
+package-lock.json
+tsconfig.json
+wrangler.toml
+LICENSES.txt

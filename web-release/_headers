@@ -1,9 +1,0 @@
-/*
-  Cache-Control: public, max-age=60, must-revalidate
-
-/reef.wasm
-  Cache-Control: no-cache, no-store, must-revalidate
-  Content-Type: application/wasm
-
-/index.html
-  Cache-Control: no-cache, no-store, must-revalidate
