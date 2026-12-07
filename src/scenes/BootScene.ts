@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { getGameDpr } from '../main';
 
 export class BootScene extends Phaser.Scene {
   constructor() {
@@ -7,25 +8,30 @@ export class BootScene extends Phaser.Scene {
 
   public preload(): void {
     const { width, height } = this.scale;
+    const dpr = getGameDpr();
     const bg = this.add.rectangle(width / 2, height / 2, width, height, 0x0b6b8f);
+    const barW = 280 * dpr;
+    const barH = 22 * dpr;
     const barBg = this.add
-      .rectangle(width / 2, height / 2 + 24, 280, 22, 0x062f47)
-      .setStrokeStyle(4, 0x041e30);
+      .rectangle(width / 2, height / 2 + 24 * dpr, barW, barH, 0x062f47)
+      .setStrokeStyle(4 * dpr, 0x041e30);
     const barFill = this.add
-      .rectangle(width / 2 - 134, height / 2 + 24, 4, 14, 0xffd84d)
+      .rectangle(width / 2 - 134 * dpr, height / 2 + 24 * dpr, 4 * dpr, 14 * dpr, 0xffd84d)
       .setOrigin(0, 0.5);
     const title = this.add
-      .text(width / 2, height / 2 - 22, 'CHOMP!', {
+      .text(width / 2, height / 2 - 22 * dpr, 'CHOMP!', {
         fontFamily: 'LilitaOne, sans-serif',
         fontSize: '44px',
         color: '#FFE047',
         stroke: '#0B2340',
         strokeThickness: 8,
       })
-      .setOrigin(0.5);
+      .setOrigin(0.5)
+      .setResolution(dpr)
+      .setScale(dpr);
 
     this.load.on('progress', (val: number) => {
-      barFill.width = Math.max(4, 268 * val);
+      barFill.width = Math.max(4 * dpr, 268 * dpr * val);
     });
     this.load.once('complete', () => {
       bg.destroy();

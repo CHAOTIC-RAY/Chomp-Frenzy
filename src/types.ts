@@ -260,6 +260,21 @@ export interface EvolutionBonuses {
   bonusMaxLives: number;
 }
 
+export type TouchControlsMode = 'auto' | 'always' | 'off';
+
+export type GraphicsQualityMode = 'auto' | 'high' | 'fast';
+
+export interface PlayerSettings {
+  touchMode: TouchControlsMode;
+  joystickX: number | null;
+  joystickY: number | null;
+  dashX: number | null;
+  dashY: number | null;
+  controlsScale: number;
+  cameraZoomScale: number;
+  qualityMode: GraphicsQualityMode;
+}
+
 export interface SaveData {
   schemaVersion: number;
   highScore: number;
@@ -278,6 +293,7 @@ export interface SaveData {
   discoveredVariants: number[]; // dexNumber (15..1118) for procedural rigged species
   unlockedEvolutions: string[];
   activeEvolutionForm: string;
+  settings?: PlayerSettings;
 }
 
 export interface GameStateSnapshot {
@@ -359,6 +375,8 @@ export interface GameHandle {
   closeFishDex(): void;
   openEvolution?: () => void;
   closeEvolution?: () => void;
+  openSettings?: () => void;
+  closeSettings?: () => void;
   unlockEvolutionTest?: (nodeId: string) => boolean;
   addGrowthPearlsTest?: (amount: number) => void;
   setTouchControlsVisible?: (visible: boolean) => void;

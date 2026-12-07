@@ -1,0 +1,1 @@
+/app/applet/rust/chomp_engine/target/wasm32-unknown-unknown/release/chomp_engine.wasm: /app/applet/rust/chomp_engine/src/lib.rs /app/applet/rust/chomp_engine/src/raster.rs /app/applet/rust/chomp_engine/src/seabed.rs /app/applet/rust/chomp_engine/src/sim.rs /app/applet/rust/chomp_engine/src/world.rs

@@ -5,7 +5,7 @@ import {
   isValidEvolutionId,
 } from './evolutionTree';
 import { TOTAL_FISH_SPECIES } from './fishCatalog';
-import { FishKind, SaveData } from './types';
+import { FishKind, GraphicsQualityMode, PlayerSettings, SaveData, TouchControlsMode } from './types';
 
 const STORAGE_KEY = 'chomp_records_v1';
 const memoryFallback = new Map<string, string>();
@@ -13,6 +13,17 @@ const memoryFallback = new Map<string, string>();
 const BASE_OWNED_ITEMS = ['skin_cadet', 'hat_none', 'trail_bubbles'];
 const BASE_DISCOVERED_FISH: FishKind[] = ['minnow', 'clownfish'];
 const BASE_UNLOCKED_EVOLUTIONS: string[] = [EVOLUTION_ROOT_ID];
+
+export const DEFAULT_SETTINGS: PlayerSettings = {
+  touchMode: 'auto',
+  joystickX: null,
+  joystickY: null,
+  dashX: null,
+  dashY: null,
+  controlsScale: 1,
+  cameraZoomScale: 1,
+  qualityMode: 'auto',
+};
 
 export const DEFAULT_SAVE: SaveData = {
   schemaVersion: 6,
@@ -32,6 +43,7 @@ export const DEFAULT_SAVE: SaveData = {
   discoveredVariants: [],
   unlockedEvolutions: [...BASE_UNLOCKED_EVOLUTIONS],
   activeEvolutionForm: EVOLUTION_ROOT_ID,
+  settings: { ...DEFAULT_SETTINGS },
 };
 
 function readLocalFallback(key: string): unknown | null {
@@ -125,6 +137,44 @@ function sanitizeUnlockedEvolutions(input: unknown): string[] {
   return Array.from(set);
 }
 
+function sanitizeCoord(val: unknown): number | null {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return null;
+  return Math.max(0.06, Math.min(0.94, val));
+}
+
+export function sanitizeSettings(input: unknown): PlayerSettings {
+  if (!input || typeof input !== 'object') {
+    return { ...DEFAULT_SETTINGS };
+  }
+  const obj = input as Record<string, unknown>;
+  const touchMode: TouchControlsMode =
+    obj.touchMode === 'always' || obj.touchMode === 'off' || obj.touchMode === 'auto'
+      ? obj.touchMode
+      : 'auto';
+  const controlsScale =
+    typeof obj.controlsScale === 'number' && Number.isFinite(obj.controlsScale)
+      ? Math.max(0.75, Math.min(1.35, obj.controlsScale))
+      : 1;
+  const cameraZoomScale =
+    typeof obj.cameraZoomScale === 'number' && Number.isFinite(obj.cameraZoomScale)
+      ? Math.max(0.75, Math.min(1.25, obj.cameraZoomScale))
+      : 1;
+  const qualityMode: GraphicsQualityMode =
+    obj.qualityMode === 'high' || obj.qualityMode === 'fast' || obj.qualityMode === 'auto'
+      ? obj.qualityMode
+      : 'auto';
+  return {
+    touchMode,
+    joystickX: sanitizeCoord(obj.joystickX),
+    joystickY: sanitizeCoord(obj.joystickY),
+    dashX: sanitizeCoord(obj.dashX),
+    dashY: sanitizeCoord(obj.dashY),
+    controlsScale,
+    cameraZoomScale,
+    qualityMode,
+  };
+}
+
 export async function loadSaveData(): Promise<SaveData> {
   const storage = window.pillowfort?.storage;
   let raw: unknown = null;
@@ -151,6 +201,7 @@ export async function loadSaveData(): Promise<SaveData> {
       discoveredVariants: [],
       unlockedEvolutions: [...BASE_UNLOCKED_EVOLUTIONS],
       activeEvolutionForm: EVOLUTION_ROOT_ID,
+      settings: { ...DEFAULT_SETTINGS },
     };
   }
   const obj = raw as Record<string, unknown>;
@@ -213,6 +264,7 @@ export async function loadSaveData(): Promise<SaveData> {
     discoveredVariants: sanitizeDiscoveredVariants(obj.discoveredVariants),
     unlockedEvolutions,
     activeEvolutionForm,
+    settings: sanitizeSettings(obj.settings),
   };
 }
 
