@@ -250,4 +250,7 @@ Targeted fixes for mobile portrait UI scaling/overlaps, camera zoom preservation
 ### 11.4 Git Hygiene & Diff Reduction (`.gitignore`)
 - Added `rust/chomp_engine/target/`, `.aistudio/`, and `public/assets/aistudio/` to `.gitignore` so Rust build artifacts, editor internals, and chat screenshot uploads do not pollute Git status or cause "too many changes" errors when syncing with GitHub.
 
+### 11.5 Cloudflare Build Trigger (`.cf-build`)
+- Added an empty `.cf-build` file in the repository root (and listed it in `.assetsignore` so it is excluded from static Worker assets) to allow triggering a fresh Cloudflare build commit cleanly.
+
 

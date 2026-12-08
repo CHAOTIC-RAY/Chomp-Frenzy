@@ -1,4 +1,4 @@
-﻿.git
+.git
 .github
 .gitignore
 .assetsignore
@@ -17,3 +17,4 @@ build.mjs
 bun.lock
 server.js
 public
+.cf-build
