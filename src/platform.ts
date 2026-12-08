@@ -30,6 +30,17 @@ export function applyFishName(text: string, fishName: string): string {
     .replace(/\bPip\b/g, name);
 }
 
+export const DEFAULT_SETTINGS: PlayerSettings = {
+  touchMode: 'auto',
+  joystickX: null,
+  joystickY: null,
+  dashX: null,
+  dashY: null,
+  controlsScale: 1,
+  cameraZoomScale: 1,
+  qualityMode: 'auto',
+};
+
 export const DEFAULT_SAVE: SaveData = {
   schemaVersion: 7,
   highScore: 0,
@@ -49,13 +60,7 @@ export const DEFAULT_SAVE: SaveData = {
   unlockedEvolutions: [...BASE_UNLOCKED_EVOLUTIONS],
   activeEvolutionForm: EVOLUTION_ROOT_ID,
   fishName: DEFAULT_FISH_NAME,
-  leftHanded: false,
-  joyScale: 1.0,
-  joyPosX: 0,
-  joyPosY: 0,
-  abScale: 1.0,
-  abPosX: 0,
-  abPosY: 0,
+  settings: { ...DEFAULT_SETTINGS },
 };
 
 function readLocalFallback(key: string): unknown | null {
@@ -253,31 +258,7 @@ export async function loadSaveData(): Promise<SaveData> {
       typeof obj.endlessBestWave === 'number' && Number.isFinite(obj.endlessBestWave)
         ? Math.max(0, Math.floor(obj.endlessBestWave))
         : 0,
-    leftHanded: typeof obj.leftHanded === 'boolean' ? obj.leftHanded : false,
-    joyScale:
-      typeof obj.joyScale === 'number' && Number.isFinite(obj.joyScale)
-        ? Math.max(0.7, Math.min(1.5, obj.joyScale))
-        : 1.0,
-    joyPosX:
-      typeof obj.joyPosX === 'number' && Number.isFinite(obj.joyPosX)
-        ? Math.max(-180, Math.min(180, Math.round(obj.joyPosX)))
-        : 0,
-    joyPosY:
-      typeof obj.joyPosY === 'number' && Number.isFinite(obj.joyPosY)
-        ? Math.max(-180, Math.min(180, Math.round(obj.joyPosY)))
-        : 0,
-    abScale:
-      typeof obj.abScale === 'number' && Number.isFinite(obj.abScale)
-        ? Math.max(0.7, Math.min(1.5, obj.abScale))
-        : 1.0,
-    abPosX:
-      typeof obj.abPosX === 'number' && Number.isFinite(obj.abPosX)
-        ? Math.max(-180, Math.min(180, Math.round(obj.abPosX)))
-        : 0,
-    abPosY:
-      typeof obj.abPosY === 'number' && Number.isFinite(obj.abPosY)
-        ? Math.max(-180, Math.min(180, Math.round(obj.abPosY)))
-        : 0,
+    settings: sanitizeSettings(obj.settings),
   };
 }
 

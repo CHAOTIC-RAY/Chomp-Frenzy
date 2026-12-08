@@ -380,13 +380,7 @@ export interface SaveData {
   dailyBestScore?: number;
   endlessHighScore?: number;
   endlessBestWave?: number;
-  leftHanded?: boolean;
-  joyScale?: number;
-  joyPosX?: number;
-  joyPosY?: number;
-  abScale?: number;
-  abPosX?: number;
-  abPosY?: number;
+  settings?: PlayerSettings;
 }
 
 export interface GameStateSnapshot {
@@ -486,6 +480,8 @@ export interface GameHandle {
   openDaily?: () => void;
   closeDaily?: () => void;
   setFishName?: (name: string) => void;
+  openSettings?: () => void;
+  closeSettings?: () => void;
   unlockEvolutionTest?: (nodeId: string) => boolean;
   addGrowthPearlsTest?: (amount: number) => void;
   setTouchControlsVisible?: (visible: boolean) => void;

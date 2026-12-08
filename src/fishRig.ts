@@ -151,10 +151,31 @@ const SLOT_H = 256;
 const ATLAS_COLS = 4;
 const ATLAS_ROWS = 8;
 const MAX_SLOTS = ATLAS_COLS * ATLAS_ROWS; // 32 concurrent species per atlas
-const ATLAS_W = SLOT_W * ATLAS_COLS; // 2048
-const ATLAS_H = SLOT_H * ATLAS_ROWS; // 2048
-const SUPERSAMPLE = 2;
 const SHARED_ATLAS_KEY = 'rig_fish_shared_atlas_v7';
+
+let activeSupersample = 2;
+
+export function configureFishRigAtlas(lowMem: boolean): void {
+  const nextSample = lowMem ? 1 : 2;
+  if (nextSample === activeSupersample) return;
+  // Only change before atlas texture is created so frame coordinates remain consistent
+  if (speciesToSlot.size === 0) {
+    activeSupersample = nextSample;
+  }
+}
+
+function getAtlasDims() {
+  const unit = activeSupersample / 2; // 1 for 2x, 0.5 for 1x
+  const slotW = Math.round(512 * unit);
+  const slotH = Math.round(256 * unit);
+  return {
+    unit,
+    slotW,
+    slotH,
+    atlasW: slotW * ATLAS_COLS,
+    atlasH: slotH * ATLAS_ROWS,
+  };
+}
 
 interface AtlasSlot {
   speciesId: string;

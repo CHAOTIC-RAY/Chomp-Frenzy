@@ -5,12 +5,9 @@
   var __getOwnPropNames = Object.getOwnPropertyNames;
   var __getProtoOf = Object.getPrototypeOf;
   var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __require = /* @__PURE__ */ ((x) => typeof require !== "undefined" ? require : typeof Proxy !== "undefined" ? new Proxy(x, {
-    get: (a, b) => (typeof require !== "undefined" ? require : a)[b]
-  }) : x)(function(x) {
-    if (typeof require !== "undefined") return require.apply(this, arguments);
-    throw Error('Dynamic require of "' + x + '" is not supported');
-  });
+  var __commonJS = (cb, mod) => function __require() {
+    return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
+  };
   var __copyProps = (to, from, except, desc) => {
     if (from && typeof from === "object" || typeof from === "function") {
       for (let key of __getOwnPropNames(from))
@@ -28,29 +25,39 @@
     mod
   ));
 
+  // phaser-global:phaser
+  var require_phaser = __commonJS({
+    "phaser-global:phaser"(exports, module) {
+      module.exports = window.Phaser;
+    }
+  });
+
   // src/main.ts
-  var import_phaser8 = __toESM(__require("phaser"));
+  var import_phaser8 = __toESM(require_phaser());
 
   // src/scenes/BootScene.ts
-  var import_phaser = __toESM(__require("phaser"));
+  var import_phaser = __toESM(require_phaser());
   var BootScene = class extends import_phaser.default.Scene {
     constructor() {
       super("BootScene");
     }
     preload() {
       const { width, height } = this.scale;
+      const dpr = getGameDpr();
       const bg = this.add.rectangle(width / 2, height / 2, width, height, 748431);
-      const barBg = this.add.rectangle(width / 2, height / 2 + 24, 280, 22, 405319).setStrokeStyle(4, 269872);
-      const barFill = this.add.rectangle(width / 2 - 134, height / 2 + 24, 4, 14, 16767053).setOrigin(0, 0.5);
-      const title = this.add.text(width / 2, height / 2 - 22, "CHOMP!", {
+      const barW = 280 * dpr;
+      const barH = 22 * dpr;
+      const barBg = this.add.rectangle(width / 2, height / 2 + 24 * dpr, barW, barH, 405319).setStrokeStyle(4 * dpr, 269872);
+      const barFill = this.add.rectangle(width / 2 - 134 * dpr, height / 2 + 24 * dpr, 4 * dpr, 14 * dpr, 16767053).setOrigin(0, 0.5);
+      const title = this.add.text(width / 2, height / 2 - 22 * dpr, "CHOMP!", {
         fontFamily: "LilitaOne, sans-serif",
         fontSize: "44px",
         color: "#FFE047",
         stroke: "#0B2340",
         strokeThickness: 8
-      }).setOrigin(0.5);
+      }).setOrigin(0.5).setResolution(dpr).setScale(dpr);
       this.load.on("progress", (val) => {
-        barFill.width = Math.max(4, 268 * val);
+        barFill.width = Math.max(4 * dpr, 268 * dpr * val);
       });
       this.load.once("complete", () => {
         bg.destroy();
@@ -382,10 +389,10 @@
   };
 
   // src/scenes/ReefScene.ts
-  var import_phaser7 = __toESM(__require("phaser"));
+  var import_phaser7 = __toESM(require_phaser());
 
   // src/audio.ts
-  var import_phaser2 = __toESM(__require("phaser"));
+  var import_phaser2 = __toESM(require_phaser());
   var BIOME_AUDIO_PROFILES = {
     // 0: Bonus Atoll (bright festive)
     0: {
@@ -5315,6 +5322,171 @@
       ctx.stroke();
     }
   }
+  function drawChompJaw(ctx, isPredator, weights) {
+    const jawOutline = weights ? weights.fin : 1.7;
+    const toothOutline = weights ? weights.fine : 0.95;
+    ctx.save();
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    if (isPredator) {
+      ctx.fillStyle = "#520B24";
+      ctx.beginPath();
+      ctx.ellipse(-2, 1, 9.4, 7.6, -0.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = "#D9436B";
+      ctx.beginPath();
+      ctx.ellipse(-3.5, 5.4, 6.2, 3.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#FFFFFF";
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = toothOutline;
+      for (const tx of [-7, -2.9, 1.2, 4.6]) {
+        ctx.beginPath();
+        ctx.moveTo(tx - 1.8, -5.8);
+        ctx.lineTo(tx, -0.6);
+        ctx.lineTo(tx + 1.8, -5.8);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      for (const tx of [-5, -0.8, 3]) {
+        ctx.beginPath();
+        ctx.moveTo(tx - 1.6, 7.8);
+        ctx.lineTo(tx, 3.4);
+        ctx.lineTo(tx + 1.6, 7.8);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = jawOutline;
+      ctx.beginPath();
+      ctx.ellipse(-2, 1, 9.4, 7.6, -0.1, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      const traceSnarlMouth = () => {
+        ctx.beginPath();
+        ctx.moveTo(-8.6, 1);
+        ctx.quadraticCurveTo(-1.5, -4.8, 5.6, 0.6);
+        ctx.bezierCurveTo(5.8, 6.2, -1.5, 7.8, -5.4, 6.8);
+        ctx.bezierCurveTo(-8.6, 5.8, -9.4, 3, -8.6, 1);
+        ctx.closePath();
+      };
+      traceSnarlMouth();
+      ctx.fillStyle = "#6B1332";
+      ctx.fill();
+      ctx.save();
+      traceSnarlMouth();
+      ctx.clip();
+      ctx.fillStyle = "#E0527B";
+      ctx.beginPath();
+      ctx.ellipse(-2, 5.6, 5.4, 3.2, -0.05, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#FFFFFF";
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = toothOutline;
+      for (const tx of [-5, -1.1, 2.6]) {
+        ctx.beginPath();
+        ctx.moveTo(tx - 1.5, -3);
+        ctx.lineTo(tx, 0.8);
+        ctx.lineTo(tx + 1.5, -3);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+      traceSnarlMouth();
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = jawOutline;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  var FACE_OVERLAY_PIVOT_X = 20;
+  var FACE_OVERLAY_PIVOT_Y = -5;
+  function getDualEyeMetrics(entry, geom) {
+    const erX = geom.eyeR * 0.94;
+    const erY = geom.eyeR * 0.96;
+    const { farEx, farEy, farErX, farErY } = getFarEyeCoords(
+      entry,
+      geom.rx,
+      geom.ry,
+      geom.eyeY,
+      erX,
+      erY
+    );
+    return {
+      nearX: geom.eyeX - FACE_OVERLAY_PIVOT_X,
+      nearY: geom.eyeY - FACE_OVERLAY_PIVOT_Y,
+      erX,
+      erY,
+      farX: farEx - FACE_OVERLAY_PIVOT_X,
+      farY: farEy - FACE_OVERLAY_PIVOT_Y,
+      farErX,
+      farErY
+    };
+  }
+  function drawFaceBlinkOverlay(ctx, entry, geom, weights) {
+    const ow = weights ?? getFishOutlineWeights(entry, geom);
+    const m = getDualEyeMetrics(entry, geom);
+    const lidColor = lighten(entry.palette.bodyCss, 0.06);
+    ctx.save();
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    const drawClosedEye = (cx, cy, rx, ry, isFar) => {
+      ctx.fillStyle = lidColor;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx + ow.eye * 0.75, ry + ow.eye * 0.75, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = isFar ? ow.eye * 1.08 : ow.eyeLid * 1.22;
+      ctx.beginPath();
+      if (isFar) {
+        ctx.moveTo(cx - rx * 0.85, cy + ry * 0.2);
+        ctx.lineTo(cx + rx * 0.85, cy - ry * 0.16);
+      } else {
+        ctx.moveTo(cx - rx * 0.85, cy - ry * 0.18);
+        ctx.lineTo(cx + rx * 0.85, cy + ry * 0.22);
+      }
+      ctx.stroke();
+    };
+    drawClosedEye(m.farX, m.farY, m.farErX, m.farErY, true);
+    drawClosedEye(m.nearX, m.nearY, m.erX, m.erY, false);
+    ctx.restore();
+  }
+  function drawFaceHappyEyesOverlay(ctx, entry, geom, weights) {
+    const ow = weights ?? getFishOutlineWeights(entry, geom);
+    const m = getDualEyeMetrics(entry, geom);
+    const lidColor = lighten(entry.palette.bodyCss, 0.06);
+    ctx.save();
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    const drawFierceSquint = (cx, cy, rx, ry, isFar) => {
+      ctx.fillStyle = lidColor;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx + ow.eye * 0.75, ry + ow.eye * 0.75, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = isFar ? ow.eye * 1.12 : ow.eyeLid * 1.26;
+      ctx.beginPath();
+      if (isFar) {
+        ctx.moveTo(cx + rx * 0.8, cy - ry * 0.44);
+        ctx.lineTo(cx - rx * 0.68, cy + ry * 0.08);
+        ctx.lineTo(cx + rx * 0.74, cy + ry * 0.46);
+      } else {
+        ctx.moveTo(cx - rx * 0.8, cy - ry * 0.44);
+        ctx.lineTo(cx + rx * 0.74, cy + ry * 0.08);
+        ctx.lineTo(cx - rx * 0.74, cy + ry * 0.46);
+      }
+      ctx.stroke();
+    };
+    drawFierceSquint(m.farX, m.farY, m.farErX, m.farErY, true);
+    drawFierceSquint(m.nearX, m.nearY, m.erX, m.erY, false);
+    ctx.restore();
+  }
   function paintFishThumbnail(canvas, entry, silhouetted) {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
@@ -6027,7 +6199,438 @@
   }
 
   // src/fishRig.ts
-  var import_phaser3 = __toESM(__require("phaser"));
+  var import_phaser3 = __toESM(require_phaser());
+
+  // src/wasmEngine.ts
+  var WASM_MAX_NPCS = 64;
+  var WASM_NPC_F32_STRIDE = 28;
+  var WASM_NPC_U32_STRIDE = 4;
+  var WASM_MAX_WHIRLPOOLS = 32;
+  var WASM_WHIRLPOOL_F32_STRIDE = 4;
+  var WASM_MAX_PARTICLES = 96;
+  var WASM_PARTICLE_F32_STRIDE = 8;
+  var WASM_MAX_FLORA = 64;
+  var WASM_FLORA_F32_STRIDE = 8;
+  var WASM_FLORA_U32_STRIDE = 8;
+  var WASM_MAX_PEARLS = 48;
+  var WASM_PEARL_F32_STRIDE = 8;
+  var WASM_PEARL_U32_STRIDE = 4;
+  var WASM_MAX_CLAMS = 8;
+  var WASM_CLAM_F32_STRIDE = 8;
+  var WASM_CLAM_U32_STRIDE = 4;
+  var WASM_MAX_CHESTS = 4;
+  var WASM_CHEST_F32_STRIDE = 8;
+  var WASM_CHEST_U32_STRIDE = 4;
+  var OP_FILL_STYLE = 1;
+  var OP_LINE_STYLE = 2;
+  var OP_FILL_ELLIPSE = 3;
+  var OP_STROKE_ELLIPSE = 4;
+  var OP_FILL_CIRCLE = 5;
+  var OP_LINE_BETWEEN = 6;
+  var OP_FILL_POLY = 7;
+  var OP_STROKE_POLY = 8;
+  var wasmExports = null;
+  var initPromise = null;
+  var cachedBuffer = null;
+  var cachedViews = null;
+  var syncedFloraRef = null;
+  var singleKinResult = {
+    angleDeg: 0,
+    scaleMultX: 1,
+    scaleMultY: 1,
+    tailAngleDeg: 0,
+    tailSquashX: 1,
+    dorsalAngleDeg: 0,
+    pectoralAngleDeg: 0,
+    jawOpen: 0
+  };
+  function refreshViews() {
+    if (!wasmExports) return null;
+    const buf = wasmExports.memory.buffer;
+    if (cachedViews && cachedBuffer === buf) {
+      return cachedViews;
+    }
+    cachedBuffer = buf;
+    cachedViews = {
+      exports: wasmExports,
+      npcF32: new Float32Array(buf, wasmExports.get_npc_f32_ptr(), WASM_MAX_NPCS * WASM_NPC_F32_STRIDE),
+      npcU32: new Uint32Array(buf, wasmExports.get_npc_u32_ptr(), WASM_MAX_NPCS * WASM_NPC_U32_STRIDE),
+      whirlpoolF32: new Float32Array(
+        buf,
+        wasmExports.get_whirlpool_f32_ptr(),
+        WASM_MAX_WHIRLPOOLS * WASM_WHIRLPOOL_F32_STRIDE
+      ),
+      particleF32: new Float32Array(
+        buf,
+        wasmExports.get_particle_f32_ptr(),
+        WASM_MAX_PARTICLES * WASM_PARTICLE_F32_STRIDE
+      ),
+      playerKinF32: new Float32Array(buf, wasmExports.get_player_kin_f32_ptr(), 16),
+      floraF32: new Float32Array(buf, wasmExports.get_flora_f32_ptr(), WASM_MAX_FLORA * WASM_FLORA_F32_STRIDE),
+      floraU32: new Uint32Array(buf, wasmExports.get_flora_u32_ptr(), WASM_MAX_FLORA * WASM_FLORA_U32_STRIDE),
+      cmdU32: new Uint32Array(buf, wasmExports.get_cmd_u32_ptr(), 32768),
+      cmdF32: new Float32Array(buf, wasmExports.get_cmd_f32_ptr(), 65536),
+      rasterU8: new Uint8ClampedArray(buf, wasmExports.get_raster_ptr(), 256 * 256 * 4),
+      playerStateF32: new Float32Array(buf, wasmExports.get_player_state_f32_ptr(), 32),
+      playerOutKinF32: new Float32Array(buf, wasmExports.get_player_out_kin_f32_ptr(), 8),
+      pearlsF32: new Float32Array(buf, wasmExports.get_pearls_f32_ptr(), WASM_MAX_PEARLS * WASM_PEARL_F32_STRIDE),
+      pearlsU32: new Uint32Array(buf, wasmExports.get_pearls_u32_ptr(), WASM_MAX_PEARLS * WASM_PEARL_U32_STRIDE),
+      clamsF32: new Float32Array(buf, wasmExports.get_clams_f32_ptr(), WASM_MAX_CLAMS * WASM_CLAM_F32_STRIDE),
+      clamsU32: new Uint32Array(buf, wasmExports.get_clams_u32_ptr(), WASM_MAX_CLAMS * WASM_CLAM_U32_STRIDE),
+      chestsF32: new Float32Array(buf, wasmExports.get_chests_f32_ptr(), WASM_MAX_CHESTS * WASM_CHEST_F32_STRIDE),
+      chestsU32: new Uint32Array(buf, wasmExports.get_chests_u32_ptr(), WASM_MAX_CHESTS * WASM_CHEST_U32_STRIDE),
+      bossStateF32: new Float32Array(buf, wasmExports.get_boss_state_f32_ptr(), 16)
+    };
+    return cachedViews;
+  }
+  function initWasmEngine() {
+    if (wasmExports) return Promise.resolve(true);
+    if (initPromise) return initPromise;
+    initPromise = (async () => {
+      if (typeof WebAssembly === "undefined" || typeof fetch !== "function") {
+        return false;
+      }
+      try {
+        const resp = await fetch("assets/wasm/chomp_engine.wasm");
+        if (!resp.ok) return false;
+        let inst;
+        if (typeof WebAssembly.instantiateStreaming === "function") {
+          try {
+            inst = await WebAssembly.instantiateStreaming(resp.clone(), {});
+          } catch {
+            const buf = await resp.arrayBuffer();
+            inst = await WebAssembly.instantiate(buf, {});
+          }
+        } else {
+          const buf = await resp.arrayBuffer();
+          inst = await WebAssembly.instantiate(buf, {});
+        }
+        wasmExports = inst.instance.exports;
+        refreshViews();
+        return true;
+      } catch {
+        return false;
+      }
+    })();
+    return initPromise;
+  }
+  function getWasmViews() {
+    return refreshViews();
+  }
+  var BAKED_FX_SPECS = [
+    { key: "fx_wasm_sun_ray", kind: 0 },
+    { key: "fx_wasm_caustic_pool", kind: 1 },
+    { key: "fx_wasm_glow_soft", kind: 2 },
+    { key: "fx_wasm_shield_bubble", kind: 3 },
+    { key: "fx_wasm_white_pearl", kind: 4 },
+    { key: "fx_wasm_gold_pearl", kind: 5 },
+    { key: "fx_wasm_warn_badge", kind: 6 },
+    { key: "fx_wasm_ink_blotch", kind: 7 },
+    { key: "fx_wasm_chest_ray", kind: 8 },
+    { key: "fx_wasm_snap_ring", kind: 9 },
+    { key: "fx_wasm_thermal_plume", kind: 10 }
+  ];
+  function wasmEnsureFxTextures(scene) {
+    const views = refreshViews();
+    if (!views) return;
+    for (const spec of BAKED_FX_SPECS) {
+      if (scene.textures.exists(spec.key)) continue;
+      const packed = views.exports.bake_fx_rgba(spec.kind);
+      const w = packed & 65535;
+      const h = packed >>> 16 & 65535;
+      if (w === 0 || h === 0) continue;
+      const tex = scene.textures.createCanvas(spec.key, w, h);
+      if (!tex) continue;
+      const ctx = tex.context;
+      const imgData = ctx.createImageData(w, h);
+      const len = w * h * 4;
+      imgData.data.set(views.rasterU8.subarray(0, len));
+      ctx.putImageData(imgData, 0, 0);
+      tex.refresh();
+    }
+  }
+  function wasmStepSwimKinematics(state, vx, vy, facingRight, dt, baseFreq, maxSpeed, dashing, chomping) {
+    const views = refreshViews();
+    if (!views) return null;
+    const k = views.playerKinF32;
+    k[0] = state.swimPhase;
+    k[1] = state.smoothAngle;
+    k[2] = state.prevVx;
+    k[3] = state.flipSquash;
+    k[4] = state.chompAnim;
+    k[5] = vx;
+    k[6] = vy;
+    k[7] = facingRight ? 1 : 0;
+    k[8] = dt;
+    k[9] = baseFreq;
+    k[10] = maxSpeed;
+    k[11] = (dashing ? 1 : 0) | (chomping ? 2 : 0);
+    views.exports.step_single_kinematics();
+    state.swimPhase = k[0];
+    state.smoothAngle = k[1];
+    state.prevVx = k[2];
+    state.flipSquash = k[3];
+    state.chompAnim = k[4];
+    singleKinResult.angleDeg = k[5];
+    singleKinResult.scaleMultX = k[6];
+    singleKinResult.scaleMultY = k[7];
+    singleKinResult.tailAngleDeg = k[8];
+    singleKinResult.tailSquashX = k[9];
+    singleKinResult.dorsalAngleDeg = k[10];
+    singleKinResult.pectoralAngleDeg = k[11];
+    singleKinResult.jawOpen = k[12];
+    return singleKinResult;
+  }
+  function dayPhaseToU32(phase) {
+    if (phase === "sunset") return 1;
+    if (phase === "night") return 2;
+    return 0;
+  }
+  function floraKindToU32(kind) {
+    switch (kind) {
+      case "staghorn_coral":
+        return 0;
+      case "brain_coral":
+        return 1;
+      case "sea_anemone":
+        return 2;
+      case "sea_fan":
+        return 3;
+      default:
+        return 4;
+    }
+  }
+  function wasmSyncFlora(items) {
+    const views = refreshViews();
+    if (!views) return false;
+    const count = Math.min(items.length, WASM_MAX_FLORA);
+    const f32 = views.floraF32;
+    const u32 = views.floraU32;
+    for (let i = 0; i < count; i++) {
+      const it = items[i];
+      const fb = i * WASM_FLORA_F32_STRIDE;
+      const ub = i * WASM_FLORA_U32_STRIDE;
+      f32[fb] = it.x;
+      f32[fb + 1] = it.baseY;
+      f32[fb + 2] = it.height;
+      f32[fb + 3] = it.width;
+      f32[fb + 4] = it.phase;
+      f32[fb + 5] = it.swaySpeed;
+      f32[fb + 6] = it.swayAmp;
+      f32[fb + 7] = 0;
+      u32[ub] = floraKindToU32(it.kind);
+      u32[ub + 1] = it.baseColor >>> 0;
+      u32[ub + 2] = it.shadeColor >>> 0;
+      u32[ub + 3] = it.highlightColor >>> 0;
+      u32[ub + 4] = it.glowColor >>> 0;
+      u32[ub + 5] = it.biolum ? 1 : 0;
+      u32[ub + 6] = it.seed >>> 0;
+      u32[ub + 7] = 0;
+    }
+    views.exports.set_flora_count(count);
+    syncedFloraRef = items;
+    return true;
+  }
+  function executeGraphicsCmds(g, views, cmdU32Len) {
+    const cu = views.cmdU32;
+    const cf = views.cmdF32;
+    let ui = 0;
+    let fi = 0;
+    while (ui < cmdU32Len) {
+      const op = cu[ui++];
+      switch (op) {
+        case OP_FILL_STYLE: {
+          const color = cu[ui++];
+          const alpha = cf[fi++];
+          g.fillStyle(color, alpha);
+          break;
+        }
+        case OP_LINE_STYLE: {
+          const color = cu[ui++];
+          const width = cf[fi++];
+          const alpha = cf[fi++];
+          g.lineStyle(width, color, alpha);
+          break;
+        }
+        case OP_FILL_ELLIPSE: {
+          const cx = cf[fi++];
+          const cy = cf[fi++];
+          const w = cf[fi++];
+          const h = cf[fi++];
+          g.fillEllipse(cx, cy, w, h);
+          break;
+        }
+        case OP_STROKE_ELLIPSE: {
+          const cx = cf[fi++];
+          const cy = cf[fi++];
+          const w = cf[fi++];
+          const h = cf[fi++];
+          g.strokeEllipse(cx, cy, w, h);
+          break;
+        }
+        case OP_FILL_CIRCLE: {
+          const cx = cf[fi++];
+          const cy = cf[fi++];
+          const r = cf[fi++];
+          g.fillCircle(cx, cy, r);
+          break;
+        }
+        case OP_LINE_BETWEEN: {
+          const x0 = cf[fi++];
+          const y0 = cf[fi++];
+          const x1 = cf[fi++];
+          const y1 = cf[fi++];
+          g.lineBetween(x0, y0, x1, y1);
+          break;
+        }
+        case OP_FILL_POLY: {
+          const count = cu[ui++];
+          if (count > 0) {
+            g.beginPath();
+            g.moveTo(cf[fi++], cf[fi++]);
+            for (let k = 1; k < count; k++) {
+              g.lineTo(cf[fi++], cf[fi++]);
+            }
+            g.closePath();
+            g.fillPath();
+          }
+          break;
+        }
+        case OP_STROKE_POLY: {
+          const count = cu[ui++];
+          if (count > 0) {
+            g.beginPath();
+            g.moveTo(cf[fi++], cf[fi++]);
+            for (let k = 1; k < count; k++) {
+              g.lineTo(cf[fi++], cf[fi++]);
+            }
+            g.strokePath();
+          }
+          break;
+        }
+        default:
+          return;
+      }
+    }
+  }
+  function wasmRenderSunRays(g, camScrollX, viewW, viewH, t, dayPhase, beamMult, nightFactor, biomeBeamColor, lowDetail) {
+    const views = refreshViews();
+    if (!views) return false;
+    g.clear();
+    const len = views.exports.build_sun_rays_cmds(
+      camScrollX,
+      viewW,
+      viewH,
+      t,
+      dayPhaseToU32(dayPhase),
+      beamMult,
+      nightFactor,
+      biomeBeamColor >>> 0,
+      lowDetail ? 1 : 0
+    );
+    executeGraphicsCmds(g, views, len);
+    return true;
+  }
+  function wasmRenderSeabedCausticsAndFlora(causticsGfx, floraGfx, items, worldWidth, worldHeight, minX, maxX, t, dayPhase, beamMult, nightFactor, lowDetail) {
+    const views = refreshViews();
+    if (!views) return false;
+    if (syncedFloraRef !== items) {
+      wasmSyncFlora(items);
+    }
+    const phaseU32 = dayPhaseToU32(dayPhase);
+    const lowU32 = lowDetail ? 1 : 0;
+    causticsGfx.clear();
+    const cLen = views.exports.build_seabed_caustics_cmds(
+      worldWidth,
+      worldHeight,
+      minX,
+      maxX,
+      t,
+      phaseU32,
+      beamMult,
+      nightFactor,
+      lowU32
+    );
+    executeGraphicsCmds(causticsGfx, views, cLen);
+    floraGfx.clear();
+    const fLen = views.exports.build_seabed_flora_cmds(
+      minX,
+      maxX,
+      t,
+      phaseU32,
+      beamMult,
+      nightFactor,
+      lowU32
+    );
+    executeGraphicsCmds(floraGfx, views, fLen);
+    return true;
+  }
+  function wasmStepPlankton(particles, activeCount, dt, t, nightFactor, waterSurfaceY, worldWidth, worldHeight) {
+    const views = refreshViews();
+    if (!views) return false;
+    const f32 = views.particleF32;
+    const count = Math.min(activeCount, particles.length);
+    for (let offset = 0; offset < count; offset += WASM_MAX_PARTICLES) {
+      const batch = Math.min(WASM_MAX_PARTICLES, count - offset);
+      for (let i = 0; i < batch; i++) {
+        const p = particles[offset + i];
+        const b = i * WASM_PARTICLE_F32_STRIDE;
+        f32[b] = p.dot.x;
+        f32[b + 1] = p.dot.y;
+        f32[b + 2] = p.vx;
+        f32[b + 3] = p.vy;
+        f32[b + 4] = p.phase;
+      }
+      views.exports.step_particles(
+        batch,
+        0,
+        dt,
+        t,
+        nightFactor,
+        waterSurfaceY,
+        worldWidth,
+        worldHeight
+      );
+      for (let i = 0; i < batch; i++) {
+        const p = particles[offset + i];
+        const b = i * WASM_PARTICLE_F32_STRIDE;
+        if (!p.dot.visible) p.dot.setVisible(true);
+        p.dot.x = f32[b];
+        p.dot.y = f32[b + 1];
+        p.dot.setAlpha(f32[b + 6]);
+        p.dot.setScale(f32[b + 7]);
+      }
+    }
+    return true;
+  }
+  function wasmStepBubbles(bubbles, activeCount, dt, t, waterSurfaceY, worldWidth, worldHeight) {
+    const views = refreshViews();
+    if (!views) return false;
+    const f32 = views.particleF32;
+    const count = Math.min(activeCount, bubbles.length);
+    for (let offset = 0; offset < count; offset += WASM_MAX_PARTICLES) {
+      const batch = Math.min(WASM_MAX_PARTICLES, count - offset);
+      for (let i = 0; i < batch; i++) {
+        const bItem = bubbles[offset + i];
+        const b = i * WASM_PARTICLE_F32_STRIDE;
+        f32[b] = bItem.img.x;
+        f32[b + 1] = bItem.img.y;
+        f32[b + 3] = bItem.vy;
+        f32[b + 4] = bItem.phase;
+        f32[b + 5] = bItem.sway;
+      }
+      views.exports.step_particles(batch, 1, dt, t, 0, waterSurfaceY, worldWidth, worldHeight);
+      for (let i = 0; i < batch; i++) {
+        const bItem = bubbles[offset + i];
+        const b = i * WASM_PARTICLE_F32_STRIDE;
+        bItem.img.x = f32[b];
+        bItem.img.y = f32[b + 1];
+      }
+    }
+    return true;
+  }
+
+  // src/fishRig.ts
   function createSwimKinematics(initialPhase = Math.random() * Math.PI * 2) {
     return {
       swimPhase: initialPhase,
@@ -6040,6 +6643,20 @@
   function stepSwimKinematics(state, vx, vy, facingRight, dt, options = {}) {
     const baseFreq = options.baseFreq ?? 6.2;
     const maxSpeed = options.maxSpeed ?? 260;
+    const wasmOut = wasmStepSwimKinematics(
+      state,
+      vx,
+      vy,
+      facingRight,
+      dt,
+      baseFreq,
+      maxSpeed,
+      Boolean(options.dashing),
+      Boolean(options.chomping)
+    );
+    if (wasmOut) {
+      return { ...wasmOut };
+    }
     const speed = Math.hypot(vx, vy);
     const speedRatio = import_phaser3.default.Math.Clamp(speed / Math.max(1, maxSpeed), 0, 1.8);
     const freq = baseFreq + speedRatio * (options.dashing ? 11.5 : 7.5);
@@ -6089,14 +6706,188 @@
       speedRatio
     };
   }
-  var SLOT_W = 512;
-  var SLOT_H = 256;
   var ATLAS_COLS = 4;
   var ATLAS_ROWS = 8;
   var MAX_SLOTS = ATLAS_COLS * ATLAS_ROWS;
-  var ATLAS_W = SLOT_W * ATLAS_COLS;
-  var ATLAS_H = SLOT_H * ATLAS_ROWS;
+  var SHARED_ATLAS_KEY = "rig_fish_shared_atlas_v7";
+  var activeSupersample = 2;
+  function configureFishRigAtlas(lowMem) {
+    const nextSample = lowMem ? 1 : 2;
+    if (nextSample === activeSupersample) return;
+    if (speciesToSlot.size === 0) {
+      activeSupersample = nextSample;
+    }
+  }
+  function getAtlasDims() {
+    const unit = activeSupersample / 2;
+    const slotW = Math.round(512 * unit);
+    const slotH = Math.round(256 * unit);
+    return {
+      unit,
+      slotW,
+      slotH,
+      atlasW: slotW * ATLAS_COLS,
+      atlasH: slotH * ATLAS_ROWS
+    };
+  }
   var atlasSlots = new Array(MAX_SLOTS).fill(null);
+  function inferSpriteSwimStyle(textureKey) {
+    if (textureKey.includes("moray") || textureKey.includes("barracuda") || textureKey.includes("swordfish") || textureKey.includes("marlin") || textureKey.includes("dartfish") || textureKey.includes("shark")) {
+      return "serpentine";
+    }
+    const { atlasW, atlasH } = getAtlasDims();
+    atlasSlots.fill(null);
+    speciesToSlot.clear();
+    const tex = scene.textures.createCanvas(SHARED_ATLAS_KEY, atlasW, atlasH);
+    if (tex) {
+      tex.context.clearRect(0, 0, atlasW, atlasH);
+      tex.refresh();
+    }
+    if (textureKey.includes("puffer") || textureKey.includes("boxfish") || textureKey.includes("sunfish")) {
+      return "puffer";
+    }
+    if (textureKey.includes("seahorse")) {
+      return "seahorse";
+    }
+    if (textureKey.includes("octopus") || textureKey.includes("nautilus")) {
+      return "octopus";
+    }
+    return "standard";
+  }
+  function acquireSpeciesSlot(scene, entry, geom, deferRefresh = false) {
+    const canvasTex = ensureSharedAtlas(scene);
+    usageClock += 1;
+    const existing = speciesToSlot.get(entry.id);
+    if (existing !== void 0 && atlasSlots[existing]?.speciesId === entry.id) {
+      atlasSlots[existing].refCount += 1;
+      atlasSlots[existing].lastUsed = usageClock;
+      return { texKey: SHARED_ATLAS_KEY, slotIndex: existing, prefix: `s${existing}_`, dirtied: false };
+    }
+    let slotIndex = atlasSlots.findIndex((s) => s === null);
+    if (slotIndex === -1) {
+      let bestIdx = -1;
+      let bestTime = Infinity;
+      for (let i = 0; i < MAX_SLOTS; i++) {
+        const s = atlasSlots[i];
+        if (s && s.refCount <= 0 && s.lastUsed < bestTime) {
+          bestTime = s.lastUsed;
+          bestIdx = i;
+        }
+      }
+      slotIndex = bestIdx !== -1 ? bestIdx : 0;
+      const evicted = atlasSlots[slotIndex];
+      if (evicted) {
+        speciesToSlot.delete(evicted.speciesId);
+      }
+      this.nibbleCooldown = import_phaser3.default.Math.FloatBetween(2.6, 6.8);
+      this.mesh.setScale(scale * (dir < 0 ? -1 : 1), scale);
+    }
+    atlasSlots[slotIndex] = {
+      speciesId: entry.id,
+      refCount: 1,
+      lastUsed: usageClock
+    };
+    speciesToSlot.set(entry.id, slotIndex);
+    const prefix = `s${slotIndex}_`;
+    if (canvasTex) {
+      const { unit, slotW, slotH } = getAtlasDims();
+      const s = activeSupersample;
+      const col = slotIndex % ATLAS_COLS;
+      const row = Math.floor(slotIndex / ATLAS_COLS);
+      const ox = col * slotW;
+      const oy = row * slotH;
+      const ctx = canvasTex.context;
+      ctx.clearRect(ox, oy, slotW, slotH);
+      const weights = getFishOutlineWeights(entry, geom);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(ox, oy, 256 * unit, 200 * unit);
+      ctx.clip();
+      ctx.translate(ox + 128 * unit, oy + 108 * unit);
+      ctx.scale(s, s);
+      drawBodyAndFace(ctx, entry, geom, false, weights);
+      ctx.restore();
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(ox + 256 * unit, oy, 128 * unit, 144 * unit);
+      ctx.clip();
+      ctx.translate(ox + (256 + 104) * unit, oy + 72 * unit);
+      ctx.scale(s, s);
+      drawTailFin(ctx, entry, geom, false, weights);
+      ctx.restore();
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(ox + 256 * unit, oy + 144 * unit, 160 * unit, 112 * unit);
+      ctx.clip();
+      ctx.translate(ox + (256 + 80) * unit, oy + (144 + 92) * unit);
+      ctx.scale(s, s);
+      drawDorsalFin(ctx, entry, geom, false, weights);
+      ctx.restore();
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(ox + 384 * unit, oy, 96 * unit, 80 * unit);
+      ctx.clip();
+      ctx.translate(ox + (384 + 68) * unit, oy + 30 * unit);
+      ctx.scale(s, s);
+      drawPectoralFin(ctx, entry, geom, false, weights);
+      ctx.restore();
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(ox + 384 * unit, oy + 80 * unit, 64 * unit, 64 * unit);
+      ctx.clip();
+      ctx.translate(ox + (384 + 32) * unit, oy + (80 + 32) * unit);
+      ctx.scale(s, s);
+      drawChompJaw(ctx, entry.predator, weights);
+      ctx.restore();
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(ox + 416 * unit, oy + 144 * unit, 96 * unit, 56 * unit);
+      ctx.clip();
+      ctx.translate(ox + (416 + 48) * unit, oy + (144 + 28) * unit);
+      ctx.scale(s, s);
+      drawFaceBlinkOverlay(ctx, entry, geom, weights);
+      ctx.restore();
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(ox + 416 * unit, oy + 200 * unit, 96 * unit, 56 * unit);
+      ctx.clip();
+      ctx.translate(ox + (416 + 48) * unit, oy + (200 + 28) * unit);
+      ctx.scale(s, s);
+      drawFaceHappyEyesOverlay(ctx, entry, geom, weights);
+      ctx.restore();
+      if (!canvasTex.has(`${prefix}body`)) {
+        canvasTex.add(`${prefix}body`, 0, ox, oy, 256 * unit, 200 * unit);
+        canvasTex.add(`${prefix}tail`, 0, ox + 256 * unit, oy, 128 * unit, 144 * unit);
+        canvasTex.add(`${prefix}dorsal`, 0, ox + 256 * unit, oy + 144 * unit, 160 * unit, 112 * unit);
+        canvasTex.add(`${prefix}pectoral`, 0, ox + 384 * unit, oy, 96 * unit, 80 * unit);
+        canvasTex.add(`${prefix}jaw`, 0, ox + 384 * unit, oy + 80 * unit, 64 * unit, 64 * unit);
+        canvasTex.add(`${prefix}blink`, 0, ox + 416 * unit, oy + 144 * unit, 96 * unit, 56 * unit);
+        canvasTex.add(`${prefix}happy`, 0, ox + 416 * unit, oy + 200 * unit, 96 * unit, 56 * unit);
+      }
+      if (!deferRefresh) {
+        canvasTex.refresh();
+      }
+      return { texKey: SHARED_ATLAS_KEY, slotIndex, prefix, dirtied: true };
+    }
+    return { texKey: SHARED_ATLAS_KEY, slotIndex, prefix, dirtied: false };
+  }
+  function prewarmFishAtlasEntries(scene, entries) {
+    let anyDirtied = false;
+    for (const entry of entries) {
+      if (speciesToSlot.has(entry.id)) continue;
+      const geom = getFishGeometry(entry);
+      const res = acquireSpeciesSlot(scene, entry, geom, true);
+      const slot = atlasSlots[res.slotIndex];
+      if (slot && slot.refCount > 0) {
+        slot.refCount -= 1;
+      }
+      if (res.dirtied) anyDirtied = true;
+    }
+    if (anyDirtied && scene.textures.exists(SHARED_ATLAS_KEY)) {
+      const tex = scene.textures.get(SHARED_ATLAS_KEY);
+      tex.refresh();
+    }
+  }
   function inferSpriteSwimStyle(textureKey) {
     if (textureKey.includes("moray") || textureKey.includes("barracuda") || textureKey.includes("swordfish") || textureKey.includes("marlin") || textureKey.includes("dartfish") || textureKey.includes("shark")) {
       return "serpentine";
@@ -6234,7 +7025,7 @@
   };
 
   // src/mermaidPainter.ts
-  var import_phaser4 = __toESM(__require("phaser"));
+  var import_phaser4 = __toESM(require_phaser());
   var MERMAID_TEX_KEY = "mermaid_majestic";
   var MERMAID_OPAQUE_H = 333;
   var MERMAID_ORIGIN_Y = 341.5 / 512;
@@ -6340,7 +7131,7 @@
   };
 
   // src/coastalSwooper.ts
-  var import_phaser5 = __toESM(__require("phaser"));
+  var import_phaser5 = __toESM(require_phaser());
   var SWOOPER_TEX_KEY = "coastal_swooper";
   var SWOOPER_OPAQUE_H = 212;
   var SWOOPER_ORIGIN_Y = 146 / 256;
@@ -6394,6 +7185,16 @@
     if (name === DEFAULT_FISH_NAME) return text;
     return text.replace(/\bPIP\b/g, name.toUpperCase()).replace(/\bPip\b/g, name);
   }
+  var DEFAULT_SETTINGS = {
+    touchMode: "auto",
+    joystickX: null,
+    joystickY: null,
+    dashX: null,
+    dashY: null,
+    controlsScale: 1,
+    cameraZoomScale: 1,
+    qualityMode: "auto"
+  };
   var DEFAULT_SAVE = {
     schemaVersion: 7,
     highScore: 0,
@@ -6413,13 +7214,7 @@
     unlockedEvolutions: [...BASE_UNLOCKED_EVOLUTIONS],
     activeEvolutionForm: EVOLUTION_ROOT_ID,
     fishName: DEFAULT_FISH_NAME,
-    leftHanded: false,
-    joyScale: 1,
-    joyPosX: 0,
-    joyPosY: 0,
-    abScale: 1,
-    abPosX: 0,
-    abPosY: 0
+    settings: { ...DEFAULT_SETTINGS }
   };
   function readLocalFallback(key) {
     try {
@@ -6494,6 +7289,30 @@
     }
     return Array.from(set);
   }
+  function sanitizeCoord(val) {
+    if (typeof val !== "number" || !Number.isFinite(val)) return null;
+    return Math.max(0.06, Math.min(0.94, val));
+  }
+  function sanitizeSettings(input) {
+    if (!input || typeof input !== "object") {
+      return { ...DEFAULT_SETTINGS };
+    }
+    const obj = input;
+    const touchMode = obj.touchMode === "always" || obj.touchMode === "off" || obj.touchMode === "auto" ? obj.touchMode : "auto";
+    const controlsScale = typeof obj.controlsScale === "number" && Number.isFinite(obj.controlsScale) ? Math.max(0.75, Math.min(1.35, obj.controlsScale)) : 1;
+    const cameraZoomScale = typeof obj.cameraZoomScale === "number" && Number.isFinite(obj.cameraZoomScale) ? Math.max(0.75, Math.min(1.25, obj.cameraZoomScale)) : 1;
+    const qualityMode = obj.qualityMode === "high" || obj.qualityMode === "fast" || obj.qualityMode === "auto" ? obj.qualityMode : "auto";
+    return {
+      touchMode,
+      joystickX: sanitizeCoord(obj.joystickX),
+      joystickY: sanitizeCoord(obj.joystickY),
+      dashX: sanitizeCoord(obj.dashX),
+      dashY: sanitizeCoord(obj.dashY),
+      controlsScale,
+      cameraZoomScale,
+      qualityMode
+    };
+  }
   async function loadSaveData() {
     const storage = window.pillowfort?.storage;
     let raw = null;
@@ -6518,7 +7337,8 @@
         discoveredFish: [...BASE_DISCOVERED_FISH],
         discoveredVariants: [],
         unlockedEvolutions: [...BASE_UNLOCKED_EVOLUTIONS],
-        activeEvolutionForm: EVOLUTION_ROOT_ID
+        activeEvolutionForm: EVOLUTION_ROOT_ID,
+        settings: { ...DEFAULT_SETTINGS }
       };
     }
     const obj = raw;
@@ -6553,13 +7373,7 @@
       dailyBestScore: typeof obj.dailyBestScore === "number" && Number.isFinite(obj.dailyBestScore) ? Math.max(0, Math.floor(obj.dailyBestScore)) : 0,
       endlessHighScore: typeof obj.endlessHighScore === "number" && Number.isFinite(obj.endlessHighScore) ? Math.max(0, Math.floor(obj.endlessHighScore)) : 0,
       endlessBestWave: typeof obj.endlessBestWave === "number" && Number.isFinite(obj.endlessBestWave) ? Math.max(0, Math.floor(obj.endlessBestWave)) : 0,
-      leftHanded: typeof obj.leftHanded === "boolean" ? obj.leftHanded : false,
-      joyScale: typeof obj.joyScale === "number" && Number.isFinite(obj.joyScale) ? Math.max(0.7, Math.min(1.5, obj.joyScale)) : 1,
-      joyPosX: typeof obj.joyPosX === "number" && Number.isFinite(obj.joyPosX) ? Math.max(-180, Math.min(180, Math.round(obj.joyPosX))) : 0,
-      joyPosY: typeof obj.joyPosY === "number" && Number.isFinite(obj.joyPosY) ? Math.max(-180, Math.min(180, Math.round(obj.joyPosY))) : 0,
-      abScale: typeof obj.abScale === "number" && Number.isFinite(obj.abScale) ? Math.max(0.7, Math.min(1.5, obj.abScale)) : 1,
-      abPosX: typeof obj.abPosX === "number" && Number.isFinite(obj.abPosX) ? Math.max(-180, Math.min(180, Math.round(obj.abPosX))) : 0,
-      abPosY: typeof obj.abPosY === "number" && Number.isFinite(obj.abPosY) ? Math.max(-180, Math.min(180, Math.round(obj.abPosY))) : 0
+      settings: sanitizeSettings(obj.settings)
     };
   }
   function persistSaveData(data) {
@@ -7633,6 +8447,20 @@
     g.fillCircle(pts[n - 1].x, pts[n - 1].y, tipR);
   }
   function drawVolumetricSunRays(g, camScrollX, viewW, viewH, t, dayPhase, beamMult, nightFactor, biomeBeamColor, lowDetail = false) {
+    if (wasmRenderSunRays(
+      g,
+      camScrollX,
+      viewW,
+      viewH,
+      t,
+      dayPhase,
+      beamMult,
+      nightFactor,
+      biomeBeamColor,
+      lowDetail
+    )) {
+      return;
+    }
     g.clear();
     const isNight = dayPhase === "night";
     const isSunset = dayPhase === "sunset";
@@ -7640,8 +8468,8 @@
     const coreColor = isNight ? 11922687 : isSunset ? 16769172 : 16776416;
     const intensity = isNight ? Math.max(0.22, 0.36 * (0.65 + 0.35 * nightFactor)) : isSunset ? 0.78 * beamMult : 1 * beamMult;
     const slant = isSunset ? 210 : isNight ? 115 : 155;
-    const raySpacing = lowDetail ? Math.max(220, viewW / 4.4) : Math.max(170, viewW / 6.2);
-    const rayCount = Math.ceil(viewW / raySpacing) + 3;
+    const raySpacing = lowDetail ? Math.max(240, viewW / 3.8) : Math.max(170, viewW / 6.2);
+    const rayCount = Math.ceil(viewW / raySpacing) + 2;
     const parallaxOffset = (camScrollX * 0.18 % raySpacing + raySpacing) % raySpacing;
     for (let i = -1; i < rayCount; i++) {
       const idx = i + Math.floor(camScrollX * 0.18 / raySpacing);
@@ -7684,14 +8512,30 @@
     }
   }
   function drawSeabedFloraAndCaustics(causticsGfx, floraGfx, items, getSeabedY, worldWidth, minX, maxX, t, dayPhase, beamMult, nightFactor, lowDetail = false) {
+    if (wasmRenderSeabedCausticsAndFlora(
+      causticsGfx,
+      floraGfx,
+      items,
+      worldWidth,
+      WORLD_HEIGHT,
+      minX,
+      maxX,
+      t,
+      dayPhase,
+      beamMult,
+      nightFactor,
+      lowDetail
+    )) {
+      return;
+    }
     causticsGfx.clear();
     const isNight = dayPhase === "night";
     const isSunset = dayPhase === "sunset";
     const causticAlpha = isNight ? Math.max(0.08, 0.16 * (0.65 + 0.35 * nightFactor)) : Math.max(0.08, 0.3 * beamMult);
     const causticColor = isSunset ? 16765317 : isNight ? 9169151 : 16775888;
-    const step = lowDetail ? 144 : 96;
-    const startCx = Math.max(40, Math.floor(minX / step) * step);
-    for (let x = startCx; x <= Math.min(worldWidth - 40, maxX); x += step) {
+    const stepCx = lowDetail ? 144 : 96;
+    const startCx = Math.max(40, Math.floor(minX / stepCx) * stepCx);
+    for (let x = startCx; x <= Math.min(worldWidth - 40, maxX); x += stepCx) {
       const drift = Math.sin(t * 1.4 + x * 0.014) * 26;
       const cx = x + drift;
       const sy = getSeabedY(cx);
@@ -7701,9 +8545,9 @@
       const py = sy + 18 + x * 11 % 24;
       causticsGfx.fillStyle(causticColor, causticAlpha * pulse * 0.85);
       causticsGfx.fillEllipse(cx, py, rx * 2, ry * 2);
+      causticsGfx.lineStyle(2.4, 16777215, causticAlpha * pulse * (isNight ? 0.65 : 0.95));
+      causticsGfx.strokeEllipse(cx - 4, py - 2, rx * 1.45, ry * 1.35);
       if (!lowDetail) {
-        causticsGfx.lineStyle(2.4, 16777215, causticAlpha * pulse * (isNight ? 0.65 : 0.95));
-        causticsGfx.strokeEllipse(cx - 4, py - 2, rx * 1.45, ry * 1.35);
         causticsGfx.fillStyle(731722, 0.09 * (0.6 + nightFactor * 0.4) * (1.15 - pulse * 0.35));
         causticsGfx.fillEllipse(cx + 36, sy + 34 + x * 5 % 18, rx * 1.35, ry * 1.3);
       }
@@ -7726,19 +8570,19 @@
         floraGfx.fillCircle(item.x + sway * 0.35, item.baseY - item.height * 0.45, item.height * 0.62);
       }
       if (item.kind === "brain_coral") {
-        drawBrainCoral(floraGfx, item, t, lightIntensity, nightFactor, sunTint);
+        drawBrainCoral(floraGfx, item, t, lightIntensity, nightFactor, sunTint, lowDetail);
       } else if (item.kind === "staghorn_coral") {
-        drawStaghornCoral(floraGfx, item, sway, sway2, lightIntensity, nightFactor, sunTint);
+        drawStaghornCoral(floraGfx, item, sway, sway2, lightIntensity, nightFactor, sunTint, lowDetail);
       } else if (item.kind === "sea_anemone") {
-        drawSeaAnemone(floraGfx, item, t, sway, lightIntensity, nightFactor, sunTint);
+        drawSeaAnemone(floraGfx, item, t, sway, lightIntensity, nightFactor, sunTint, lowDetail);
       } else if (item.kind === "sea_fan") {
-        drawSeaFan(floraGfx, item, sway, lightIntensity, nightFactor, sunTint);
+        drawSeaFan(floraGfx, item, sway, lightIntensity, nightFactor, sunTint, lowDetail);
       } else {
-        drawLushKelp(floraGfx, item, t, sway, sway2, lightIntensity, sunTint);
+        drawLushKelp(floraGfx, item, t, sway, sway2, lightIntensity, sunTint, lowDetail);
       }
     }
   }
-  function drawBrainCoral(g, item, t, lightIntensity, nightFactor, sunTint) {
+  function drawBrainCoral(g, item, t, lightIntensity, nightFactor, sunTint, lowDetail = false) {
     const breathe = 1 + Math.sin(t * 1.6 + item.phase) * 0.025;
     const rx = item.width * 0.5 * breathe;
     const ry = item.height * 0.72 * (2 - breathe);
@@ -7763,33 +8607,41 @@
     }
     g.fillStyle(item.highlightColor, 0.52 + lightIntensity * 0.34);
     g.fillEllipse(cx - rx * 0.14, cy - ry * 0.44, rx * 0.85, ry * 0.48);
-    if (lightIntensity > 0.5) {
+    if (!lowDetail && lightIntensity > 0.5) {
       g.fillStyle(sunTint, (lightIntensity - 0.45) * 0.42);
       g.fillEllipse(cx - rx * 0.18, cy - ry * 0.52, rx * 0.52, ry * 0.26);
     }
-    const grooves = [
-      sampleQuad(cx - rx * 0.55, cy + ry * 0.08, cx - rx * 0.2, cy - ry * 0.25, cx + rx * 0.05, cy + ry * 0.04, 6),
-      sampleQuad(cx - rx * 0.15, cy - ry * 0.44, cx + rx * 0.16, cy - ry * 0.62, cx + rx * 0.42, cy - ry * 0.22, 6),
-      sampleQuad(cx - rx * 0.34, cy - ry * 0.2, cx + rx * 0.04, cy - ry * 0.04, cx + rx * 0.48, cy + ry * 0.16, 6),
+    const gSteps = lowDetail ? 3 : 6;
+    const grooves = lowDetail ? [
+      sampleQuad(cx - rx * 0.55, cy + ry * 0.08, cx - rx * 0.2, cy - ry * 0.25, cx + rx * 0.05, cy + ry * 0.04, gSteps),
+      sampleQuad(cx - rx * 0.15, cy - ry * 0.44, cx + rx * 0.16, cy - ry * 0.62, cx + rx * 0.42, cy - ry * 0.22, gSteps),
+      sampleQuad(cx - rx * 0.34, cy - ry * 0.2, cx + rx * 0.04, cy - ry * 0.04, cx + rx * 0.48, cy + ry * 0.16, gSteps)
+    ] : [
+      sampleQuad(cx - rx * 0.55, cy + ry * 0.08, cx - rx * 0.2, cy - ry * 0.25, cx + rx * 0.05, cy + ry * 0.04, gSteps),
+      sampleQuad(cx - rx * 0.15, cy - ry * 0.44, cx + rx * 0.16, cy - ry * 0.62, cx + rx * 0.42, cy - ry * 0.22, gSteps),
+      sampleQuad(cx - rx * 0.34, cy - ry * 0.2, cx + rx * 0.04, cy - ry * 0.04, cx + rx * 0.48, cy + ry * 0.16, gSteps),
       sampleQuad(cx - rx * 0.62, cy + ry * 0.28, cx - rx * 0.35, cy + ry * 0.12, cx - rx * 0.1, cy + ry * 0.32, 5),
       sampleQuad(cx + rx * 0.1, cy + ry * 0.28, cx + rx * 0.35, cy + ry * 0.14, cx + rx * 0.58, cy + ry * 0.3, 5)
     ];
     for (const pts of grooves) {
       strokePolyline(g, pts, 4.2, item.shadeColor, 0.85);
-      strokePolyline(
-        g,
-        pts.map((p) => ({ x: p.x, y: p.y - 2.2 })),
-        1.8,
-        item.biolum && nightFactor > 0.25 ? item.glowColor : item.highlightColor,
-        0.55 + nightFactor * 0.35
-      );
+      if (!lowDetail) {
+        strokePolyline(
+          g,
+          pts.map((p) => ({ x: p.x, y: p.y - 2.2 })),
+          1.8,
+          item.biolum && nightFactor > 0.25 ? item.glowColor : item.highlightColor,
+          0.55 + nightFactor * 0.35
+        );
+      }
     }
   }
-  function drawStaghornCoral(g, item, sway, sway2, lightIntensity, nightFactor, sunTint) {
+  function drawStaghornCoral(g, item, sway, sway2, lightIntensity, nightFactor, sunTint, lowDetail = false) {
     const bx = item.x;
     const by = item.baseY + 2;
     const h = item.height;
     const flip = item.seed % 2 === 0 ? 1 : -1;
+    const steps = lowDetail ? 4 : 7;
     const trunkMidX = bx - flip * 8 + sway2 * 0.45;
     const trunkMidY = by - h * 0.46;
     const rightForkX = bx + flip * 16 + sway * 0.35;
@@ -7797,56 +8649,54 @@
     const leftForkX = bx - flip * 20 + sway * 0.45;
     const leftForkY = by - h * 0.56;
     const branches = [
-      // Main sweeping central-left trunk
       {
-        pts: sampleQuad(bx, by, trunkMidX, trunkMidY, bx - flip * 6 + sway, by - h),
+        pts: sampleQuad(bx, by, trunkMidX, trunkMidY, bx - flip * 6 + sway, by - h, steps),
         r0: 10.2,
         r1: 4.6
       },
-      // Sweeping outer-left lower limb
       {
-        pts: sampleQuad(bx - flip * 3, by - h * 0.14, leftForkX, leftForkY + 6, bx - flip * 36 + sway * 0.85, by - h * 0.72),
+        pts: sampleQuad(bx - flip * 3, by - h * 0.14, leftForkX, leftForkY + 6, bx - flip * 36 + sway * 0.85, by - h * 0.72, steps),
         r0: 8,
         r1: 4.2
       },
-      // Upper twig off left limb
       {
-        pts: sampleQuad(leftForkX, leftForkY, bx - flip * 24 + sway * 0.7, by - h * 0.74, bx - flip * 20 + sway * 0.95, by - h * 0.9),
+        pts: sampleQuad(leftForkX, leftForkY, bx - flip * 24 + sway * 0.7, by - h * 0.74, bx - flip * 20 + sway * 0.95, by - h * 0.9, steps),
         r0: 5.5,
         r1: 3.5
       },
-      // Right curved lower arm
       {
-        pts: sampleQuad(bx + flip * 4, by - h * 0.08, rightForkX, rightForkY, bx + flip * 34 + sway * 0.75, by - h * 0.62),
+        pts: sampleQuad(bx + flip * 4, by - h * 0.08, rightForkX, rightForkY, bx + flip * 34 + sway * 0.75, by - h * 0.62, steps),
         r0: 8.4,
         r1: 4.3
       },
-      // Upper inner twig off right arm
       {
-        pts: sampleQuad(rightForkX, rightForkY, bx + flip * 14 + sway * 0.55, by - h * 0.6, bx + flip * 18 + sway * 0.88, by - h * 0.84),
+        pts: sampleQuad(rightForkX, rightForkY, bx + flip * 14 + sway * 0.55, by - h * 0.6, bx + flip * 18 + sway * 0.88, by - h * 0.84, steps),
         r0: 5.8,
         r1: 3.6
       },
-      // Small side nub off main trunk
-      {
-        pts: sampleQuad(trunkMidX, trunkMidY - h * 0.14, bx + flip * 6 + sway * 0.6, by - h * 0.72, bx + flip * 8 + sway * 0.9, by - h * 0.82),
-        r0: 5,
-        r1: 3.2
-      }
+      ...lowDetail ? [] : [
+        {
+          pts: sampleQuad(trunkMidX, trunkMidY - h * 0.14, bx + flip * 6 + sway * 0.6, by - h * 0.72, bx + flip * 8 + sway * 0.9, by - h * 0.82, steps),
+          r0: 5,
+          r1: 3.2
+        }
+      ]
     ];
     for (const br of branches) {
       drawTaperedBranch(g, br.pts, br.r0 + 3, br.r1 + 2.8, OUTLINE3, 1);
     }
     g.fillStyle(OUTLINE3, 1);
     g.fillEllipse(bx, by - 2, 34, 15);
-    for (const br of branches) {
-      drawTaperedBranch(g, br.pts, br.r0, br.r1, item.shadeColor, 1);
+    if (!lowDetail) {
+      for (const br of branches) {
+        drawTaperedBranch(g, br.pts, br.r0, br.r1, item.shadeColor, 1);
+      }
+      g.fillStyle(item.shadeColor, 1);
+      g.fillEllipse(bx, by - 2, 28, 11);
     }
-    g.fillStyle(item.shadeColor, 1);
-    g.fillEllipse(bx, by - 2, 28, 11);
     for (const br of branches) {
-      const shifted = br.pts.map((p) => ({ x: p.x - 1.5, y: p.y - 1.5 }));
-      drawTaperedBranch(g, shifted, br.r0 * 0.82, br.r1 * 0.82, item.baseColor, 1);
+      const shifted = lowDetail ? br.pts : br.pts.map((p) => ({ x: p.x - 1.5, y: p.y - 1.5 }));
+      drawTaperedBranch(g, shifted, br.r0 * 0.85, br.r1 * 0.85, item.baseColor, 1);
     }
     for (const br of branches) {
       const tip = br.pts[br.pts.length - 1];
@@ -7856,15 +8706,18 @@
         0.55 + lightIntensity * 0.35 + nightFactor * 0.25
       );
       g.fillCircle(tip.x - 1, tip.y - 1, br.r1 * 0.62);
-      g.fillStyle(sunTint, 0.25 + lightIntensity * 0.42);
-      g.fillCircle(mid.x - 1.8, mid.y - 1.2, br.r0 * 0.26);
+      if (!lowDetail) {
+        g.fillStyle(sunTint, 0.25 + lightIntensity * 0.42);
+        g.fillCircle(mid.x - 1.8, mid.y - 1.2, br.r0 * 0.26);
+      }
     }
   }
-  function drawSeaAnemone(g, item, t, sway, lightIntensity, nightFactor, sunTint) {
+  function drawSeaAnemone(g, item, t, sway, lightIntensity, nightFactor, sunTint, lowDetail = false) {
     const bx = item.x;
     const by = item.baseY + 2;
     const h = item.height;
-    const tentacleCount = 7;
+    const tentacleCount = lowDetail ? 5 : 7;
+    const steps = lowDetail ? 3 : 6;
     const tentacles = [];
     for (let i = 0; i < tentacleCount; i++) {
       const u = i / (tentacleCount - 1) * 2 - 1;
@@ -7876,7 +8729,7 @@
       const ctrlX = bx + baseOff + u * 10 + tSway * 0.35;
       const ctrlY = by - th * 0.52;
       tentacles.push({
-        pts: sampleQuad(bx + baseOff, by - 8, ctrlX, ctrlY, tipX, tipY, 6),
+        pts: sampleQuad(bx + baseOff, by - 8, ctrlX, ctrlY, tipX, tipY, steps),
         r0: 5,
         r1: 3.4
       });
@@ -7885,16 +8738,20 @@
       drawTaperedBranch(g, tn.pts, tn.r0 + 2.6, tn.r1 + 2.5, OUTLINE3, 1);
     }
     for (const tn of tentacles) {
-      drawTaperedBranch(g, tn.pts, tn.r0, tn.r1, item.shadeColor, 1);
-      const shifted = tn.pts.map((p) => ({ x: p.x - 1, y: p.y - 1 }));
-      drawTaperedBranch(g, shifted, tn.r0 * 0.82, tn.r1 * 0.82, item.baseColor, 1);
+      if (!lowDetail) {
+        drawTaperedBranch(g, tn.pts, tn.r0, tn.r1, item.shadeColor, 1);
+      }
+      const shifted = lowDetail ? tn.pts : tn.pts.map((p) => ({ x: p.x - 1, y: p.y - 1 }));
+      drawTaperedBranch(g, shifted, tn.r0 * 0.85, tn.r1 * 0.85, item.baseColor, 1);
       const tip = tn.pts[tn.pts.length - 1];
       g.fillStyle(OUTLINE3, 1);
       g.fillCircle(tip.x, tip.y, 5.8);
       g.fillStyle(item.biolum && nightFactor > 0.2 ? item.glowColor : item.highlightColor, 1);
       g.fillCircle(tip.x, tip.y, 3.8);
-      g.fillStyle(16777215, 0.72 + lightIntensity * 0.25);
-      g.fillCircle(tip.x - 1, tip.y - 1, 1.5);
+      if (!lowDetail) {
+        g.fillStyle(16777215, 0.72 + lightIntensity * 0.25);
+        g.fillCircle(tip.x - 1, tip.y - 1, 1.5);
+      }
     }
     g.fillStyle(OUTLINE3, 1);
     g.fillEllipse(bx, by - 6, 44, 24);
@@ -7902,13 +8759,16 @@
     g.fillEllipse(bx, by - 6, 38, 18);
     g.fillStyle(item.baseColor, 1);
     g.fillEllipse(bx - 1, by - 8, 34, 14);
-    g.fillStyle(sunTint, 0.28 + lightIntensity * 0.35);
-    g.fillEllipse(bx - 5, by - 10, 14, 5);
+    if (!lowDetail) {
+      g.fillStyle(sunTint, 0.28 + lightIntensity * 0.35);
+      g.fillEllipse(bx - 5, by - 10, 14, 5);
+    }
   }
-  function drawSeaFan(g, item, sway, lightIntensity, nightFactor, sunTint) {
+  function drawSeaFan(g, item, sway, lightIntensity, nightFactor, sunTint, lowDetail = false) {
     const bx = item.x;
     const by = item.baseY + 2;
     const h = item.height;
+    const steps = lowDetail ? 3 : 6;
     const ribs = [];
     for (let r = -2; r <= 2; r++) {
       const spread = r * 14;
@@ -7917,13 +8777,14 @@
       const tipY = by - rh;
       const ctrlX = bx + spread * 0.55 + sway * 0.42;
       const ctrlY = by - rh * 0.55;
-      ribs.push(sampleQuad(bx, by, ctrlX, ctrlY, tipX, tipY, 6));
+      ribs.push(sampleQuad(bx, by, ctrlX, ctrlY, tipX, tipY, steps));
     }
     for (const pts of ribs) {
       drawTaperedBranch(g, pts, 5.6, 3.6, OUTLINE3, 1);
     }
+    const crossIndices = lowDetail ? [2] : [2, 4];
     for (let i = 0; i < ribs.length - 1; i++) {
-      for (const k of [2, 4]) {
+      for (const k of crossIndices) {
         const a = ribs[i][k];
         const b = ribs[i + 1][k];
         g.lineStyle(5.2, OUTLINE3, 1);
@@ -7934,7 +8795,7 @@
       drawTaperedBranch(g, pts, 3.6, 2.1, item.baseColor, 1);
     }
     for (let i = 0; i < ribs.length - 1; i++) {
-      for (const k of [2, 4]) {
+      for (const k of crossIndices) {
         const a = ribs[i][k];
         const b = ribs[i + 1][k];
         g.lineStyle(2.4, item.highlightColor, 0.92);
@@ -7950,8 +8811,9 @@
       g.fillCircle(tip.x, tip.y, 3.2);
     }
   }
-  function drawLushKelp(g, item, t, sway, sway2, lightIntensity, sunTint) {
-    const segs = 5;
+  function drawLushKelp(g, item, t, sway, sway2, lightIntensity, sunTint, lowDetail = false) {
+    const segs = lowDetail ? 3 : 5;
+    const leafSteps = lowDetail ? 3 : 5;
     const pts = [];
     for (let s = 0; s <= segs; s++) {
       const frac = s / segs;
@@ -7971,24 +8833,30 @@
       const tipY = p.y - 8 + droop;
       const ctrlX = p.x + side * leafLen * 0.55;
       const ctrlY = p.y - 12 + droop * 0.5;
-      const leafPts = sampleQuad(p.x, p.y, ctrlX, ctrlY, tipX, tipY, 5);
+      const leafPts = sampleQuad(p.x, p.y, ctrlX, ctrlY, tipX, tipY, leafSteps);
       drawTaperedBranch(g, leafPts, 5.8, 2.4, OUTLINE3, 1);
-      drawTaperedBranch(g, leafPts, 3.6, 1.3, item.shadeColor, 1);
-      const hiPts = leafPts.map((pt) => ({ x: pt.x, y: pt.y - 1.2 }));
-      drawTaperedBranch(g, hiPts, 2.9, 1, item.baseColor, 1);
-      if (lightIntensity > 0.45) {
-        strokePolyline(g, hiPts.slice(1, 5), 1.8, sunTint, (lightIntensity - 0.4) * 0.65);
+      if (!lowDetail) {
+        drawTaperedBranch(g, leafPts, 3.6, 1.3, item.shadeColor, 1);
+        const hiPts = leafPts.map((pt) => ({ x: pt.x, y: pt.y - 1.2 }));
+        drawTaperedBranch(g, hiPts, 2.9, 1, item.baseColor, 1);
+        if (lightIntensity > 0.45) {
+          strokePolyline(g, hiPts.slice(1, 5), 1.8, sunTint, (lightIntensity - 0.4) * 0.65);
+        }
+      } else {
+        drawTaperedBranch(g, leafPts, 3.4, 1.2, item.baseColor, 1);
       }
     }
     drawTaperedBranch(g, pts, 5.5, 2.6, OUTLINE3, 1);
     drawTaperedBranch(g, pts, 3.3, 1.4, item.baseColor, 1);
-    strokePolyline(
-      g,
-      pts.map((p) => ({ x: p.x - 1, y: p.y })),
-      1.5,
-      item.highlightColor,
-      0.55 + lightIntensity * 0.35
-    );
+    if (!lowDetail) {
+      strokePolyline(
+        g,
+        pts.map((p) => ({ x: p.x - 1, y: p.y })),
+        1.5,
+        item.highlightColor,
+        0.55 + lightIntensity * 0.35
+      );
+    }
   }
 
   // src/gameModes.ts
@@ -11050,7 +11918,7 @@
   };
 
   // src/scenes/HudOverlay.ts
-  var import_phaser6 = __toESM(__require("phaser"));
+  var import_phaser6 = __toESM(require_phaser());
   var HudOverlay = class {
     scene;
     callbacks;
@@ -11142,6 +12010,7 @@
     mapPearlText;
     mapMuteBtn;
     mapMuteLabel;
+    mapSetBtn;
     mapChapterBar;
     mapChapterTabs = [];
     mapChapterBanner;
@@ -11156,12 +12025,23 @@
     transitionVeil;
     storyBarContainer;
     storyBarBg;
+    storyPortraitRing;
     storyPortrait;
     storyLevelTitle;
     storyText;
     storyMetaText;
     diveInBtn;
     diveInLockedOverlay;
+    isPortraitStoryLayout = false;
+    storyTitleMaxW = 502;
+    storyTextMaxW = 502;
+    storyTextMaxH = 46;
+    storyMetaMaxW = 502;
+    currentDpr = 1;
+    appliedTextDpr = 0;
+    lastLayoutCssW = 1280;
+    lastLayoutCssH = 720;
+    fontRefreshHandler = null;
     // =========================================================================
     // --- GAME OVER / VICTORY OVERLAY ---
     // =========================================================================
@@ -11190,6 +12070,23 @@
     lastFishMenuLevelId = -1;
     lastFishMenuTier = -1;
     lastFishMenuMega = false;
+    lastScoreTextVal = -1;
+    lastPearlsTextVal = -1;
+    lastLivesVal = -1;
+    lastMaxHeartsVal = -1;
+    lastGrowthHeaderStr = "";
+    lastGrowthColorStr = "";
+    lastBossNameStr = "";
+    lastBossHintStr = "";
+    lastBossHintColor = "";
+    lastChompTitleStr = "";
+    lastChompTitleColor = "";
+    lastChompSubStr = "";
+    lastDashLabelStr = "";
+    lastBreachBadgeStr = "";
+    lastBreachBadgeColor = "";
+    lastPowerupTextStr = "";
+    lastPowerupColorStr = "";
     selectedLevelId = 1;
     currentSave = {
       ...DEFAULT_SAVE,
@@ -11232,7 +12129,18 @@
         this.setMutedVisual(nowMuted);
       });
       muteBtn.add([muteBg, this.muteLabel, muteHit]);
-      this.menuGroup.add([menuBtn, muteBtn]);
+      const hudSetBtn = this.createCartoonButton(
+        160,
+        20,
+        44,
+        36,
+        "SET",
+        3909862,
+        1794964,
+        () => this.callbacks.onOpenSettings(),
+        "14px"
+      );
+      this.menuGroup.add([menuBtn, muteBtn, hudSetBtn]);
       for (let i = 0; i < MAX_LIVES + 1; i++) {
         const heart = scene.add.image(18 + i * 28, 54, "ui_heart").setScale(0.52).setVisible(i < MAX_LIVES);
         this.heartIcons.push(heart);
@@ -11449,9 +12357,9 @@
       this.titleScrim = scene.add.rectangle(0, 0, 100, 100, 271677, 0.12).setOrigin(0, 0);
       this.titleTopBar = scene.add.container(0, 0);
       const gpBg = scene.add.graphics();
-      this.drawCartoonPill(gpBg, -274, -21, 94, 42, 731722, 1264248, 4);
-      const gpIcon = scene.add.image(-250, 0, "ui_growth_pearl").setDisplaySize(24, 24);
-      this.titleGrowthPearlText = scene.add.text(-230, 0, "3", {
+      this.drawCartoonPill(gpBg, -340, -21, 94, 42, 731722, 1264248, 4);
+      const gpIcon = scene.add.image(-316, 0, "ui_growth_pearl").setDisplaySize(24, 24);
+      this.titleGrowthPearlText = scene.add.text(-296, 0, "3", {
         fontFamily: "LilitaOne, sans-serif",
         fontSize: "21px",
         color: "#FFFFFF",
@@ -11459,15 +12367,26 @@
         strokeThickness: 4
       }).setOrigin(0, 0.5);
       const tpBg = scene.add.graphics();
-      this.drawCartoonPill(tpBg, -172, -21, 96, 42, 731722, 1264248, 4);
-      const tpIcon = scene.add.image(-148, 0, "pearl_gem").setDisplaySize(24, 24);
-      this.titlePearlText = scene.add.text(-128, 0, "5", {
+      this.drawCartoonPill(tpBg, -238, -21, 96, 42, 731722, 1264248, 4);
+      const tpIcon = scene.add.image(-214, 0, "pearl_gem").setDisplaySize(24, 24);
+      this.titlePearlText = scene.add.text(-194, 0, "5", {
         fontFamily: "LilitaOne, sans-serif",
         fontSize: "21px",
         color: "#FFF4C2",
         stroke: "#2E1608",
         strokeThickness: 4
       }).setOrigin(0, 0.5);
+      const titleSetBtn = this.createCartoonButton(
+        -102,
+        0,
+        62,
+        42,
+        "SET",
+        3909862,
+        1794964,
+        () => this.callbacks.onOpenSettings(),
+        "16px"
+      );
       const tMuteBg = scene.add.graphics();
       this.drawCartoonPill(tMuteBg, -62, -21, 62, 42, 731722, 1858964, 4);
       this.titleMuteLabel = scene.add.text(-31, 0, initialMuted ? "OFF" : "SFX", {
@@ -11507,6 +12426,7 @@
         tpBg,
         tpIcon,
         this.titlePearlText,
+        titleSetBtn,
         tMuteBg,
         this.titleMuteLabel,
         tMuteHit
@@ -11719,6 +12639,17 @@
         this.setMutedVisual(nowMuted);
       });
       this.mapMuteBtn.add([mapMuteBg, this.mapMuteLabel, mapMuteHit]);
+      this.mapSetBtn = this.createCartoonButton(
+        0,
+        0,
+        58,
+        44,
+        "SET",
+        3909862,
+        1794964,
+        () => this.callbacks.onOpenSettings(),
+        "16px"
+      );
       this.mapContainer.add([
         this.mapHeaderBg,
         this.mapHeaderTitle,
@@ -11726,6 +12657,7 @@
         this.mapEvolveBtn,
         this.mapPearlPill,
         this.mapShopBtn,
+        this.mapSetBtn,
         this.mapMuteBtn
       ]);
       this.mapChapterBar = scene.add.container(0, 0);
@@ -11777,12 +12709,13 @@
       }
       this.mapChapterBanner = scene.add.text(0, 0, "", {
         fontFamily: "VarelaRound, sans-serif",
-        fontSize: "13.5px",
+        fontSize: "13px",
         color: "#FFF8EC",
         stroke: "#0B2340",
-        strokeThickness: 4,
-        backgroundColor: "rgba(11, 35, 64, 0.72)",
-        padding: { x: 12, y: 4 },
+        strokeThickness: 2,
+        lineSpacing: 3,
+        backgroundColor: "rgba(11, 35, 64, 0.78)",
+        padding: { x: 10, y: 5 },
         align: "center"
       }).setOrigin(0.5);
       this.mapContainer.add([this.mapChapterBar, this.mapChapterBanner]);
@@ -11799,12 +12732,12 @@
         const lockIcon = scene.add.image(0, 0, "ui_lock").setScale(0.66).setVisible(false);
         const namePill = scene.add.text(0, 36, "", {
           fontFamily: "LilitaOne, sans-serif",
-          fontSize: "12.5px",
+          fontSize: "13.5px",
           color: "#FFFFFF",
           stroke: "#0B2340",
-          strokeThickness: 5,
-          backgroundColor: "rgba(11, 35, 64, 0.85)",
-          padding: { x: 7, y: 2 }
+          strokeThickness: 3,
+          backgroundColor: "rgba(11, 35, 64, 0.88)",
+          padding: { x: 8, y: 3 }
         }).setOrigin(0.5, 0);
         const tagPill = scene.add.text(0, -54, "BOSS", {
           fontFamily: "LilitaOne, sans-serif",
@@ -11973,28 +12906,22 @@
       });
       this.storyBarContainer = scene.add.container(0, 0);
       this.storyBarBg = scene.add.graphics();
-      const portraitRing = scene.add.graphics();
-      portraitRing.fillStyle(737131, 1);
-      portraitRing.fillCircle(-366, 0, 38);
-      portraitRing.lineStyle(4, 3020296, 1);
-      portraitRing.strokeCircle(-366, 0, 38);
-      portraitRing.lineStyle(2.5, 8188671, 0.75);
-      portraitRing.strokeCircle(-366, 0, 33);
+      this.storyPortraitRing = scene.add.graphics();
       this.storyPortrait = scene.add.image(-366, 0, "player_fish").setScale(0.155);
       this.storyLevelTitle = scene.add.text(-308, -42, "MAP 1 \u2022 LEVEL 1: FIRST BITE", {
         fontFamily: "LilitaOne, sans-serif",
         fontSize: "21px",
         color: "#FFE65C",
         stroke: "#2E1608",
-        strokeThickness: 6
+        strokeThickness: 5
       }).setOrigin(0, 0.5);
       this.storyText = scene.add.text(-308, 0, "", {
         fontFamily: "VarelaRound, sans-serif",
         fontSize: "13.5px",
         color: "#FFF8EC",
         stroke: "#2E1608",
-        strokeThickness: 3,
-        lineSpacing: 2,
+        strokeThickness: 2,
+        lineSpacing: 3,
         wordWrap: { width: 500, useAdvancedWrap: true }
       }).setOrigin(0, 0.5);
       this.storyMetaText = scene.add.text(-308, 44, "", {
@@ -12002,7 +12929,7 @@
         fontSize: "13px",
         color: "#7CF2FF",
         stroke: "#2E1608",
-        strokeThickness: 4
+        strokeThickness: 3
       }).setOrigin(0, 0.5);
       this.diveInBtn = this.createCartoonButton(
         316,
@@ -12033,7 +12960,7 @@
       this.diveInLockedOverlay.add([lockPlate, lockLbl]);
       this.storyBarContainer.add([
         this.storyBarBg,
-        portraitRing,
+        this.storyPortraitRing,
         this.storyPortrait,
         this.storyLevelTitle,
         this.storyText,
@@ -12153,7 +13080,64 @@
       this.endContainer.add([this.endScrim, this.endCard]);
       this.endContainer.setScrollFactor(0, 0, true);
       this.transitionVeil = scene.add.rectangle(0, 0, 100, 100, 408414, 1).setOrigin(0, 0).setDepth(660).setScrollFactor(0).setAlpha(0).setVisible(false);
-      this.layout(scene.scale.width, scene.scale.height);
+      for (const obj of this.getScreenObjects()) {
+        obj.setData("screenUI", true);
+      }
+      const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+      this.layout(
+        Math.max(320, scene.scale.width / dpr),
+        Math.max(240, scene.scale.height / dpr),
+        dpr
+      );
+      this.fontRefreshHandler = () => {
+        this.refreshAllTexts();
+      };
+      window.addEventListener("chomp:fonts-loaded", this.fontRefreshHandler);
+    }
+    getScreenObjects() {
+      return [
+        this.hudContainer,
+        this.titleContainer,
+        this.mapContainer,
+        this.endContainer,
+        this.bannerText,
+        this.tutorialContainer,
+        this.transitionVeil
+      ];
+    }
+    destroy() {
+      if (this.fontRefreshHandler) {
+        window.removeEventListener("chomp:fonts-loaded", this.fontRefreshHandler);
+        this.fontRefreshHandler = null;
+      }
+    }
+    walkTexts(node, fn) {
+      if (node instanceof import_phaser6.default.GameObjects.Text) {
+        fn(node);
+        return;
+      }
+      if (node instanceof import_phaser6.default.GameObjects.Container) {
+        for (const child of node.list) {
+          this.walkTexts(child, fn);
+        }
+      }
+    }
+    applyTextResolution(dpr) {
+      if (Math.abs(this.appliedTextDpr - dpr) < 0.05) return;
+      this.appliedTextDpr = dpr;
+      for (const root of this.getScreenObjects()) {
+        this.walkTexts(root, (txt) => {
+          txt.setResolution(dpr);
+        });
+      }
+    }
+    refreshAllTexts() {
+      for (const root of this.getScreenObjects()) {
+        this.walkTexts(root, (txt) => {
+          txt.updateText();
+        });
+      }
+      this.layout(this.lastLayoutCssW, this.lastLayoutCssH, this.currentDpr);
     }
     isLevelUnlocked(lvl) {
       if (isBranchBonusLevelId(lvl.id)) {
@@ -12489,38 +13473,47 @@
       gfx.lineStyle(strokeW, darkBorder, 1);
       gfx.strokeRoundedRect(x, y, w, h, radius);
     }
-    layout(width, height) {
+    layout(width, height, dpr = this.currentDpr) {
+      this.currentDpr = dpr;
+      this.lastLayoutCssW = width;
+      this.lastLayoutCssH = height;
+      this.applyTextResolution(dpr);
+      this.hudContainer.setScale(dpr);
+      this.titleContainer.setScale(dpr);
+      this.mapContainer.setScale(dpr);
+      this.endContainer.setScale(dpr);
       const isPortrait = height > width || width < 600;
       const isShortLandscape = !isPortrait && height < 500;
       const pad = isPortrait ? 8 : isShortLandscape ? 8 : width < 680 ? 8 : 14;
       if (isPortrait) {
-        const rowScale = Math.min(0.84, Math.max(0.54, (width - pad * 2) / 480));
-        const row1Y = pad;
-        const row2Y = pad + Math.round(72 * rowScale);
-        const totalBarH = row2Y + Math.round(72 * rowScale);
+        const pPad = 5;
+        const rowScale = Math.min(0.62, Math.max(0.44, (width - pPad * 2) / 506));
+        const row1Y = 5;
+        const row2Scale = Math.min(0.54, Math.max(0.42, (width - pPad * 2) / 476));
+        const row2Y = row1Y + Math.round(69 * rowScale);
+        const totalBarH = row2Y + Math.round(68 * row2Scale);
         this.hudBarBg.clear();
-        this.menuGroup.setPosition(pad, row1Y).setScale(rowScale);
+        this.menuGroup.setPosition(pPad, row1Y).setScale(rowScale);
         const abilityW = 128 * rowScale;
-        const abilityX = width - pad - abilityW;
+        const abilityX = width - pPad - abilityW;
         this.abilityGroup.setPosition(abilityX, row1Y).setScale(rowScale);
         const scoreW = 166 * rowScale;
-        this.scoreGroup.setPosition(abilityX - 8 * rowScale - scoreW, row1Y).setScale(rowScale);
-        const row2Scale = Math.min(0.8, Math.max(0.52, (width - pad * 2) / 480));
-        this.growthGroup.setPosition(pad, row2Y).setScale(row2Scale);
-        const centerX = width - pad - 114 * row2Scale;
+        this.scoreGroup.setPosition(abilityX - 6 * rowScale - scoreW, row1Y).setScale(rowScale);
+        this.growthGroup.setPosition(pPad, row2Y).setScale(row2Scale);
+        const centerX = width - pPad - 114 * row2Scale;
         this.chompMeterGroup.setPosition(centerX, row2Y).setScale(row2Scale);
-        this.bossBarContainer.setPosition(width * 0.5, row2Y).setScale(row2Scale * 0.92);
-        this.powerupContainer.setPosition(width * 0.5, totalBarH + 8).setScale(row2Scale);
+        this.bossBarContainer.setPosition(width * 0.5, row2Y).setScale(Math.min(0.76, (width - pPad * 2) / 316));
+        this.powerupContainer.setPosition(width * 0.5, totalBarH + 5).setScale(row2Scale * 1.05);
       } else {
         const hudScale = Math.min(
           1,
-          Math.max(0.52, (width - pad * 2) / 1060),
-          isShortLandscape ? Math.max(0.56, height / 520) : 1
+          Math.max(0.5, (width - pad * 2) / 1110),
+          isShortLandscape ? Math.max(0.54, height / 520) : 1
         );
         this.hudBarBg.clear();
         const topY = Math.round(pad * 0.7);
         this.menuGroup.setPosition(pad, topY).setScale(hudScale);
-        this.growthGroup.setPosition(pad + 148 * hudScale, topY).setScale(hudScale);
+        this.growthGroup.setPosition(pad + 194 * hudScale, topY).setScale(hudScale);
         const centerX = width * 0.5;
         this.chompMeterGroup.setPosition(centerX, topY).setScale(hudScale);
         const bossScale = width < 1050 ? hudScale * 0.84 : hudScale;
@@ -12532,18 +13525,15 @@
         const scoreW = 166 * hudScale;
         this.scoreGroup.setPosition(abilityX - 10 * hudScale - scoreW, topY).setScale(hudScale);
       }
-      this.bannerText.setPosition(width / 2, isPortrait ? height * 0.3 : height * 0.3);
-      this.bannerText.setWordWrapWidth(Math.max(240, width - 40), true);
-      const maxTutW = isShortLandscape ? Math.max(260, width - 220) : width - 28;
-      const tutScale = Math.min(1, Math.max(0.5, maxTutW / 580));
-      const tutY = isPortrait ? Math.min(height * 0.34, pad + Math.round(148 * Math.min(0.84, Math.max(0.54, (width - pad * 2) / 480))) + 42 * tutScale) : height - Math.round(54 * tutScale) - (isShortLandscape ? 8 : 10);
-      this.tutorialContainer.setPosition(width / 2, tutY).setScale(tutScale);
+      this.bannerText.setPosition(width / 2 * dpr, height * 0.3 * dpr).setWordWrapWidth(Math.max(240, width - 40), true).setScale(dpr);
+      const tutLayout = this.getTutorialLayout(width, height);
+      this.tutorialContainer.setPosition(width / 2 * dpr, tutLayout.y * dpr).setScale(tutLayout.scale * dpr);
       this.titleScrim.setSize(width, height);
       const topBarScale = Math.min(
-        isPortrait ? 0.82 : isShortLandscape ? 0.8 : 1,
-        (width - 24) / 360
+        isPortrait ? 0.84 : isShortLandscape ? 0.8 : 1,
+        (width - 20) / 356
       );
-      this.titleTopBar.setPosition(width - 12, isShortLandscape ? 26 : 34).setScale(topBarScale);
+      this.titleTopBar.setPosition(width - 10, isShortLandscape ? 26 : 34).setScale(topBarScale);
       const titleFit = Math.min(
         1,
         (width - 24) / (isPortrait ? 510 : 540),
@@ -12555,6 +13545,14 @@
       this.transitionVeil.setSize(width, height);
       const endFit = Math.min(1, (width - 24) / 540, (height - 28) / 460);
       this.endCard.setPosition(width / 2, height / 2).setScale(endFit);
+    }
+    getTutorialLayout(width, height) {
+      const isPortrait = height > width || width < 600;
+      const isShortLandscape = !isPortrait && height < 500;
+      const maxTutW = isShortLandscape ? Math.max(260, width - 220) : width - 24;
+      const scale = isPortrait ? Math.min(0.68, Math.max(0.48, maxTutW / 580)) : Math.min(1, Math.max(0.5, maxTutW / 580));
+      const y = isPortrait ? Math.max(115, height - 162) : height - Math.round(54 * scale) - (isShortLandscape ? 8 : 10);
+      return { scale, y };
     }
     mapBgQueued = /* @__PURE__ */ new Set();
     getMapBgAsset(mapId) {
@@ -12603,8 +13601,8 @@
         const src = tex.getSourceImage();
         const tw = src?.width || 2048;
         const th = src?.height || 1024;
-        const w = this.scene.scale.width;
-        const h = this.scene.scale.height;
+        const w = this.lastLayoutCssW;
+        const h = this.lastLayoutCssH;
         this.mapBgImage.setPosition(w / 2, h / 2).setScale(Math.max(w / tw, h / th) * 1.04);
       };
       if (this.scene.textures.exists(asset.key)) {
@@ -12653,20 +13651,21 @@
         );
         this.mapHeaderTitle.setPosition(width / 2, 28);
         this.fitTextWidth(this.mapHeaderTitle, headerW - 22, 28);
-        const btnScale = Math.min(0.84, Math.max(0.52, (width - 20) / 506));
+        const btnScale = Math.min(0.84, Math.max(0.48, (width - 16) / 568));
         const rowY = 70;
-        this.mapBackBtn.setPosition(10 + 50 * btnScale, rowY).setScale(btnScale);
-        this.mapEvolveBtn.setPosition(10 + (100 + 6 + 56) * btnScale, rowY).setScale(btnScale);
-        this.mapMuteBtn.setPosition(width - 10 - 28 * btnScale, rowY).setScale(btnScale);
-        this.mapShopBtn.setPosition(width - 10 - (56 + 6 + 53) * btnScale, rowY).setScale(btnScale);
-        this.mapPearlPill.setPosition(width - 10 - (56 + 6 + 106 + 6 + 46) * btnScale, rowY).setScale(btnScale);
+        this.mapBackBtn.setPosition(8 + 50 * btnScale, rowY).setScale(btnScale);
+        this.mapEvolveBtn.setPosition(8 + (100 + 5 + 56) * btnScale, rowY).setScale(btnScale);
+        this.mapMuteBtn.setPosition(width - 8 - 28 * btnScale, rowY).setScale(btnScale);
+        this.mapSetBtn.setPosition(width - 8 - (56 + 5 + 29) * btnScale, rowY).setScale(btnScale);
+        this.mapShopBtn.setPosition(width - 8 - (56 + 5 + 58 + 5 + 53) * btnScale, rowY).setScale(btnScale);
+        this.mapPearlPill.setPosition(width - 8 - (56 + 5 + 58 + 5 + 106 + 5 + 46) * btnScale, rowY).setScale(btnScale);
         chapterBarY = 108;
       } else {
-        const btnScale = isShortLandscape ? Math.min(0.76, Math.max(0.54, width / 920)) : width < 920 ? Math.max(0.7, width / 960) : 1;
+        const btnScale = isShortLandscape ? Math.min(0.76, Math.max(0.5, width / 980)) : width < 960 ? Math.max(0.66, width / 1020) : 1;
         const topPad = isShortLandscape ? 8 : 12;
         const headerH = isShortLandscape ? 38 : 46;
         const btnY = topPad + headerH * 0.5;
-        const availCenter = Math.max(180, width - 524 * btnScale);
+        const availCenter = Math.max(170, width - 590 * btnScale);
         const headerW = Math.min(370, availCenter - 12);
         this.mapHeaderBg.clear();
         this.drawCartoonPill(
@@ -12684,8 +13683,9 @@
         this.mapBackBtn.setPosition(12 + 50 * btnScale, btnY).setScale(btnScale);
         this.mapEvolveBtn.setPosition(12 + (100 + 8 + 56) * btnScale, btnY).setScale(btnScale);
         this.mapMuteBtn.setPosition(width - 12 - 28 * btnScale, btnY).setScale(btnScale);
-        this.mapShopBtn.setPosition(width - 12 - (56 + 8 + 53) * btnScale, btnY).setScale(btnScale);
-        this.mapPearlPill.setPosition(width - 12 - (56 + 8 + 106 + 8 + 46) * btnScale, btnY).setScale(btnScale);
+        this.mapSetBtn.setPosition(width - 12 - (56 + 6 + 29) * btnScale, btnY).setScale(btnScale);
+        this.mapShopBtn.setPosition(width - 12 - (56 + 6 + 58 + 6 + 53) * btnScale, btnY).setScale(btnScale);
+        this.mapPearlPill.setPosition(width - 12 - (56 + 6 + 58 + 6 + 106 + 6 + 46) * btnScale, btnY).setScale(btnScale);
         chapterBarY = isShortLandscape ? 64 : 82;
       }
       const chapterScale = Math.min(
@@ -12695,24 +13695,95 @@
       this.mapChapterBar.setPosition(width / 2, chapterBarY).setScale(chapterScale);
       const showChapterBanner = !(isShortLandscape && height < 440);
       this.mapChapterBanner.setVisible(showChapterBanner);
-      const bannerY = chapterBarY + Math.round(28 * chapterScale) + (showChapterBanner ? 12 : 0);
+      const bannerTop = chapterBarY + Math.round(22 * chapterScale) + 6;
+      let bannerBottom = bannerTop;
       if (showChapterBanner) {
-        this.mapChapterBanner.setPosition(width / 2, bannerY);
+        this.mapChapterBanner.setScale(1);
         this.mapChapterBanner.setWordWrapWidth(Math.min(720, width - 28), true);
-        this.fitTextWidth(this.mapChapterBanner, width - 24, isPortrait ? 38 : 34);
+        const bannerH = Math.max(24, this.mapChapterBanner.height);
+        const bannerY = bannerTop + bannerH * 0.5;
+        this.mapChapterBanner.setPosition(width / 2, bannerY);
+        bannerBottom = bannerTop + bannerH;
       }
-      const mapTop = showChapterBanner ? bannerY + (isPortrait ? 28 : 24) : chapterBarY + Math.round(22 * chapterScale) + 10;
-      const storyFit = Math.min(
-        1,
-        (width - 16) / 880,
-        height * (isShortLandscape ? 0.25 : 0.24) / 138
-      );
-      const storyBarH = 134 * storyFit;
-      const mapBottom = height - storyBarH - (isShortLandscape ? 12 : 20);
+      const mapTop = showChapterBanner ? bannerBottom + (isPortrait ? 12 : 10) : bannerTop + 8;
+      let mapBottom;
+      this.isPortraitStoryLayout = isPortrait;
+      if (isPortrait) {
+        const cardW = Math.min(width - 16, 460);
+        const cardH = 118;
+        this.storyBarBg.clear();
+        this.drawCartoonPill(
+          this.storyBarBg,
+          -cardW / 2,
+          -cardH / 2,
+          cardW,
+          cardH,
+          731722,
+          1064294,
+          4.5,
+          0.96
+        );
+        const pX = -cardW / 2 + 28;
+        const pY = 8;
+        this.storyPortraitRing.clear();
+        this.storyPortraitRing.fillStyle(737131, 1);
+        this.storyPortraitRing.fillCircle(pX, pY, 19);
+        this.storyPortraitRing.lineStyle(3, 3020296, 1);
+        this.storyPortraitRing.strokeCircle(pX, pY, 19);
+        this.storyPortraitRing.lineStyle(2, 8188671, 0.75);
+        this.storyPortraitRing.strokeCircle(pX, pY, 15.5);
+        this.storyPortrait.setPosition(pX, pY).setScale(0.088);
+        const btnScale = 0.64;
+        const btnW = 180 * btnScale;
+        const btnX = cardW / 2 - 10 - btnW * 0.5;
+        const btnY = 12;
+        this.diveInBtn.setPosition(btnX, btnY).setScale(btnScale);
+        this.diveInLockedOverlay.setPosition(btnX, btnY).setScale(btnScale);
+        const titleLeft = -cardW / 2 + 12;
+        const textLeft = -cardW / 2 + 54;
+        const textRight = btnX - btnW * 0.5 - 10;
+        this.storyTitleMaxW = cardW - 24;
+        this.storyTextMaxW = Math.max(120, textRight - textLeft);
+        this.storyTextMaxH = 44;
+        this.storyMetaMaxW = Math.max(140, textRight - titleLeft);
+        this.storyLevelTitle.setFontSize(16).setStroke("#2E1608", 4).setPosition(titleLeft, -cardH / 2 + 19);
+        this.storyText.setFontSize(12.5).setStroke("#2E1608", 2).setPosition(textLeft, 6).setWordWrapWidth(this.storyTextMaxW, true);
+        this.storyMetaText.setFontSize(11.5).setStroke("#2E1608", 3).setPosition(titleLeft, cardH / 2 - 15);
+        this.storyBarContainer.setPosition(width / 2, height - cardH * 0.5 - 8).setScale(1);
+        mapBottom = height - cardH - 16;
+      } else {
+        const storyFit2 = Math.min(
+          1,
+          (width - 16) / 880,
+          height * (isShortLandscape ? 0.25 : 0.24) / 138
+        );
+        const storyBarH2 = 134 * storyFit2;
+        mapBottom = height - storyBarH2 - (isShortLandscape ? 12 : 20);
+        this.storyBarBg.clear();
+        this.drawCartoonPill(this.storyBarBg, -430, -67, 860, 134, 731722, 1064294, 5, 0.96);
+        this.storyPortraitRing.clear();
+        this.storyPortraitRing.fillStyle(737131, 1);
+        this.storyPortraitRing.fillCircle(-366, 0, 38);
+        this.storyPortraitRing.lineStyle(4, 3020296, 1);
+        this.storyPortraitRing.strokeCircle(-366, 0, 38);
+        this.storyPortraitRing.lineStyle(2.5, 8188671, 0.75);
+        this.storyPortraitRing.strokeCircle(-366, 0, 33);
+        this.storyPortrait.setPosition(-366, 0).setScale(0.155);
+        this.diveInBtn.setPosition(316, 0).setScale(1);
+        this.diveInLockedOverlay.setPosition(316, 0).setScale(1);
+        this.storyTitleMaxW = 502;
+        this.storyTextMaxW = 502;
+        this.storyTextMaxH = 46;
+        this.storyMetaMaxW = 502;
+        this.storyLevelTitle.setFontSize(21).setStroke("#2E1608", 5).setPosition(-308, -42);
+        this.storyText.setFontSize(13.5).setStroke("#2E1608", 2).setPosition(-308, 0).setWordWrapWidth(500, true);
+        this.storyMetaText.setFontSize(13).setStroke("#2E1608", 3).setPosition(-308, 44);
+        this.storyBarContainer.setPosition(width / 2, height - storyBarH2 * 0.5 - (isShortLandscape ? 8 : 12)).setScale(storyFit2);
+      }
       const usableH = Math.max(110, mapBottom - mapTop);
       const chapterLevels = getLevelsForMap(this.activeMapId);
       const nodePositions = [];
-      const nodeScale = isPortrait ? Math.min(0.92, Math.max(0.68, width / 460)) : isShortLandscape ? Math.min(0.76, Math.max(0.56, height / 520)) : Math.min(1, Math.max(0.64, Math.min(width / 980, height / 660)));
+      const nodeScale = isPortrait ? Math.min(0.96, Math.max(0.76, width / 420)) : isShortLandscape ? Math.min(0.76, Math.max(0.56, height / 520)) : Math.min(1, Math.max(0.64, Math.min(width / 980, height / 660)));
       const portraitPatterns = [
         [0.24, 0.72, 0.28, 0.74, 0.26, 0.72, 0.5],
         // S-wave left-start
@@ -12752,7 +13823,7 @@
           nx = width * (0.08 + lvl.mapX * 0.84);
           ny = mapTop + usableH * ((lvl.mapY - 0.16) / 0.62);
         }
-        const marginTop = Math.round(32 * nodeScale) + 6;
+        const marginTop = Math.round(34 * nodeScale) + 8;
         const marginBot = Math.round(44 * nodeScale) + 6;
         const clampedY = import_phaser6.default.Math.Clamp(ny, mapTop + marginTop, Math.max(mapTop + marginTop, mapBottom - marginBot));
         nodePositions.push({ x: nx, y: clampedY });
@@ -12970,7 +14041,7 @@
         this.selectedLevelId = pick.id;
       }
       this.refreshMapNodesForActiveChapter();
-      this.layoutMap(this.scene.scale.width, this.scene.scale.height);
+      this.layoutMap(this.lastLayoutCssW, this.lastLayoutCssH);
       if (changed && this.mapContainer.visible && !this.transitioning) {
         const targetScale = this.mapBgImage.scaleX;
         this.scene.tweens.killTweensOf(this.mapBgImage);
@@ -13115,7 +14186,7 @@
         this.activeMapId = cur.mapId;
       }
       this.refreshMapNodesForActiveChapter();
-      this.layoutMap(this.scene.scale.width, this.scene.scale.height);
+      this.layoutMap(this.lastLayoutCssW, this.lastLayoutCssH);
     }
     selectMapLevel(levelId, animate = true) {
       const lvl = getLevelConfig(levelId);
@@ -13168,9 +14239,10 @@
       const extraTag = lvl.boss ? ` \u2022 BOSS` : (isDot || isBranchBonus) && lvl.bonusKind === "sky_breach" ? " \u2022 SKY BREACH" : (isDot || isBranchBonus) && lvl.isBonus ? " \u2022 PEARL RUSH" : lvl.allowBreach ? " \u2022 SKY BREACH" : "";
       this.storyLevelTitle.setText(`${prefix}  \u2022  ${lvl.name.toUpperCase()}`);
       this.storyLevelTitle.setColor(lvl.badgeColor);
-      this.fitTextWidth(this.storyLevelTitle, 502);
+      this.fitTextWidth(this.storyLevelTitle, this.storyTitleMaxW);
       this.storyText.setText(applyFishName(lvl.story, this.currentSave.fishName));
-      this.fitTextWidth(this.storyText, 502, 46);
+      this.storyText.setWordWrapWidth(this.storyTextMaxW, true);
+      this.fitTextWidth(this.storyText, this.storyTextMaxW, this.storyTextMaxH);
       let lockHint;
       if (isBranchBonus) {
         const reqId = getBranchBonusParentLevelId(lvl.id);
@@ -13191,7 +14263,7 @@
       this.storyMetaText.setText(
         unlocked ? `${lvl.biome.toUpperCase()}${extraTag}  \u2022  BEST: ${best} (${stars}/3 \u2605)` : lockHint
       );
-      this.fitTextWidth(this.storyMetaText, 502);
+      this.fitTextWidth(this.storyMetaText, this.storyMetaMaxW);
     }
     getSelectedLevelId() {
       return this.selectedLevelId;
@@ -13284,8 +14356,8 @@
       this.endCard.setScale(0.84);
       const targetScale = Math.min(
         1,
-        (this.scene.scale.width - 32) / 540,
-        (this.scene.scale.height - 32) / 460
+        (this.lastLayoutCssW - 32) / 540,
+        (this.lastLayoutCssH - 32) / 460
       );
       this.scene.tweens.add({
         targets: this.endCard,
@@ -13338,14 +14410,24 @@
       }
     }
     updateHud(params) {
-      this.scoreText.setText(`${params.score}`);
-      this.fitTextWidth(this.scoreText, 84);
-      this.hudPearlText.setText(`${params.pearls}`);
-      this.fitTextWidth(this.hudPearlText, 48);
+      if (params.score !== this.lastScoreTextVal) {
+        this.lastScoreTextVal = params.score;
+        this.scoreText.setText(`${params.score}`);
+        this.fitTextWidth(this.scoreText, 84);
+      }
+      if (params.pearls !== this.lastPearlsTextVal) {
+        this.lastPearlsTextVal = params.pearls;
+        this.hudPearlText.setText(`${params.pearls}`);
+        this.fitTextWidth(this.hudPearlText, 48);
+      }
       const maxHearts = params.maxLives ?? MAX_LIVES;
-      for (let i = 0; i < this.heartIcons.length; i++) {
-        this.heartIcons[i].setVisible(i < maxHearts);
-        this.heartIcons[i].setTexture(i < params.lives ? "ui_heart" : "ui_heart_empty");
+      if (params.lives !== this.lastLivesVal || maxHearts !== this.lastMaxHeartsVal) {
+        this.lastLivesVal = params.lives;
+        this.lastMaxHeartsVal = maxHearts;
+        for (let i = 0; i < this.heartIcons.length; i++) {
+          this.heartIcons[i].setVisible(i < maxHearts);
+          this.heartIcons[i].setTexture(i < params.lives ? "ui_heart" : "ui_heart_empty");
+        }
       }
       const megaActive = params.activePowerup === "megajaw";
       if (params.level.id !== this.lastFishMenuLevelId || params.tier !== this.lastFishMenuTier || megaActive !== this.lastFishMenuMega) {
@@ -13356,27 +14438,34 @@
       }
       const tierCfg = SIZE_TIERS[params.tier] ?? SIZE_TIERS[0];
       let ratio;
+      let growthHeaderStr = "";
+      let growthColorStr = "";
       if (params.gameMode === "endless") {
         const target = Math.max(1, params.endlessWaveTarget ?? 12);
         const kills = params.endlessWaveKills ?? 0;
         ratio = import_phaser6.default.Math.Clamp(kills / target, 0, 1);
-        this.growthHeaderText.setText(`WAVE ${params.endlessWave ?? 1} \u2022 ${kills}/${target} \u2022 ${tierCfg.name}`);
-        this.growthHeaderText.setColor("#FF9E3D");
+        growthHeaderStr = `WAVE ${params.endlessWave ?? 1} \u2022 ${kills}/${target} \u2022 ${tierCfg.name}`;
+        growthColorStr = "#FF9E3D";
       } else if (params.level.isBonus && params.level.bonusDuration) {
         ratio = import_phaser6.default.Math.Clamp(params.bonusTimer / params.level.bonusDuration, 0, 1);
-        this.growthHeaderText.setText(`BONUS \u2022 ${Math.ceil(params.bonusTimer)}s LEFT`);
-        this.growthHeaderText.setColor("#FFE047");
+        growthHeaderStr = `BONUS \u2022 ${Math.ceil(params.bonusTimer)}s LEFT`;
+        growthColorStr = "#FFE047";
       } else if (params.mermaidActive) {
         ratio = 1;
-        this.growthHeaderText.setText("MERMAID BONUS! GRAB PEARLS!");
-        this.growthHeaderText.setColor("#9BF9FF");
+        growthHeaderStr = "MERMAID BONUS! GRAB PEARLS!";
+        growthColorStr = "#9BF9FF";
       } else {
         ratio = import_phaser6.default.Math.Clamp(params.growth / Math.max(1, params.goalGrowth), 0, 1);
         const customName = sanitizeFishName(this.currentSave.fishName).toUpperCase();
-        this.growthHeaderText.setText(`${customName} \u2022 ${tierCfg.name}`);
-        this.growthHeaderText.setColor(tierCfg.color);
+        growthHeaderStr = `${customName} \u2022 ${tierCfg.name}`;
+        growthColorStr = tierCfg.color;
       }
-      this.fitTextWidth(this.growthHeaderText, 212);
+      if (growthHeaderStr !== this.lastGrowthHeaderStr || growthColorStr !== this.lastGrowthColorStr) {
+        this.lastGrowthHeaderStr = growthHeaderStr;
+        this.lastGrowthColorStr = growthColorStr;
+        this.growthHeaderText.setText(growthHeaderStr).setColor(growthColorStr);
+        this.fitTextWidth(this.growthHeaderText, 212);
+      }
       if (Math.abs(ratio - this.lastGrowthRatio) > 5e-3) {
         this.lastGrowthRatio = ratio;
         this.growthFill.clear();
@@ -13391,13 +14480,20 @@
       if (params.bossActive) {
         this.chompMeterGroup.setVisible(false);
         this.bossBarContainer.setVisible(true);
-        this.bossNameText.setText(`BOSS: ${params.bossName}`);
-        this.fitTextWidth(this.bossNameText, 282);
-        this.bossHintText.setText(
-          params.bossStunned ? "BOSS STUNNED! CHOMP NOW!" : "GRAB STUN ORB OR CHOMP TAIL!"
-        );
-        this.bossHintText.setColor(params.bossStunned ? "#6BFF8A" : "#9BF9FF");
-        this.fitTextWidth(this.bossHintText, 282);
+        const bName = `BOSS: ${params.bossName}`;
+        if (bName !== this.lastBossNameStr) {
+          this.lastBossNameStr = bName;
+          this.bossNameText.setText(bName);
+          this.fitTextWidth(this.bossNameText, 282);
+        }
+        const bHint = params.bossStunned ? "BOSS STUNNED! CHOMP NOW!" : "GRAB STUN ORB OR CHOMP TAIL!";
+        const bColor = params.bossStunned ? "#6BFF8A" : "#9BF9FF";
+        if (bHint !== this.lastBossHintStr || bColor !== this.lastBossHintColor) {
+          this.lastBossHintStr = bHint;
+          this.lastBossHintColor = bColor;
+          this.bossHintText.setText(bHint).setColor(bColor);
+          this.fitTextWidth(this.bossHintText, 282);
+        }
         const hpRatio = import_phaser6.default.Math.Clamp(params.bossHp / Math.max(1, params.bossMaxHp), 0, 1);
         if (Math.abs(hpRatio - this.lastBossHpRatio) > 5e-3) {
           this.lastBossHpRatio = hpRatio;
@@ -13416,34 +14512,44 @@
         const frenzyRatio = import_phaser6.default.Math.Clamp(params.frenzyMeter / 100, 0, 1);
         const frenzyHex = params.combo >= 2 ? comboTier.hex : 4114687;
         if (params.combo >= 2) {
-          this.chompMeterTitle.setText(comboTier.label);
-          this.chompMeterTitle.setColor(comboTier.color);
-          const fittedScale = this.fitTextWidth(this.chompMeterTitle, 198);
-          this.chompMeterSub.setText(`COMBO x${comboTier.multiplier}`);
-          this.fitTextWidth(this.chompMeterSub, 198);
-          if (comboTier.multiplier > this.lastComboTierMult) {
-            this.scene.tweens.killTweensOf(this.chompMeterTitle);
-            this.chompMeterTitle.setScale(fittedScale * 1.18);
-            this.scene.tweens.add({
-              targets: this.chompMeterTitle,
-              scale: fittedScale,
-              duration: 240,
-              ease: "Back.easeOut"
-            });
+          if (comboTier.label !== this.lastChompTitleStr || comboTier.color !== this.lastChompTitleColor) {
+            this.lastChompTitleStr = comboTier.label;
+            this.lastChompTitleColor = comboTier.color;
+            this.chompMeterTitle.setText(comboTier.label).setColor(comboTier.color);
+            const fittedScale = this.fitTextWidth(this.chompMeterTitle, 198);
+            if (comboTier.multiplier > this.lastComboTierMult) {
+              this.scene.tweens.killTweensOf(this.chompMeterTitle);
+              this.chompMeterTitle.setScale(fittedScale * 1.18);
+              this.scene.tweens.add({
+                targets: this.chompMeterTitle,
+                scale: fittedScale,
+                duration: 240,
+                ease: "Back.easeOut"
+              });
+            }
+          }
+          const subStr = `COMBO x${comboTier.multiplier}`;
+          if (subStr !== this.lastChompSubStr) {
+            this.lastChompSubStr = subStr;
+            this.chompMeterSub.setText(subStr);
+            this.fitTextWidth(this.chompMeterSub, 198);
           }
         } else {
-          this.chompMeterTitle.setText(
-            params.gameMode === "endless" ? `WAVE ${params.endlessWave ?? 1}` : params.gameMode === "daily" ? "DAILY!" : "CHOMP!"
-          );
-          this.chompMeterTitle.setColor(
-            params.gameMode === "endless" ? "#FF9E3D" : "#FFE047"
-          );
-          this.fitTextWidth(this.chompMeterTitle, 198);
+          const titleStr = params.gameMode === "endless" ? `WAVE ${params.endlessWave ?? 1}` : params.gameMode === "daily" ? "DAILY!" : "CHOMP!";
+          const titleColor = params.gameMode === "endless" ? "#FF9E3D" : "#FFE047";
+          if (titleStr !== this.lastChompTitleStr || titleColor !== this.lastChompTitleColor) {
+            this.lastChompTitleStr = titleStr;
+            this.lastChompTitleColor = titleColor;
+            this.chompMeterTitle.setText(titleStr).setColor(titleColor);
+            this.fitTextWidth(this.chompMeterTitle, 198);
+          }
           const phaseTag = params.dayPhase === "night" ? "\u2605 NIGHT" : params.dayPhase === "sunset" ? "\u2600 SUNSET" : "\u2600 DAY";
-          this.chompMeterSub.setText(
-            params.mermaidActive ? "MERMAID BONUS!" : params.gameMode === "endless" ? `${params.level.biome.toUpperCase()}` : params.gameMode === "daily" ? `${params.dailyModifierName ?? "DAILY"} \u2022 ${phaseTag}` : isBranchBonusLevelId(params.level.id) ? `BONUS \u2022 ${phaseTag}` : isPathDotLevelId(params.level.id) ? `PATH \u2022 ${phaseTag}` : `LVL ${params.level.id} \u2022 ${phaseTag}`
-          );
-          this.fitTextWidth(this.chompMeterSub, 198);
+          const subStr = params.mermaidActive ? "MERMAID BONUS!" : params.gameMode === "endless" ? `${params.level.biome.toUpperCase()}` : params.gameMode === "daily" ? `${params.dailyModifierName ?? "DAILY"} \u2022 ${phaseTag}` : isBranchBonusLevelId(params.level.id) ? `BONUS \u2022 ${phaseTag}` : isPathDotLevelId(params.level.id) ? `PATH \u2022 ${phaseTag}` : `LVL ${params.level.id} \u2022 ${phaseTag}`;
+          if (subStr !== this.lastChompSubStr) {
+            this.lastChompSubStr = subStr;
+            this.chompMeterSub.setText(subStr);
+            this.fitTextWidth(this.chompMeterSub, 198);
+          }
         }
         this.lastComboTierMult = comboTier.multiplier;
         if (Math.abs(frenzyRatio - this.lastFrenzyRatio) > 8e-3 || frenzyHex !== this.lastFrenzyHex) {
@@ -13466,26 +14572,40 @@
         this.dashFill.fillRoundedRect(10, 21, 108, 22, 8);
         this.dashFill.fillStyle(ready ? 3791206 : 3381708, 0.95);
         this.dashFill.fillRoundedRect(10, 21, Math.max(8, 108 * params.dashReadyRatio), 22, 8);
-        this.dashLabel.setText(ready ? "DASH READY" : "CHARGING");
-        this.fitTextWidth(this.dashLabel, 98);
+        const dashLabelStr = ready ? "DASH READY" : "CHARGING";
+        if (dashLabelStr !== this.lastDashLabelStr) {
+          this.lastDashLabelStr = dashLabelStr;
+          this.dashLabel.setText(dashLabelStr);
+          this.fitTextWidth(this.dashLabel, 98);
+        }
       }
+      let breachStr = "DEEP REEF";
+      let breachCol = "#8EB4D0";
       if (params.level.allowBreach) {
         if (params.breachUnlocked) {
-          this.breachBadge.setText("\u26A1 SKY BREACH").setColor("#6BFFEA");
+          breachStr = "\u26A1 SKY BREACH";
+          breachCol = "#6BFFEA";
         } else {
-          this.breachBadge.setText("BREACH: SHOP").setColor("#FFE047");
+          breachStr = "BREACH: SHOP";
+          breachCol = "#FFE047";
         }
-      } else {
-        this.breachBadge.setText("DEEP REEF").setColor("#8EB4D0");
       }
-      this.fitTextWidth(this.breachBadge, 112);
+      if (breachStr !== this.lastBreachBadgeStr || breachCol !== this.lastBreachBadgeColor) {
+        this.lastBreachBadgeStr = breachStr;
+        this.lastBreachBadgeColor = breachCol;
+        this.breachBadge.setText(breachStr).setColor(breachCol);
+        this.fitTextWidth(this.breachBadge, 112);
+      }
       if (params.activePowerup) {
         const info = POWERUP_INFO[params.activePowerup];
         this.powerupContainer.setVisible(true);
         this.powerupIcon.setFrame(info.frame);
-        this.powerupText.setText(info.label);
-        this.powerupText.setColor(info.color);
-        this.fitTextWidth(this.powerupText, 158);
+        if (info.label !== this.lastPowerupTextStr || info.color !== this.lastPowerupColorStr) {
+          this.lastPowerupTextStr = info.label;
+          this.lastPowerupColorStr = info.color;
+          this.powerupText.setText(info.label).setColor(info.color);
+          this.fitTextWidth(this.powerupText, 158);
+        }
         if (Math.abs(params.powerupRatio - this.lastPowerupRatio) > 0.01 || info.hex !== this.lastPowerupHex) {
           this.lastPowerupRatio = params.powerupRatio;
           this.lastPowerupHex = info.hex;
@@ -13499,9 +14619,12 @@
         const info = POWERUP_INFO.shield;
         this.powerupContainer.setVisible(true);
         this.powerupIcon.setFrame(info.frame);
-        this.powerupText.setText("PEARL SHIELD");
-        this.powerupText.setColor(info.color);
-        this.fitTextWidth(this.powerupText, 158);
+        if ("PEARL SHIELD" !== this.lastPowerupTextStr || info.color !== this.lastPowerupColorStr) {
+          this.lastPowerupTextStr = "PEARL SHIELD";
+          this.lastPowerupColorStr = info.color;
+          this.powerupText.setText("PEARL SHIELD").setColor(info.color);
+          this.fitTextWidth(this.powerupText, 158);
+        }
         if (this.lastPowerupHex !== info.hex || this.lastPowerupRatio !== 1) {
           this.lastPowerupHex = info.hex;
           this.lastPowerupRatio = 1;
@@ -13511,26 +14634,29 @@
         }
       } else {
         this.powerupContainer.setVisible(false);
+        this.lastPowerupTextStr = "";
       }
     }
     showBanner(text, color = "#FFE65C") {
       this.scene.tweens.killTweensOf(this.bannerText);
-      this.bannerText.setText(text).setColor(color).setAlpha(1).setScale(0.5);
-      this.bannerText.setY(this.scene.scale.height * 0.3);
+      const dpr = this.currentDpr;
+      const baseY = this.lastLayoutCssH * 0.3 * dpr;
+      this.bannerText.setText(text).setColor(color).setAlpha(1).setScale(0.5 * dpr);
+      this.bannerText.setY(baseY);
       this.scene.tweens.add({
         targets: this.bannerText,
-        scale: 1.04,
+        scale: 1.04 * dpr,
         duration: 240,
         ease: "Back.easeOut",
         onComplete: () => {
           this.scene.tweens.add({
             targets: this.bannerText,
             alpha: 0,
-            y: this.bannerText.y - 24,
+            y: baseY - 24 * dpr,
             delay: 1150,
             duration: 380,
             onComplete: () => {
-              this.bannerText.setY(this.scene.scale.height * 0.3);
+              this.bannerText.setY(baseY);
             }
           });
         }
@@ -13563,7 +14689,10 @@
       this.tutorialContainer.setVisible(true);
       if (isNewStep) {
         this.scene.tweens.killTweensOf(this.tutorialContainer);
-        const targetScale = Math.min(1, Math.max(0.56, (this.scene.scale.width - 28) / 580));
+        const dpr = this.currentDpr;
+        const tutLayout = this.getTutorialLayout(this.lastLayoutCssW, this.lastLayoutCssH);
+        const targetScale = tutLayout.scale * dpr;
+        this.tutorialContainer.setPosition(this.lastLayoutCssW / 2 * dpr, tutLayout.y * dpr);
         this.tutorialContainer.setAlpha(this.tutorialVisible ? 1 : 0);
         this.tutorialContainer.setScale(targetScale * (completed ? 1.06 : 0.88));
         this.scene.tweens.add({
@@ -13598,6 +14727,424 @@
           }
         }
       });
+    }
+  };
+
+  // src/scenes/SettingsOverlay.ts
+  var SettingsOverlay = class {
+    root;
+    styleEl;
+    modeButtons = /* @__PURE__ */ new Map();
+    qualityButtons = /* @__PURE__ */ new Map();
+    scaleInput;
+    scaleValEl;
+    zoomInput;
+    zoomValEl;
+    posSummaryEl;
+    muteBtn;
+    settings = { ...DEFAULT_SETTINGS };
+    muted = false;
+    visible = false;
+    callbacks;
+    constructor(initialSave, callbacks) {
+      this.settings = { ...initialSave.settings ?? DEFAULT_SETTINGS };
+      this.muted = initialSave.muted;
+      this.callbacks = callbacks;
+      this.styleEl = document.createElement("style");
+      this.styleEl.textContent = `
+      .chomp-set-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 930;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        background: rgba(4, 22, 42, 0.76);
+        padding: 12px;
+        font-family: 'VarelaRound', sans-serif;
+        pointer-events: auto;
+      }
+      .chomp-set-backdrop.open {
+        display: flex;
+      }
+      .chomp-set-modal {
+        width: min(560px, 100%);
+        max-height: min(640px, 94dvh);
+        background:
+          repeating-linear-gradient(
+            180deg,
+            rgba(62, 30, 12, 0.14) 0px,
+            rgba(62, 30, 12, 0.14) 3px,
+            transparent 3px,
+            transparent 26px
+          ),
+          linear-gradient(180deg, #9a6032 0%, #6f3f1d 100%);
+        border: 5px solid #2e1608;
+        border-radius: 22px;
+        box-shadow: 0 12px 0 #200e04, inset 0 4px 0 rgba(255, 224, 178, 0.28);
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        color: #fff6e5;
+      }
+      .chomp-set-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 12px 16px;
+        background: linear-gradient(180deg, #b5733c 0%, #864d24 100%);
+        border-bottom: 4px solid #2e1608;
+      }
+      .chomp-set-title {
+        font-family: 'LilitaOne', sans-serif;
+        font-size: clamp(22px, 4vw, 30px);
+        color: #FFE66B;
+        text-shadow: 0 3px 0 #2e1608, -2px -2px 0 #2e1608, 2px -2px 0 #2e1608, -2px 2px 0 #2e1608, 2px 2px 0 #2e1608;
+      }
+      .chomp-set-close {
+        font-family: 'LilitaOne', sans-serif;
+        font-size: 18px;
+        color: #fff;
+        background: linear-gradient(180deg, #42e070 0%, #1da849 100%);
+        border: 3.5px solid #2e1608;
+        border-radius: 12px;
+        padding: 7px 16px;
+        cursor: pointer;
+        box-shadow: 0 4px 0 #2e1608;
+        text-shadow: 0 2px 0 #2e1608;
+      }
+      .chomp-set-body {
+        padding: 14px 16px 18px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .chomp-set-card {
+        background: rgba(50, 24, 9, 0.56);
+        border: 3px solid #2e1608;
+        border-radius: 14px;
+        padding: 11px 13px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .chomp-set-label-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .chomp-set-label {
+        font-family: 'LilitaOne', sans-serif;
+        font-size: 17px;
+        color: #FFE66B;
+        text-shadow: 0 2px 0 #2e1608;
+      }
+      .chomp-set-val {
+        font-family: 'LilitaOne', sans-serif;
+        font-size: 15px;
+        color: #7CF2FF;
+        text-shadow: 0 1.5px 0 #2e1608;
+      }
+      .chomp-set-hint {
+        font-size: 13px;
+        color: #f4dfc4;
+        line-height: 1.35;
+      }
+      .chomp-set-seg {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 8px;
+      }
+      .chomp-set-seg-btn {
+        font-family: 'LilitaOne', sans-serif;
+        font-size: 14px;
+        padding: 8px 6px;
+        border-radius: 10px;
+        border: 3px solid #2e1608;
+        background: #5a3116;
+        color: #e6cbb0;
+        cursor: pointer;
+        box-shadow: 0 3px 0 #2e1608;
+      }
+      .chomp-set-seg-btn.active {
+        background: linear-gradient(180deg, #3ba8e6 0%, #1b6394 100%);
+        color: #ffffff;
+        border-color: #ffe65c;
+      }
+      .chomp-set-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .chomp-set-btn {
+        font-family: 'LilitaOne', sans-serif;
+        font-size: 15px;
+        color: #fff;
+        border: 3px solid #2e1608;
+        border-radius: 11px;
+        padding: 9px 13px;
+        cursor: pointer;
+        box-shadow: 0 3.5px 0 #2e1608;
+        text-shadow: 0 1.5px 0 #2e1608;
+      }
+      .chomp-set-btn.primary {
+        flex: 1 1 200px;
+        background: linear-gradient(180deg, #42e070 0%, #1da849 100%);
+      }
+      .chomp-set-btn.preset {
+        flex: 1 1 100px;
+        background: linear-gradient(180deg, #ffb830 0%, #c97b10 100%);
+      }
+      .chomp-set-btn.secondary {
+        flex: 1 1 100px;
+        background: linear-gradient(180deg, #3ba8e6 0%, #1b6394 100%);
+      }
+      .chomp-set-range {
+        width: 100%;
+        accent-color: #ffe65c;
+        height: 24px;
+        cursor: pointer;
+      }
+    `;
+      document.head.appendChild(this.styleEl);
+      this.root = document.createElement("div");
+      this.root.className = "chomp-set-backdrop";
+      const modal = document.createElement("div");
+      modal.className = "chomp-set-modal";
+      modal.addEventListener("pointerdown", (e) => e.stopPropagation());
+      const header = document.createElement("div");
+      header.className = "chomp-set-header";
+      const title = document.createElement("div");
+      title.className = "chomp-set-title";
+      title.textContent = "CONTROLS & SETTINGS";
+      const doneBtn = document.createElement("button");
+      doneBtn.type = "button";
+      doneBtn.className = "chomp-set-close";
+      doneBtn.textContent = "DONE";
+      doneBtn.addEventListener("click", () => this.close());
+      header.append(title, doneBtn);
+      const body = document.createElement("div");
+      body.className = "chomp-set-body";
+      const posCard = document.createElement("div");
+      posCard.className = "chomp-set-card";
+      const posHead = document.createElement("div");
+      posHead.className = "chomp-set-label-row";
+      const posLbl = document.createElement("div");
+      posLbl.className = "chomp-set-label";
+      posLbl.textContent = "JOYSTICK & DASH LOCATION";
+      posHead.appendChild(posLbl);
+      this.posSummaryEl = document.createElement("div");
+      this.posSummaryEl.className = "chomp-set-hint";
+      const posActions = document.createElement("div");
+      posActions.className = "chomp-set-actions";
+      const moveBtn = document.createElement("button");
+      moveBtn.type = "button";
+      moveBtn.className = "chomp-set-btn primary";
+      moveBtn.textContent = "MOVE JOYSTICK & DASH";
+      moveBtn.addEventListener("click", () => {
+        this.close(false);
+        this.callbacks.onEnterLayoutEditor();
+      });
+      const raisedBtn = document.createElement("button");
+      raisedBtn.type = "button";
+      raisedBtn.className = "chomp-set-btn preset";
+      raisedBtn.textContent = "RAISED THUMB";
+      raisedBtn.addEventListener("click", () => {
+        this.applyPatch({
+          joystickX: 0.16,
+          joystickY: 0.72,
+          dashX: 0.84,
+          dashY: 0.72
+        });
+      });
+      const leftyBtn = document.createElement("button");
+      leftyBtn.type = "button";
+      leftyBtn.className = "chomp-set-btn preset";
+      leftyBtn.textContent = "SWAP SIDES";
+      leftyBtn.addEventListener("click", () => {
+        this.applyPatch({
+          joystickX: 0.83,
+          joystickY: 0.82,
+          dashX: 0.17,
+          dashY: 0.82
+        });
+      });
+      const resetPosBtn = document.createElement("button");
+      resetPosBtn.type = "button";
+      resetPosBtn.className = "chomp-set-btn secondary";
+      resetPosBtn.textContent = "DEFAULT";
+      resetPosBtn.addEventListener("click", () => {
+        this.applyPatch({
+          joystickX: null,
+          joystickY: null,
+          dashX: null,
+          dashY: null
+        });
+      });
+      posActions.append(moveBtn, raisedBtn, leftyBtn, resetPosBtn);
+      posCard.append(posHead, this.posSummaryEl, posActions);
+      const touchCard = document.createElement("div");
+      touchCard.className = "chomp-set-card";
+      const touchLbl = document.createElement("div");
+      touchLbl.className = "chomp-set-label";
+      touchLbl.textContent = "ON-SCREEN TOUCH JOYSTICK";
+      const seg = document.createElement("div");
+      seg.className = "chomp-set-seg";
+      const modes = [
+        { id: "auto", label: "AUTO" },
+        { id: "always", label: "ALWAYS ON" },
+        { id: "off", label: "OFF" }
+      ];
+      for (const m of modes) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "chomp-set-seg-btn";
+        b.textContent = m.label;
+        b.addEventListener("click", () => this.applyPatch({ touchMode: m.id }));
+        this.modeButtons.set(m.id, b);
+        seg.appendChild(b);
+      }
+      const scaleRow = document.createElement("div");
+      scaleRow.className = "chomp-set-label-row";
+      const scaleLbl = document.createElement("div");
+      scaleLbl.className = "chomp-set-hint";
+      scaleLbl.textContent = "Joystick & Dash Size";
+      this.scaleValEl = document.createElement("span");
+      this.scaleValEl.className = "chomp-set-val";
+      scaleRow.append(scaleLbl, this.scaleValEl);
+      this.scaleInput = document.createElement("input");
+      this.scaleInput.type = "range";
+      this.scaleInput.min = "75";
+      this.scaleInput.max = "135";
+      this.scaleInput.step = "5";
+      this.scaleInput.className = "chomp-set-range";
+      this.scaleInput.addEventListener("input", () => {
+        const nextScale = Number(this.scaleInput.value) / 100;
+        this.applyPatch({ controlsScale: nextScale });
+      });
+      touchCard.append(touchLbl, seg, scaleRow, this.scaleInput);
+      const viewCard = document.createElement("div");
+      viewCard.className = "chomp-set-card";
+      const zoomRow = document.createElement("div");
+      zoomRow.className = "chomp-set-label-row";
+      const zoomLbl = document.createElement("div");
+      zoomLbl.className = "chomp-set-label";
+      zoomLbl.textContent = "GAMEPLAY CAMERA ZOOM";
+      this.zoomValEl = document.createElement("span");
+      this.zoomValEl.className = "chomp-set-val";
+      zoomRow.append(zoomLbl, this.zoomValEl);
+      const zoomHint = document.createElement("div");
+      zoomHint.className = "chomp-set-hint";
+      zoomHint.textContent = "Lower zoom shows more of the ocean around your fish.";
+      this.zoomInput = document.createElement("input");
+      this.zoomInput.type = "range";
+      this.zoomInput.min = "75";
+      this.zoomInput.max = "125";
+      this.zoomInput.step = "5";
+      this.zoomInput.className = "chomp-set-range";
+      this.zoomInput.addEventListener("input", () => {
+        const nextZoom = Number(this.zoomInput.value) / 100;
+        this.applyPatch({ cameraZoomScale: nextZoom });
+      });
+      const qualityRow = document.createElement("div");
+      qualityRow.className = "chomp-set-label-row";
+      qualityRow.style.marginTop = "4px";
+      const qualityLbl = document.createElement("div");
+      qualityLbl.className = "chomp-set-label";
+      qualityLbl.textContent = "GRAPHICS QUALITY";
+      qualityRow.append(qualityLbl);
+      const qualityHint = document.createElement("div");
+      qualityHint.className = "chomp-set-hint";
+      qualityHint.textContent = "Use FAST on older phones for smoother framerate & battery life.";
+      const qualitySeg = document.createElement("div");
+      qualitySeg.className = "chomp-set-seg";
+      const qualities = [
+        { id: "auto", label: "AUTO" },
+        { id: "high", label: "HIGH" },
+        { id: "fast", label: "FAST" }
+      ];
+      for (const q of qualities) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "chomp-set-seg-btn";
+        b.textContent = q.label;
+        b.addEventListener("click", () => this.applyPatch({ qualityMode: q.id }));
+        this.qualityButtons.set(q.id, b);
+        qualitySeg.appendChild(b);
+      }
+      const audioRow = document.createElement("div");
+      audioRow.className = "chomp-set-label-row";
+      audioRow.style.marginTop = "4px";
+      const audioLbl = document.createElement("div");
+      audioLbl.className = "chomp-set-label";
+      audioLbl.textContent = "MUSIC & SFX";
+      this.muteBtn = document.createElement("button");
+      this.muteBtn.type = "button";
+      this.muteBtn.className = "chomp-set-btn secondary";
+      this.muteBtn.style.flex = "0 0 auto";
+      this.muteBtn.addEventListener("click", () => {
+        this.muted = this.callbacks.onToggleMute();
+        this.refreshUI();
+      });
+      audioRow.append(audioLbl, this.muteBtn);
+      viewCard.append(zoomRow, zoomHint, this.zoomInput, qualityRow, qualityHint, qualitySeg, audioRow);
+      body.append(posCard, touchCard, viewCard);
+      modal.append(header, body);
+      this.root.appendChild(modal);
+      this.root.addEventListener("click", (e) => {
+        if (e.target === this.root) this.close();
+      });
+      document.body.appendChild(this.root);
+      this.refreshUI();
+    }
+    applyPatch(patch) {
+      this.settings = { ...this.settings, ...patch };
+      this.refreshUI();
+      this.callbacks.onUpdateSettings({ ...this.settings });
+    }
+    updateSave(save) {
+      this.settings = { ...save.settings ?? DEFAULT_SETTINGS };
+      this.muted = save.muted;
+      this.refreshUI();
+    }
+    refreshUI() {
+      for (const [mode, btn] of this.modeButtons) {
+        btn.classList.toggle("active", mode === this.settings.touchMode);
+      }
+      const activeQuality = this.settings.qualityMode ?? "auto";
+      for (const [qMode, btn] of this.qualityButtons) {
+        btn.classList.toggle("active", qMode === activeQuality);
+      }
+      const scalePct = Math.round((this.settings.controlsScale || 1) * 100);
+      this.scaleInput.value = `${scalePct}`;
+      this.scaleValEl.textContent = `${scalePct}%`;
+      const zoomPct = Math.round((this.settings.cameraZoomScale || 1) * 100);
+      this.zoomInput.value = `${zoomPct}`;
+      this.zoomValEl.textContent = zoomPct === 100 ? "100% (AUTO)" : `${zoomPct}%`;
+      const hasCustom = this.settings.joystickX !== null || this.settings.dashX !== null;
+      this.posSummaryEl.textContent = hasCustom ? 'Custom position saved. Tap "MOVE JOYSTICK & DASH" to drag them anywhere on screen.' : 'Using default bottom corners. Tap "MOVE JOYSTICK & DASH" to drag them anywhere on screen.';
+      this.muteBtn.textContent = this.muted ? "MUTED (OFF)" : "SOUND ON";
+    }
+    isOpen() {
+      return this.visible;
+    }
+    open(save) {
+      this.updateSave(save);
+      this.visible = true;
+      this.root.classList.add("open");
+    }
+    close(notify = true) {
+      if (!this.visible) return;
+      this.visible = false;
+      this.root.classList.remove("open");
+      if (notify) this.callbacks.onClose();
+    }
+    destroy() {
+      this.root.remove();
+      this.styleEl.remove();
     }
   };
 
@@ -16338,8 +17885,10 @@
     styleEl;
     stickBase;
     stickKnob;
+    stickTag;
     dashBtn;
-    customizerPanel;
+    dashTag;
+    editToolbar;
     callbacks;
     prefs = { ...DEFAULT_TOUCH_PREFS };
     activePointerId = null;
@@ -16356,12 +17905,15 @@
     playing = false;
     customizing = false;
     forceVisible = null;
-    leftHandedBtn;
-    joyScaleInput;
-    joyScaleVal;
-    abScaleInput;
-    abScaleVal;
-    constructor(callbacks, initialPrefs) {
+    settings = { ...DEFAULT_SETTINGS };
+    editMode = false;
+    dragTarget = null;
+    dragPointerId = null;
+    dragOffsetX = 0;
+    dragOffsetY = 0;
+    onEditChange = null;
+    onEditDone = null;
+    constructor(callbacks) {
       this.callbacks = callbacks;
       this.setPrefs(initialPrefs);
       this.styleEl = document.createElement("style");
@@ -16380,11 +17932,58 @@
       .chomp-touch-layer.visible {
         display: block;
       }
-      .chomp-touch-layer.customizing {
+      .chomp-touch-layer.editing {
         display: block;
-        background: rgba(5, 22, 42, 0.56);
+        z-index: 940;
         pointer-events: auto;
-        z-index: 750;
+        background: rgba(4, 22, 42, 0.72);
+      }
+      .chomp-edit-toolbar {
+        position: fixed;
+        top: max(14px, env(safe-area-inset-top, 14px));
+        left: 50%;
+        transform: translateX(-50%);
+        display: none;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+        justify-content: center;
+        width: min(94vw, 520px);
+        padding: 10px 14px;
+        background: linear-gradient(180deg, #9a6032 0%, #6f3f1d 100%);
+        border: 4px solid #2e1608;
+        border-radius: 16px;
+        box-shadow: 0 6px 0 #200e04;
+        pointer-events: auto;
+        z-index: 950;
+      }
+      .chomp-touch-layer.editing .chomp-edit-toolbar {
+        display: flex;
+      }
+      .chomp-edit-title {
+        font-family: 'LilitaOne', sans-serif;
+        font-size: 16px;
+        color: #FFE66B;
+        text-shadow: 0 2px 0 #2e1608;
+        text-align: center;
+        flex: 1 1 180px;
+      }
+      .chomp-edit-btn {
+        font-family: 'LilitaOne', sans-serif;
+        font-size: 15px;
+        color: #fff;
+        border: 3px solid #2e1608;
+        border-radius: 10px;
+        padding: 7px 14px;
+        cursor: pointer;
+        box-shadow: 0 3px 0 #2e1608;
+        text-shadow: 0 1.5px 0 #2e1608;
+      }
+      .chomp-edit-btn.reset {
+        background: linear-gradient(180deg, #3ba8e6 0%, #1b6394 100%);
+      }
+      .chomp-edit-btn.done {
+        background: linear-gradient(180deg, #42e070 0%, #1da849 100%);
       }
       .chomp-joy-base {
         position: fixed;
@@ -16402,7 +18001,11 @@
         align-items: center;
         justify-content: center;
         transform-origin: center center;
-        will-change: transform;
+      }
+      .chomp-touch-layer.editing .chomp-joy-base {
+        cursor: grab;
+        border: 4px dashed #FFE65C;
+        box-shadow: 0 0 0 4px rgba(255, 230, 92, 0.28), 0 8px 20px rgba(0, 0, 0, 0.5);
       }
       .chomp-joy-knob {
         width: 52px;
@@ -16433,87 +18036,33 @@
         touch-action: none;
         cursor: pointer;
         transform-origin: center center;
-        will-change: transform;
       }
-      .chomp-touch-layer.left-handed .chomp-joy-base {
-        left: auto;
-        right: max(18px, env(safe-area-inset-right, 18px));
-      }
-      .chomp-touch-layer.left-handed .chomp-dash-btn {
-        right: auto;
-        left: max(20px, env(safe-area-inset-left, 20px));
-      }
-      .chomp-touch-layer.customizing .chomp-joy-base,
-      .chomp-touch-layer.customizing .chomp-dash-btn {
-        outline: 3px dashed #FFE047;
-        outline-offset: 4px;
+      .chomp-touch-layer.editing .chomp-dash-btn {
         cursor: grab;
+        border: 4px dashed #FFE65C;
+        box-shadow: 0 0 0 4px rgba(255, 230, 92, 0.28), 0 6px 0 #0B2340;
       }
-      .chomp-customizer-panel {
-        position: fixed;
-        left: 50%;
-        top: 18px;
-        transform: translateX(-50%);
-        width: min(360px, calc(100vw - 24px));
-        background: rgba(9, 34, 62, 0.95);
-        border: 3.5px solid #2b83bd;
-        border-radius: 18px;
-        padding: 14px 16px;
-        color: #FFFFFF;
-        font-family: 'VarelaRound', sans-serif;
-        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+      .chomp-dash-btn:active {
+        filter: brightness(1.06);
+      }
+      .chomp-drag-tag {
         display: none;
-        pointer-events: auto;
-      }
-      .chomp-touch-layer.customizing .chomp-customizer-panel {
-        display: block;
-      }
-      .chomp-cust-title {
+        position: absolute;
+        top: -28px;
+        left: 50%;
+        transform: translateX(-50%);
+        white-space: nowrap;
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: #FFE65C;
+        color: #0B2340;
+        border: 2px solid #0B2340;
         font-family: 'LilitaOne', sans-serif;
-        font-size: 20px;
-        color: #FFE047;
-        text-align: center;
-        margin-bottom: 4px;
-      }
-      .chomp-cust-sub {
         font-size: 12px;
-        color: #9BF9FF;
-        text-align: center;
-        margin-bottom: 10px;
+        pointer-events: none;
       }
-      .chomp-cust-row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
-        margin: 8px 0;
-        font-size: 13px;
-      }
-      .chomp-cust-row input[type="range"] {
-        flex: 1;
-        accent-color: #4EE1FF;
-      }
-      .chomp-cust-actions {
-        display: flex;
-        gap: 8px;
-        margin-top: 12px;
-      }
-      .chomp-cust-btn {
-        flex: 1;
-        border: 2.5px solid #0B2340;
-        border-radius: 12px;
-        padding: 8px 10px;
-        font-family: 'LilitaOne', sans-serif;
-        font-size: 14px;
-        color: #FFFFFF;
-        cursor: pointer;
-        background: #1b6394;
-      }
-      .chomp-cust-btn.primary {
-        background: #22b855;
-      }
-      .chomp-cust-btn.warn {
-        background: #d9534f;
+      .chomp-touch-layer.editing .chomp-drag-tag {
+        display: block;
       }
       @media (max-height: 500px) {
         .chomp-joy-base {
@@ -16573,19 +18122,59 @@
       document.head.appendChild(this.styleEl);
       this.root = document.createElement("div");
       this.root.className = "chomp-touch-layer";
+      this.editToolbar = document.createElement("div");
+      this.editToolbar.className = "chomp-edit-toolbar";
+      const editTitle = document.createElement("div");
+      editTitle.className = "chomp-edit-title";
+      editTitle.textContent = "DRAG JOYSTICK & DASH ANYWHERE";
+      const resetBtn = document.createElement("button");
+      resetBtn.type = "button";
+      resetBtn.className = "chomp-edit-btn reset";
+      resetBtn.textContent = "RESET";
+      const doneBtn = document.createElement("button");
+      doneBtn.type = "button";
+      doneBtn.className = "chomp-edit-btn done";
+      doneBtn.textContent = "SAVE & DONE";
+      this.editToolbar.append(editTitle, resetBtn, doneBtn);
+      resetBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.settings.joystickX = null;
+        this.settings.joystickY = null;
+        this.settings.dashX = null;
+        this.settings.dashY = null;
+        this.applyPositionStyles();
+        this.onEditChange?.({
+          joystickX: null,
+          joystickY: null,
+          dashX: null,
+          dashY: null
+        });
+      });
+      doneBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.exitEditMode();
+      });
       this.stickBase = document.createElement("div");
       this.stickBase.className = "chomp-joy-base";
       this.stickKnob = document.createElement("div");
       this.stickKnob.className = "chomp-joy-knob";
-      this.stickBase.appendChild(this.stickKnob);
+      this.stickTag = document.createElement("div");
+      this.stickTag.className = "chomp-drag-tag";
+      this.stickTag.textContent = "DRAG JOYSTICK";
+      this.stickBase.append(this.stickKnob, this.stickTag);
       this.dashBtn = document.createElement("button");
+      this.dashBtn.type = "button";
       this.dashBtn.className = "chomp-dash-btn";
       this.dashBtn.textContent = "DASH!";
-      this.customizerPanel = this.buildCustomizerPanel();
-      this.root.append(this.customizerPanel, this.stickBase, this.dashBtn);
+      this.dashTag = document.createElement("div");
+      this.dashTag.className = "chomp-drag-tag";
+      this.dashTag.textContent = "DRAG DASH";
+      this.dashBtn.appendChild(this.dashTag);
+      this.root.append(this.editToolbar, this.stickBase, this.dashBtn);
       document.body.appendChild(this.root);
       this.applyPrefs();
       this.bindEvents();
+      this.applyPositionStyles();
     }
     buildCustomizerPanel() {
       const panel = document.createElement("div");
@@ -16713,19 +18302,56 @@
         const rect = this.stickBase.getBoundingClientRect();
         return Math.max(28, rect.width * 0.35);
       };
+      const startDrag = (target, el, e) => {
+        this.dragTarget = target;
+        this.dragPointerId = e.pointerId;
+        el.setPointerCapture?.(e.pointerId);
+        const rect = el.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        this.dragOffsetX = e.clientX - cx;
+        this.dragOffsetY = e.clientY - cy;
+      };
+      const moveDrag = (e) => {
+        if (!this.editMode || this.dragTarget === null || e.pointerId !== this.dragPointerId) return;
+        e.stopPropagation();
+        e.preventDefault();
+        const vw = Math.max(320, window.innerWidth);
+        const vh = Math.max(240, window.innerHeight);
+        const cx = e.clientX - this.dragOffsetX;
+        const cy = e.clientY - this.dragOffsetY;
+        const nx = Math.max(0.08, Math.min(0.92, cx / vw));
+        const ny = Math.max(0.14, Math.min(0.92, cy / vh));
+        if (this.dragTarget === "stick") {
+          this.settings.joystickX = nx;
+          this.settings.joystickY = ny;
+        } else {
+          this.settings.dashX = nx;
+          this.settings.dashY = ny;
+        }
+        this.applyPositionStyles();
+      };
+      const endDrag = (e) => {
+        if (e.pointerId !== this.dragPointerId) return;
+        if (this.dragTarget !== null) {
+          this.onEditChange?.({
+            joystickX: this.settings.joystickX,
+            joystickY: this.settings.joystickY,
+            dashX: this.settings.dashX,
+            dashY: this.settings.dashY
+          });
+        }
+        this.dragTarget = null;
+        this.dragPointerId = null;
+      };
       this.stickBase.addEventListener("pointerdown", (e) => {
         e.stopPropagation();
         e.preventDefault();
-        if (this.customizing) {
-          this.dragTarget = "joy";
-          this.dragPointerId = e.pointerId;
-          this.dragStartX = e.clientX;
-          this.dragStartY = e.clientY;
-          this.dragOrigX = this.prefs.joyPosX;
-          this.dragOrigY = this.prefs.joyPosY;
-          this.stickBase.setPointerCapture?.(e.pointerId);
+        if (this.editMode) {
+          startDrag("stick", this.stickBase, e);
           return;
         }
+        this.callbacks.onUnlockAudio?.();
         if (this.activePointerId !== null) return;
         this.activePointerId = e.pointerId;
         this.stickBase.setPointerCapture?.(e.pointerId);
@@ -16735,12 +18361,8 @@
         this.updateStick(e.clientX, e.clientY, getMaxRadius());
       });
       this.stickBase.addEventListener("pointermove", (e) => {
-        if (this.customizing && this.dragTarget === "joy" && e.pointerId === this.dragPointerId) {
-          e.stopPropagation();
-          e.preventDefault();
-          this.prefs.joyPosX = Math.round(clamp(this.dragOrigX + (e.clientX - this.dragStartX), -180, 180));
-          this.prefs.joyPosY = Math.round(clamp(this.dragOrigY + (e.clientY - this.dragStartY), -180, 180));
-          this.applyPrefs();
+        if (this.editMode) {
+          moveDrag(e);
           return;
         }
         if (e.pointerId !== this.activePointerId) return;
@@ -16749,10 +18371,8 @@
         this.updateStick(e.clientX, e.clientY, getMaxRadius());
       });
       const releaseStick = (e) => {
-        if (this.customizing && this.dragTarget === "joy" && e.pointerId === this.dragPointerId) {
-          this.dragTarget = null;
-          this.dragPointerId = null;
-          this.emitPrefs();
+        if (this.editMode) {
+          endDrag(e);
           return;
         }
         if (e.pointerId !== this.activePointerId) return;
@@ -16767,36 +18387,22 @@
       this.dashBtn.addEventListener("pointerdown", (e) => {
         e.stopPropagation();
         e.preventDefault();
-        if (this.customizing) {
-          this.dragTarget = "ab";
-          this.dragPointerId = e.pointerId;
-          this.dragStartX = e.clientX;
-          this.dragStartY = e.clientY;
-          this.dragOrigX = this.prefs.abPosX;
-          this.dragOrigY = this.prefs.abPosY;
-          this.dashBtn.setPointerCapture?.(e.pointerId);
+        if (this.editMode) {
+          startDrag("dash", this.dashBtn, e);
           return;
         }
+        this.callbacks.onUnlockAudio?.();
         this.callbacks.onDash();
       });
       this.dashBtn.addEventListener("pointermove", (e) => {
-        if (this.customizing && this.dragTarget === "ab" && e.pointerId === this.dragPointerId) {
-          e.stopPropagation();
-          e.preventDefault();
-          this.prefs.abPosX = Math.round(clamp(this.dragOrigX + (e.clientX - this.dragStartX), -180, 180));
-          this.prefs.abPosY = Math.round(clamp(this.dragOrigY + (e.clientY - this.dragStartY), -180, 180));
-          this.applyPrefs();
-        }
+        if (this.editMode) moveDrag(e);
       });
-      const releaseDash = (e) => {
-        if (this.customizing && this.dragTarget === "ab" && e.pointerId === this.dragPointerId) {
-          this.dragTarget = null;
-          this.dragPointerId = null;
-          this.emitPrefs();
-        }
-      };
-      this.dashBtn.addEventListener("pointerup", releaseDash);
-      this.dashBtn.addEventListener("pointercancel", releaseDash);
+      this.dashBtn.addEventListener("pointerup", (e) => {
+        if (this.editMode) endDrag(e);
+      });
+      this.dashBtn.addEventListener("pointercancel", (e) => {
+        if (this.editMode) endDrag(e);
+      });
     }
     updateStick(clientX, clientY, maxRadius) {
       const dx = clientX - this.originX;
@@ -16811,7 +18417,72 @@
       this.vecY = ky / maxRadius;
     }
     getVector() {
+      if (this.editMode) return { x: 0, y: 0 };
       return { x: this.vecX, y: this.vecY };
+    }
+    applySettings(settings) {
+      this.settings = { ...settings };
+      this.applyPositionStyles();
+      this.refreshVisibility();
+    }
+    applyPositionStyles() {
+      const scale = this.settings.controlsScale || 1;
+      if (this.settings.joystickX !== null && this.settings.joystickY !== null) {
+        this.stickBase.style.left = `${(this.settings.joystickX * 100).toFixed(2)}%`;
+        this.stickBase.style.top = `${(this.settings.joystickY * 100).toFixed(2)}%`;
+        this.stickBase.style.bottom = "auto";
+        this.stickBase.style.right = "auto";
+        this.stickBase.style.transformOrigin = "center center";
+        this.stickBase.style.transform = `translate(-50%, -50%) scale(${scale})`;
+      } else {
+        this.stickBase.style.left = "";
+        this.stickBase.style.top = "";
+        this.stickBase.style.bottom = "";
+        this.stickBase.style.right = "";
+        this.stickBase.style.transformOrigin = "bottom left";
+        this.stickBase.style.transform = `scale(${scale})`;
+      }
+      if (this.settings.dashX !== null && this.settings.dashY !== null) {
+        this.dashBtn.style.left = `${(this.settings.dashX * 100).toFixed(2)}%`;
+        this.dashBtn.style.top = `${(this.settings.dashY * 100).toFixed(2)}%`;
+        this.dashBtn.style.right = "auto";
+        this.dashBtn.style.bottom = "auto";
+        this.dashBtn.style.transformOrigin = "center center";
+        this.dashBtn.style.transform = `translate(-50%, -50%) scale(${scale})`;
+      } else {
+        this.dashBtn.style.left = "";
+        this.dashBtn.style.top = "";
+        this.dashBtn.style.right = "";
+        this.dashBtn.style.bottom = "";
+        this.dashBtn.style.transformOrigin = "bottom right";
+        this.dashBtn.style.transform = `scale(${scale})`;
+      }
+    }
+    enterEditMode(onChange, onDone) {
+      this.editMode = true;
+      this.onEditChange = onChange;
+      this.onEditDone = onDone;
+      this.activePointerId = null;
+      this.vecX = 0;
+      this.vecY = 0;
+      this.stickKnob.style.transform = "translate(0px, 0px)";
+      this.root.classList.add("editing");
+      this.refreshVisibility();
+    }
+    exitEditMode() {
+      if (!this.editMode) return;
+      this.editMode = false;
+      this.dragTarget = null;
+      this.dragPointerId = null;
+      this.root.classList.remove("editing");
+      this.refreshVisibility();
+      const doneCb = this.onEditDone;
+      this.onEditChange = null;
+      this.onEditDone = null;
+      doneCb?.();
+    }
+    isEditing() {
+      return this.editMode;
     }
     setPlaying(isPlaying) {
       this.playing = isPlaying;
@@ -16828,8 +18499,21 @@
       this.refreshVisibility();
     }
     refreshVisibility() {
+      if (this.editMode) {
+        this.root.classList.add("visible");
+        return;
+      }
       const isTouchOrPortrait = typeof window !== "undefined" && (window.innerHeight > window.innerWidth || window.innerWidth <= 900 || navigator.maxTouchPoints > 0 || window.matchMedia?.("(pointer: coarse)")?.matches) || false;
-      const shouldShow = this.forceVisible !== null ? this.forceVisible && this.playing : this.playing && isTouchOrPortrait;
+      let shouldShow;
+      if (this.forceVisible !== null) {
+        shouldShow = this.forceVisible && this.playing;
+      } else if (this.settings.touchMode === "always") {
+        shouldShow = this.playing;
+      } else if (this.settings.touchMode === "off") {
+        shouldShow = false;
+      } else {
+        shouldShow = this.playing && isTouchOrPortrait;
+      }
       this.root.classList.toggle("visible", shouldShow);
     }
     destroy() {
@@ -16858,6 +18542,7 @@
     seabedFlora = [];
     dayNightTintRect;
     biolumeCoralsGfx;
+    biolumeCoralSprites = [];
     thermalPlumeGfx;
     planktonParticles = [];
     timeOfDay = 0.14;
@@ -16865,6 +18550,7 @@
     dayPhase = "day";
     nightFactor = 0;
     inkOverlayGfx;
+    inkBlotchSprites = [];
     shipwreckProps = [];
     sunRaysGfx;
     ambientBubbles = [];
@@ -16875,8 +18561,11 @@
     // Player state
     player;
     playerEvoFx;
+    playerEvoActive = false;
     playerHat;
     shieldBubble;
+    shieldBubbleImg;
+    prewarmedBiomeRoster = [];
     playerKinematics = createSwimKinematics(0);
     playerVx = 0;
     playerVy = 0;
@@ -17000,12 +18689,15 @@
     keySpace;
     gamepadDashPrev = false;
     // Systems
+    bgCamera;
+    uiCamera;
     hud;
     shop;
     fishDex;
     evolution;
     guide;
     dailyOverlay;
+    settingsOverlay;
     cutscene;
     pendingSkyDropAfterCutscene = false;
     touchControls;
@@ -17018,14 +18710,24 @@
       ownedItems: [...DEFAULT_SAVE.ownedItems],
       discoveredFish: [...DEFAULT_SAVE.discoveredFish],
       discoveredVariants: [...DEFAULT_SAVE.discoveredVariants],
-      unlockedEvolutions: [...DEFAULT_SAVE.unlockedEvolutions]
+      unlockedEvolutions: [...DEFAULT_SAVE.unlockedEvolutions],
+      settings: { ...DEFAULT_SETTINGS }
     };
     unsubAutoSave = null;
     resizeHandler = null;
+    preRenderHandler = null;
+    qualityChangeHandler = null;
+    // Mobile Performance & Adaptive Throttling
+    envGfxTimer = 0;
+    floraGfxTimer = 0;
+    perfLowFrames = 0;
+    perfWarmupTimer = 1.5;
+    planktonHidden = false;
     constructor() {
       super("ReefScene");
     }
     create() {
+      wasmEnsureFxTextures(this);
       this.screen = "title";
       this.victory = false;
       this.isPaused = false;
@@ -17099,7 +18801,8 @@
         ownedItems: [...DEFAULT_SAVE.ownedItems],
         discoveredFish: [...DEFAULT_SAVE.discoveredFish],
         discoveredVariants: [...DEFAULT_SAVE.discoveredVariants],
-        unlockedEvolutions: [...DEFAULT_SAVE.unlockedEvolutions]
+        unlockedEvolutions: [...DEFAULT_SAVE.unlockedEvolutions],
+        settings: { ...DEFAULT_SETTINGS }
       };
       this.evoBonuses = computeEvolutionBonuses(this.saveData.unlockedEvolutions);
       this.playerKinematics = createSwimKinematics(0);
@@ -17111,32 +18814,82 @@
       this.shipwreckProps = [];
       this.ambientBubbles = [];
       this.pointerActive = false;
+      this.envGfxTimer = 0;
+      this.floraGfxTimer = 0;
+      this.perfLowFrames = 0;
+      this.perfWarmupTimer = 1.5;
+      this.planktonHidden = false;
+      configureFishRigAtlas(isMobileDevice() || isLowEndDevice());
       this.cameras.main.setBounds(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+      this.bgCamera = this.cameras.add(0, 0, this.scale.width, this.scale.height);
+      this.bgCamera.setScroll(0, 0);
+      this.bgCamera.setZoom(1);
+      this.bgCamera.inputEnabled = false;
+      this.uiCamera = this.cameras.add(0, 0, this.scale.width, this.scale.height);
+      this.uiCamera.setScroll(0, 0);
+      this.uiCamera.setZoom(1);
+      this.cameras.cameras = [this.bgCamera, this.cameras.main, this.uiCamera];
+      const bgMask = this.cameras.main.id | this.uiCamera.id;
+      const worldMask = this.bgCamera.id | this.uiCamera.id;
+      const uiMask = this.cameras.main.id | this.bgCamera.id;
+      this.preRenderHandler = () => {
+        const list = this.children.list;
+        for (let i = 0; i < list.length; i++) {
+          const obj = list[i];
+          if (obj.getData("screenBG")) obj.cameraFilter = bgMask;
+          else if (obj.getData("screenUI")) obj.cameraFilter = uiMask;
+          else obj.cameraFilter = worldMask;
+        }
+      };
+      this.events.on(import_phaser7.default.Scenes.Events.PRE_RENDER, this.preRenderHandler);
       this.buildEnvironment();
-      this.inkOverlayGfx = this.add.graphics().setScrollFactor(0).setDepth(480).setVisible(false);
+      this.inkOverlayGfx = this.add.graphics().setScrollFactor(0).setDepth(480).setVisible(false).setData("screenUI", true);
+      this.inkBlotchSprites = [];
+      for (let i = 0; i < 5; i++) {
+        const blotch = this.add.image(0, 0, "fx_wasm_ink_blotch").setScrollFactor(0).setDepth(480).setVisible(false).setData("screenUI", true);
+        this.inkBlotchSprites.push(blotch);
+      }
       this.playerEvoFx = this.add.graphics().setDepth(119);
       this.player = this.add.sprite(WORLD_WIDTH * 0.5, WORLD_HEIGHT * 0.48, "player_swim", 2).setDepth(120).setOrigin(0.5, 0.5);
       this.player.play("player-swim");
       this.updatePlayerScale();
       this.playerHat = this.add.image(this.player.x, this.player.y, "hats", 0).setDepth(122).setOrigin(0.5, 0.5).setVisible(false);
       this.shieldBubble = this.add.graphics().setDepth(125).setVisible(false);
+      this.shieldBubbleImg = this.add.image(this.player.x, this.player.y, "fx_wasm_shield_bubble").setDepth(125).setVisible(false);
       this.cameras.main.startFollow(this.player, true, 0.08, 0.08);
       this.cameras.main.centerOn(this.player.x, this.player.y);
       this.audio = new AudioManager(this, this.saveData.muted);
       loadSaveData().then((loaded) => {
-        this.saveData = loaded;
-        this.evoBonuses = computeEvolutionBonuses(loaded.unlockedEvolutions);
-        this.highScore = Math.max(this.highScore, loaded.highScore);
-        this.bestCombo = Math.max(this.bestCombo, loaded.bestCombo);
-        if (this.audio.isMuted() !== loaded.muted) {
+        if (!this.sys || !this.sys.isActive()) return;
+        const alreadyPlaying = this.screen === "playing";
+        if (alreadyPlaying) {
+          this.saveData = {
+            ...loaded,
+            pearls: loaded.pearls + this.levelPearlsEarned,
+            growthPearls: (loaded.growthPearls ?? 0) + this.levelGrowthPearlsEarned
+          };
+        } else {
+          this.saveData = loaded;
+        }
+        this.evoBonuses = computeEvolutionBonuses(this.saveData.unlockedEvolutions);
+        this.highScore = Math.max(this.highScore, this.saveData.highScore);
+        this.bestCombo = Math.max(this.bestCombo, this.saveData.bestCombo);
+        if (this.audio.isMuted() !== this.saveData.muted) {
           this.audio.toggleMute();
         }
+        const qMode = this.saveData.settings?.qualityMode ?? "auto";
+        setGraphicsQualityMode(qMode);
+        configureFishRigAtlas(qMode === "fast" || isMobileDevice() || isLowEndDevice());
         this.applyPlayerCustomization();
         this.hud?.setMutedVisual(this.audio.isMuted());
         this.shop?.updateSave(this.saveData);
         this.fishDex?.updateSave(this.saveData);
         this.evolution?.updateSave(this.saveData);
         this.dailyOverlay?.updateSave(this.saveData);
+        this.settingsOverlay?.updateSave(this.saveData);
+        this.touchControls?.applySettings(this.saveData.settings ?? DEFAULT_SETTINGS);
+        this.updateParticleVisibility();
+        this.applyGameplayCameraZoom();
         if (this.screen === "title" || this.screen === "map") {
           this.hud?.setScreen(this.screen, this.saveData);
         }
@@ -17146,7 +18899,8 @@
         schemaVersion: 8,
         highScore: Math.max(this.highScore, this.score),
         bestCombo: this.bestCombo,
-        muted: this.audio.isMuted()
+        muted: this.audio.isMuted(),
+        settings: { ...this.saveData.settings ?? DEFAULT_SETTINGS }
       }));
       this.hud = new HudOverlay(
         this,
@@ -17158,6 +18912,7 @@
           onOpenGuide: () => this.openGuide(),
           onOpenDaily: () => this.openDaily(),
           onStartEndless: () => this.startEndlessSurvival(),
+          onOpenSettings: () => this.openSettings(),
           onStartLevel: (levelId) => this.startGame(levelId),
           onBackToTitle: () => this.openTitle(),
           onNextLevel: () => {
@@ -17191,6 +18946,7 @@
           onToggleMute: () => {
             const muted = this.audio.toggleMute();
             this.saveRecords();
+            this.settingsOverlay?.updateSave(this.saveData);
             return muted;
           },
           onOpenTouchCustomizer: () => {
@@ -17239,41 +18995,56 @@
         },
         onStartDaily: (daily) => this.startDailyChallenge(daily)
       });
+      this.settingsOverlay = new SettingsOverlay(this.saveData, {
+        onClose: () => {
+          this.audio.playClick();
+          this.isPaused = false;
+          this.syncWindowState();
+        },
+        onUpdateSettings: (next) => {
+          this.saveData.settings = { ...next };
+          setGraphicsQualityMode(next.qualityMode ?? "auto");
+          this.touchControls?.applySettings(this.saveData.settings);
+          this.updateParticleVisibility();
+          this.applyGameplayCameraZoom();
+          this.saveRecords();
+        },
+        onEnterLayoutEditor: () => {
+          this.audio.playClick();
+          this.settingsOverlay.close(false);
+          this.touchControls.enterEditMode(
+            (patch) => {
+              const current = this.saveData.settings ?? DEFAULT_SETTINGS;
+              this.saveData.settings = { ...current, ...patch };
+              this.settingsOverlay.updateSave(this.saveData);
+              this.saveRecords();
+            },
+            () => {
+              this.audio.playClick();
+              this.settingsOverlay.open(this.saveData);
+            }
+          );
+        },
+        onToggleMute: () => {
+          const muted = this.audio.toggleMute();
+          this.hud?.setMutedVisual(muted);
+          this.saveRecords();
+          return muted;
+        }
+      });
       this.cutscene = new StoryCutsceneOverlay({
         onComplete: () => this.beginActiveGameplay(this.pendingSkyDropAfterCutscene),
         onClickSfx: () => this.audio.playClick()
       });
-      this.touchControls = new TouchControlsOverlay(
-        {
-          onDash: () => {
-            if (this.screen === "playing" && !this.isAnyModalOpen()) {
-              this.triggerDash();
-            }
-          },
-          onPrefsChange: (prefs) => {
-            this.saveData = {
-              ...this.saveData,
-              leftHanded: prefs.leftHanded,
-              joyScale: prefs.joyScale,
-              joyPosX: prefs.joyPosX,
-              joyPosY: prefs.joyPosY,
-              abScale: prefs.abScale,
-              abPosX: prefs.abPosX,
-              abPosY: prefs.abPosY
-            };
-            this.saveRecords();
+      this.touchControls = new TouchControlsOverlay({
+        onDash: () => {
+          if (this.screen === "playing" && !this.isAnyModalOpen()) {
+            this.triggerDash();
           }
         },
-        {
-          leftHanded: this.saveData.leftHanded,
-          joyScale: this.saveData.joyScale,
-          joyPosX: this.saveData.joyPosX,
-          joyPosY: this.saveData.joyPosY,
-          abScale: this.saveData.abScale,
-          abPosX: this.saveData.abPosX,
-          abPosY: this.saveData.abPosY
-        }
-      );
+        onUnlockAudio: () => this.audio.unlockAndStartMusic()
+      });
+      this.touchControls.applySettings(this.saveData.settings ?? DEFAULT_SETTINGS);
       this.applyPlayerCustomization();
       this.setupInput();
       this.seedInitialFish();
@@ -17282,22 +19053,40 @@
       };
       this.scale.on("resize", this.resizeHandler);
       this.handleResize(this.scale.width, this.scale.height);
+      this.qualityChangeHandler = () => {
+        if (!this.sys || !this.sys.isActive()) return;
+        this.envGfxTimer = 0;
+        this.floraGfxTimer = 0;
+        this.updateParticleVisibility();
+        this.handleResize(this.scale.width, this.scale.height);
+      };
+      window.addEventListener("chomp:quality-changed", this.qualityChangeHandler);
       this.registerWindowGame();
       this.events.once("shutdown", () => {
+        if (this.preRenderHandler) {
+          this.events.off(import_phaser7.default.Scenes.Events.PRE_RENDER, this.preRenderHandler);
+          this.preRenderHandler = null;
+        }
         if (this.resizeHandler) {
           this.scale.off("resize", this.resizeHandler);
           this.resizeHandler = null;
+        }
+        if (this.qualityChangeHandler) {
+          window.removeEventListener("chomp:quality-changed", this.qualityChangeHandler);
+          this.qualityChangeHandler = null;
         }
         if (this.unsubAutoSave) {
           this.unsubAutoSave();
           this.unsubAutoSave = null;
         }
+        this.hud?.destroy();
         this.cutscene?.destroy();
         this.shop?.destroy();
         this.fishDex?.destroy();
         this.evolution?.destroy();
         this.guide?.destroy();
         this.dailyOverlay?.destroy();
+        this.settingsOverlay?.destroy();
         this.touchControls?.destroy();
         this.audio.destroy();
       });
@@ -17343,12 +19132,12 @@
     buildEnvironment() {
       const viewW = this.scale.width;
       const viewH = this.scale.height;
-      this.farBg = this.add.tileSprite(0, 0, viewW, viewH, "reef_far").setOrigin(0, 0).setScrollFactor(0).setDepth(0);
+      this.farBg = this.add.tileSprite(0, 0, viewW, viewH, "reef_far").setOrigin(0, 0).setScrollFactor(0).setDepth(0).setData("screenBG", true);
       this.skyBgGfx = this.add.graphics().setDepth(8).setVisible(false);
       this.drawSkyZone();
       this.waveLineGfx = this.add.graphics().setDepth(126).setVisible(false);
-      this.sunRaysGfx = this.add.graphics().setScrollFactor(0).setDepth(6);
-      this.midBg = this.add.tileSprite(0, viewH, viewW, 380, "reef_mid").setOrigin(0, 1).setScrollFactor(0).setDepth(15);
+      this.sunRaysGfx = this.add.graphics().setScrollFactor(0).setDepth(6).setData("screenBG", true);
+      this.midBg = this.add.tileSprite(0, viewH, viewW, 380, "reef_mid").setOrigin(0, 1).setScrollFactor(0).setDepth(15).setData("screenBG", true);
       for (let i = 0; i < 2; i++) {
         const ship = this.add.image(560 + i * 1080, WORLD_HEIGHT - 130, "shipwreck_prop").setScale(0.95).setFlipX(i % 2 === 1).setDepth(18).setVisible(false);
         this.shipwreckProps.push(ship);
@@ -17359,9 +19148,18 @@
       this.drawSandySeabed();
       this.buildSeabedFlora();
       this.biolumeCoralsGfx = this.add.graphics().setDepth(58);
+      this.biolumeCoralSprites = [];
+      const glowPalette = [5896447, 13728511, 7077786, 16743129];
+      for (let i = 0; i < 12; i++) {
+        const cx = 130 + i * 182;
+        const cy = this.getSeabedY(cx) + 4 - i % 3 * 10;
+        const col = glowPalette[i % glowPalette.length];
+        const s = this.add.image(cx, cy, "fx_wasm_glow_soft").setDepth(58).setTint(col).setVisible(false);
+        this.biolumeCoralSprites.push(s);
+      }
       this.thermalPlumeGfx = this.add.graphics().setDepth(24).setVisible(false);
-      this.isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || Boolean(window.matchMedia?.("(pointer: coarse)")?.matches) || this.scale.width <= 900;
-      const planktonCount = this.isMobileDevice ? 18 : 42;
+      const mobile = isMobileDevice();
+      const planktonCount = mobile ? 18 : 32;
       const planktonColors = [7077866, 8188671, 13733119, 10420144, 16770667];
       for (let i = 0; i < planktonCount; i++) {
         const dot = this.add.circle(
@@ -17370,7 +19168,7 @@
           import_phaser7.default.Math.FloatBetween(2.5, 5.5),
           planktonColors[i % planktonColors.length],
           0
-        ).setDepth(130);
+        ).setDepth(130).setVisible(false);
         this.planktonParticles.push({
           dot,
           vx: import_phaser7.default.Math.FloatBetween(-16, 16),
@@ -17378,8 +19176,8 @@
           phase: import_phaser7.default.Math.FloatBetween(0, Math.PI * 2)
         });
       }
-      this.dayNightTintRect = this.add.rectangle(0, 0, viewW, viewH, 464184, 0).setOrigin(0, 0).setScrollFactor(0).setDepth(280);
-      const bubbleCount = this.isMobileDevice ? 12 : 28;
+      this.dayNightTintRect = this.add.rectangle(0, 0, viewW, viewH, 464184, 0).setOrigin(0, 0).setScrollFactor(0).setDepth(280).setData("screenUI", true);
+      const bubbleCount = mobile ? 14 : 22;
       for (let i = 0; i < bubbleCount; i++) {
         const b = this.add.image(
           import_phaser7.default.Math.Between(60, WORLD_WIDTH - 60),
@@ -17393,6 +19191,14 @@
           phase: import_phaser7.default.Math.FloatBetween(0, Math.PI * 2)
         });
       }
+      this.updateParticleVisibility();
+    }
+    updateParticleVisibility() {
+      const fast = isFastPerformanceMode();
+      const limit = fast ? Math.ceil(this.ambientBubbles.length * 0.55) : this.ambientBubbles.length;
+      for (let i = 0; i < this.ambientBubbles.length; i++) {
+        this.ambientBubbles[i].img.setVisible(i < limit);
+      }
     }
     getSeabedY(x) {
       return WORLD_HEIGHT - 74 + Math.sin(x * 52e-4) * 14 + Math.cos(x * 0.0135 + 1.1) * 7;
@@ -17405,13 +19211,14 @@
       for (let x = -step; x <= WORLD_WIDTH + step; x += step) {
         pts.push({ x, y: this.getSeabedY(x) });
       }
+      const seabedBottom = WORLD_HEIGHT + 900;
       g.fillStyle(14264407, 0.94);
       g.beginPath();
-      g.moveTo(-step, WORLD_HEIGHT + 24);
+      g.moveTo(-step, seabedBottom);
       for (const p of pts) {
         g.lineTo(p.x, p.y - 11 + Math.sin(p.x * 9e-3 + 2.2) * 6);
       }
-      g.lineTo(WORLD_WIDTH + step, WORLD_HEIGHT + 24);
+      g.lineTo(WORLD_WIDTH + step, seabedBottom);
       g.closePath();
       g.fillPath();
       g.lineStyle(3, 1055802, 0.85);
@@ -17425,29 +19232,29 @@
       g.strokePath();
       g.fillStyle(15912062, 1);
       g.beginPath();
-      g.moveTo(-step, WORLD_HEIGHT + 24);
+      g.moveTo(-step, seabedBottom);
       for (const p of pts) {
         g.lineTo(p.x, p.y);
       }
-      g.lineTo(WORLD_WIDTH + step, WORLD_HEIGHT + 24);
+      g.lineTo(WORLD_WIDTH + step, seabedBottom);
       g.closePath();
       g.fillPath();
       g.fillStyle(14856541, 0.88);
       g.beginPath();
-      g.moveTo(-step, WORLD_HEIGHT + 24);
+      g.moveTo(-step, seabedBottom);
       for (const p of pts) {
         g.lineTo(p.x, p.y + 24 + Math.sin(p.x * 0.011 + 0.7) * 5);
       }
-      g.lineTo(WORLD_WIDTH + step, WORLD_HEIGHT + 24);
+      g.lineTo(WORLD_WIDTH + step, seabedBottom);
       g.closePath();
       g.fillPath();
       g.fillStyle(13210178, 0.85);
       g.beginPath();
-      g.moveTo(-step, WORLD_HEIGHT + 24);
+      g.moveTo(-step, seabedBottom);
       for (const p of pts) {
         g.lineTo(p.x, p.y + 52 + Math.cos(p.x * 9e-3) * 4);
       }
-      g.lineTo(WORLD_WIDTH + step, WORLD_HEIGHT + 24);
+      g.lineTo(WORLD_WIDTH + step, seabedBottom);
       g.closePath();
       g.fillPath();
       g.lineStyle(6, 16773826, 0.72);
@@ -17506,12 +19313,13 @@
         (x) => this.getSeabedY(x),
         clearXs
       );
+      wasmSyncFlora(this.seabedFlora);
     }
     drawSkyZone() {
       const g = this.skyBgGfx;
       g.clear();
       g.fillGradientStyle(4834047, 4834047, 12777215, 12777215, 1);
-      g.fillRect(0, SKY_TOP_Y - 120, WORLD_WIDTH, WATER_SURFACE_Y - (SKY_TOP_Y - 120));
+      g.fillRect(0, SKY_TOP_Y - 600, WORLD_WIDTH, WATER_SURFACE_Y - (SKY_TOP_Y - 600));
       g.fillStyle(16773494, 0.42);
       g.fillCircle(WORLD_WIDTH * 0.5, SKY_TOP_Y + 95, 96);
       g.fillStyle(16769095, 1);
@@ -17537,7 +19345,9 @@
             this.farBg.setTexture(key);
           }
         });
-        this.load.start();
+        if (!this.load.isLoading()) {
+          this.load.start();
+        }
       }
       this.farBg.setTint(level.farTint);
       this.midBg.setTint(level.midTint).setAlpha(level.midAlpha);
@@ -17563,15 +19373,47 @@
     }
     handleResize(w, h) {
       if (!this.farBg || !this.midBg) return;
+      const dpr = getGameDpr();
+      const cssW = Math.max(320, w / dpr);
+      const cssH = Math.max(240, h / dpr);
       this.farBg.setSize(w, h);
-      const farScale = Math.max(h / 1024, 0.55);
+      const farScale = Math.max(cssH / 1024, 0.55) * dpr;
       this.farBg.setTileScale(farScale, farScale);
-      const midH = Math.min(h * 0.56, 520);
+      const midH = Math.min(cssH * 0.56, 520) * dpr;
       const midScale = midH / 1024;
       this.midBg.setPosition(0, h).setSize(w, midH).setTileScale(midScale, midScale);
       this.dayNightTintRect?.setSize(w, h);
-      this.hud?.layout(w, h);
+      this.bgCamera?.setSize(w, h);
+      this.cameras.main.setSize(w, h);
+      this.uiCamera?.setSize(w, h);
+      this.hud?.layout(cssW, cssH, dpr);
       this.touchControls?.refreshVisibility();
+      this.applyGameplayCameraZoom();
+      if (this.inkOverlayGfx?.visible && this.inkTimer > 0) {
+        const fade = this.inkTimer < 0.7 ? this.inkTimer / 0.7 : 1;
+        this.drawInkSplatter(fade);
+      }
+    }
+    applyGameplayCameraZoom() {
+      if (!this.cameras?.main) return;
+      const dpr = getGameDpr();
+      const cssW = Math.max(320, this.scale.width / dpr);
+      const cssH = Math.max(240, this.scale.height / dpr);
+      if (this.screen === "playing") {
+        const isPortrait = cssH > cssW;
+        const baseZoom = isPortrait ? import_phaser7.default.Math.Clamp(cssW / 560, 0.62, 1) : import_phaser7.default.Math.Clamp(Math.min(cssW / 1040, cssH / 620), 0.56, 1);
+        const userScale = this.saveData.settings?.cameraZoomScale ?? 1;
+        const worldZoom = import_phaser7.default.Math.Clamp(baseZoom * userScale, 0.45, 1.25);
+        this.cameras.main.setZoom(dpr * worldZoom);
+      } else {
+        const menuZoom = cssW < 640 ? 0.72 : 1;
+        this.cameras.main.setZoom(dpr * menuZoom);
+      }
+    }
+    isAnyModalOpen() {
+      return Boolean(
+        this.cutscene?.isOpen() || this.shop?.isOpen() || this.fishDex?.isOpen() || this.evolution?.isOpen() || this.guide?.isOpen() || this.dailyOverlay?.isOpen() || this.settingsOverlay?.isOpen() || this.touchControls?.isEditing()
+      );
     }
     isAnyModalOpen() {
       return Boolean(
@@ -17636,7 +19478,7 @@
         fontFamily: "LilitaOne, sans-serif",
         fontSize: isPlayer ? "15px" : "13px",
         color: "#0B2340"
-      }).setOrigin(0.5);
+      }).setOrigin(0.5).setResolution(getGameDpr());
       const padX = 12;
       const padY = 6;
       const bw = Math.max(54, lbl.width + padX * 2);
@@ -17690,9 +19532,9 @@
         this.npcBubbleTimer -= dt;
         if (this.npcBubbleTimer <= 0) {
           this.npcBubbleTimer = import_phaser7.default.Math.FloatBetween(3, 5.2);
-          const cam = this.cameras.main;
+          const view = this.cameras.main.worldView;
           const onScreen = this.fishes.filter(
-            (f) => f.targetObj.x > cam.scrollX + 70 && f.targetObj.x < cam.scrollX + cam.width - 70 && f.targetObj.y > cam.scrollY + 95 && f.targetObj.y < cam.scrollY + cam.height - 60
+            (f) => f.targetObj.x > view.left + 70 && f.targetObj.x < view.right - 70 && f.targetObj.y > view.top + 95 && f.targetObj.y < view.bottom - 60
           );
           if (onScreen.length > 0) {
             const f = import_phaser7.default.Utils.Array.GetRandom(onScreen);
@@ -17713,7 +19555,7 @@
       this.evolution.close();
       this.guide.close();
       this.dailyOverlay.close();
-      this.shop.open(this.saveData);
+      this.settingsOverlay.close(false);
       this.syncWindowState();
     }
     closeShop() {
@@ -17728,6 +19570,7 @@
       this.evolution.close();
       this.guide.close();
       this.dailyOverlay.close();
+      this.settingsOverlay.close(false);
       this.fishDex.open(this.saveData);
       this.syncWindowState();
     }
@@ -17742,6 +19585,7 @@
       this.fishDex.close();
       this.guide.close();
       this.dailyOverlay.close();
+      this.settingsOverlay.close(false);
       this.evolution.open(this.saveData);
       this.syncWindowState();
     }
@@ -17757,6 +19601,7 @@
       this.fishDex.close();
       this.evolution.close();
       this.dailyOverlay.close();
+      this.settingsOverlay.close(false);
       this.guide.open();
       this.syncWindowState();
     }
@@ -17771,12 +19616,30 @@
       this.fishDex.close();
       this.evolution.close();
       this.guide.close();
+      this.settingsOverlay.close(false);
       this.dailyOverlay.open(this.saveData);
       this.syncWindowState();
     }
     closeDaily() {
       this.dailyOverlay.close();
       this.syncWindowState();
+    }
+    openSettings() {
+      this.audio.unlockAndStartMusic();
+      this.audio.playClick();
+      this.shop.close();
+      this.fishDex.close();
+      this.evolution.close();
+      this.guide.close();
+      this.dailyOverlay.close();
+      if (this.screen === "playing") {
+        this.isPaused = true;
+      }
+      this.settingsOverlay.open(this.saveData);
+      this.syncWindowState();
+    }
+    closeSettings() {
+      this.settingsOverlay.close(true);
     }
     handleUnlockEvolution(node) {
       if (!canUnlockEvolution(node.id, this.saveData.unlockedEvolutions, this.saveData.growthPearls)) {
@@ -17919,11 +19782,13 @@
       if (!this.playerEvoFx || !this.player?.active) return;
       const form = this.saveData.activeEvolutionForm;
       if (!form || form === EVOLUTION_ROOT_ID || !this.player.visible) {
-        this.playerEvoFx.clear();
+        if (this.playerEvoActive) {
+          this.playerEvoFx.clear();
+          this.playerEvoActive = false;
+        }
         return;
       }
-      if (this.isMobileDevice && this.playerFxAccum < 0.04) return;
-      this.playerFxAccum = 0;
+      this.playerEvoActive = true;
       const g = this.playerEvoFx;
       g.clear();
       const tierH = SIZE_TIERS[this.tier]?.targetHeightPx ?? 54;
@@ -18033,11 +19898,14 @@
       this.shop.close();
       this.fishDex.close();
       this.evolution.close();
+      this.settingsOverlay.close(false);
+      this.isPaused = false;
       this.screen = "title";
       this.touchControls.setPlaying(false);
       this.inkOverlayGfx.setVisible(false);
       this.applyBiomeTheme(CAMPAIGN_LEVELS[0]);
       this.hud.setScreen("title", this.saveData);
+      this.applyGameplayCameraZoom();
       this.syncWindowState();
     }
     openMap() {
@@ -18047,11 +19915,71 @@
       this.shop.close();
       this.fishDex.close();
       this.evolution.close();
+      this.settingsOverlay.close(false);
+      this.isPaused = false;
       this.screen = "map";
       this.touchControls.setPlaying(false);
       this.inkOverlayGfx.setVisible(false);
       this.hud.refreshMapData(this.saveData, this.currentLevel.id);
+      this.hud.preloadAllMapBackgrounds();
       this.hud.setScreen("map", this.saveData);
+      this.applyGameplayCameraZoom();
+      this.syncWindowState();
+    }
+    startDailyChallenge(daily) {
+      const cfg = daily ?? getDailyChallenge();
+      this.gameMode = "daily";
+      this.activeDaily = cfg;
+      this.endlessWave = 1;
+      this.endlessWaveKills = 0;
+      this.endlessWaveTarget = 13;
+      this.startModeRun(cfg.level, false, true);
+      this.audio.playDailyStart();
+    }
+    startEndlessSurvival() {
+      this.gameMode = "endless";
+      this.activeDaily = null;
+      this.endlessWave = 1;
+      this.endlessWaveKills = 0;
+      const waveCfg = getEndlessWaveConfig(1);
+      this.endlessWaveTarget = waveCfg.fishQuota;
+      this.startModeRun(buildEndlessLevelConfig(1), false, true);
+      this.audio.playWaveStart(1);
+    }
+    advanceEndlessWave() {
+      const prevWaveCfg = getEndlessWaveConfig(this.endlessWave);
+      const pearlReward = prevWaveCfg.pearlBonus;
+      this.saveData.pearls += pearlReward;
+      this.levelPearlsEarned += pearlReward;
+      this.endlessWave += 1;
+      this.endlessWaveKills = 0;
+      const nextWaveCfg = getEndlessWaveConfig(this.endlessWave);
+      this.endlessWaveTarget = nextWaveCfg.fishQuota;
+      const maxLives = MAX_LIVES + this.evoBonuses.bonusMaxLives;
+      if (this.endlessWave % 3 === 1 && this.lives < maxLives) {
+        this.lives = Math.min(maxLives, this.lives + 1);
+        this.spawnScorePopup(this.player.x, this.player.y - 64, "+1 HEART!", "#FF6B9D", 26);
+      }
+      this.currentLevel = buildEndlessLevelConfig(this.endlessWave);
+      this.difficultyProfile = getDifficultyProfile(this.currentLevel, "endless", this.endlessWave);
+      this.applyBiomeTheme(this.currentLevel);
+      this.whirlpoolSpawnTimer = this.currentLevel.whirlpoolInterval > 0 ? Math.min(this.whirlpoolSpawnTimer, 5.5) : 9999;
+      this.subSpawnTimer = this.currentLevel.subInterval > 0 ? Math.min(this.subSpawnTimer, 6.5) : 9999;
+      this.audio.playWaveStart(this.endlessWave);
+      this.spawnBubbleBurst(this.player.x, this.player.y, 18, 16769095);
+      this.hud.showBanner(
+        `WAVE ${this.endlessWave}: ${nextWaveCfg.title.toUpperCase()}! (+${pearlReward} PEARLS)`,
+        nextWaveCfg.isBossWave ? "#FF5C8A" : "#FF9E3D"
+      );
+      this.spawnSpeechBubble(this.player, `Wave ${this.endlessWave}!`, true, 1.35);
+      if (nextWaveCfg.isBossWave && nextWaveCfg.boss) {
+        this.bossDefeated = false;
+        this.startBossFight(nextWaveCfg.boss);
+      }
+      if (this.endlessWave > (this.saveData.endlessBestWave ?? 0)) {
+        this.saveData.endlessBestWave = this.endlessWave;
+        this.saveRecords();
+      }
       this.syncWindowState();
     }
     startDailyChallenge(daily) {
@@ -18128,7 +20056,12 @@
       this.evolution.close();
       this.guide.close();
       this.dailyOverlay.close();
+      this.settingsOverlay.close(false);
       this.evoBonuses = computeEvolutionBonuses(this.saveData.unlockedEvolutions);
+      this.perfWarmupTimer = 1.5;
+      this.perfLowFrames = 0;
+      this.envGfxTimer = 0;
+      this.floraGfxTimer = 0;
       this.currentLevel = levelConfig;
       this.difficultyProfile = getDifficultyProfile(
         this.currentLevel,
@@ -18236,6 +20169,8 @@
     beginActiveGameplay(withSkyDrop) {
       this.pendingSkyDropAfterCutscene = false;
       if (this.screen !== "playing") return;
+      this.pointerActive = false;
+      this.applyGameplayCameraZoom();
       this.touchControls.setPlaying(true);
       this.tweens.killTweensOf(this.cameras.main);
       this.cameras.main.setZoom(1.14);
@@ -18468,14 +20403,29 @@
       const fallback = this.currentLevel.biomeFish.filter((k) => !FISH_SPECIES[k].predator);
       return fallback.length > 0 ? import_phaser7.default.Utils.Array.GetRandom(fallback) : "minnow";
     }
+    prewarmBiomeAtlas(levelId) {
+      const entries = [];
+      for (let t = 0; t <= 2; t++) {
+        const count = t === 0 ? 5 : t === 1 ? 4 : 3;
+        for (let i = 0; i < count; i++) {
+          entries.push(pickProceduralFishForBiome(levelId, t, t === 2));
+        }
+      }
+      this.prewarmedBiomeRoster = entries;
+      prewarmFishAtlasEntries(this, entries);
+    }
     seedInitialFish() {
+      this.prewarmBiomeAtlas(this.currentLevel.id);
       const isTutorialLevel = this.screen === "playing" && this.currentLevel.id === 1;
-      const tier0Count = isTutorialLevel ? 10 : 8;
+      const lowCap = isFastPerformanceMode();
+      const tier0Count = isTutorialLevel ? lowCap ? 7 : 9 : lowCap ? 6 : 8;
       for (let i = 0; i < tier0Count; i++) {
         this.spawnProceduralFish(0, false, true);
       }
-      for (let i = 0; i < 4; i++) {
-        this.spawnProceduralFish(1, false, true);
+      const tier1Count = lowCap ? 3 : 4;
+      for (let i = 0; i < tier1Count; i++) {
+        if (i % 2 === 0) this.spawnFish(this.pickFishByTier(1, false), true);
+        else this.spawnProceduralFish(1, false, true);
       }
       if (!this.currentLevel.isBonus) {
         const tier2Count = isTutorialLevel ? 1 : 2;
@@ -18524,15 +20474,27 @@
           x = x < this.player.x ? Math.max(120, this.player.x - 540) : Math.min(WORLD_WIDTH - 120, this.player.x + 540);
         }
       } else {
-        const cam = this.cameras.main;
+        const view = this.cameras.main.worldView;
         const margin = 130;
-        x = dir === 1 ? Math.max(40, cam.scrollX - margin) : Math.min(WORLD_WIDTH - 40, cam.scrollX + cam.width + margin);
+        x = dir === 1 ? Math.max(40, view.left - margin) : Math.min(WORLD_WIDTH - 40, view.right + margin);
       }
       const y = import_phaser7.default.Math.Between(WATER_SURFACE_Y + 45, WORLD_HEIGHT - SEABED_MARGIN - 45);
       this.spawnFishAt(kind, x, y, dir);
     }
     spawnProceduralFish(targetTier, allowPredator, anywhere = false) {
-      const entry = pickProceduralFishForBiome(this.currentLevel.id, targetTier, allowPredator);
+      let entry;
+      if (isFastPerformanceMode() && this.prewarmedBiomeRoster.length > 0) {
+        const matches = this.prewarmedBiomeRoster.filter(
+          (e) => e.tier === targetTier && (allowPredator ? true : !e.predator)
+        );
+        if (matches.length > 0) {
+          entry = matches[Math.floor(Math.random() * matches.length)];
+        } else {
+          entry = pickProceduralFishForBiome(this.currentLevel.id, targetTier, allowPredator);
+        }
+      } else {
+        entry = pickProceduralFishForBiome(this.currentLevel.id, targetTier, allowPredator);
+      }
       const dir = Math.random() < 0.5 ? 1 : -1;
       let x;
       if (anywhere) {
@@ -18541,9 +20503,9 @@
           x = x < this.player.x ? Math.max(120, this.player.x - 540) : Math.min(WORLD_WIDTH - 120, this.player.x + 540);
         }
       } else {
-        const cam = this.cameras.main;
+        const view = this.cameras.main.worldView;
         const margin = 130;
-        x = dir === 1 ? Math.max(40, cam.scrollX - margin) : Math.min(WORLD_WIDTH - 40, cam.scrollX + cam.width + margin);
+        x = dir === 1 ? Math.max(40, view.left - margin) : Math.min(WORLD_WIDTH - 40, view.right + margin);
       }
       const y = import_phaser7.default.Math.Between(WATER_SURFACE_Y + 45, WORLD_HEIGHT - SEABED_MARGIN - 45);
       this.spawnProceduralFishAt(entry, x, y, dir);
@@ -18678,14 +20640,39 @@
     update(_time, deltaMs) {
       if (this.isPaused) return;
       const dt = Math.min(deltaMs / 1e3, 0.05);
+      if (this.screen === "playing" && (this.saveData.settings?.qualityMode ?? "auto") === "auto" && !this.cutscene?.isOpen() && !this.shop?.isOpen() && !this.fishDex?.isOpen() && !this.evolution?.isOpen() && !this.settingsOverlay?.isOpen()) {
+        if (this.perfWarmupTimer > 0) {
+          this.perfWarmupTimer -= dt;
+        } else if (!isFastPerformanceMode()) {
+          if (deltaMs > 30) {
+            this.perfLowFrames += 1;
+            if (this.perfLowFrames >= 45) {
+              setAdaptiveLowPerf(true);
+              this.updateParticleVisibility();
+            }
+          } else {
+            this.perfLowFrames = Math.max(0, this.perfLowFrames - 2);
+          }
+        }
+      }
       this.stepSimulation(dt);
     }
-    stepSimulation(dt) {
+    stepSimulation(dt, forceEnvRedraw = false) {
       const t = this.time.now * 1e-3;
-      this.playerFxAccum += dt;
-      this.updateEnvironment(dt, t);
-      this.updateSpeechBubbles(dt);
-      if (this.screen === "title" || this.screen === "map") {
+      if (this.screen === "map") {
+        this.syncWindowState();
+        return;
+      }
+      const modalCoversCanvas = this.shop?.isOpen() || this.fishDex?.isOpen() || this.evolution?.isOpen();
+      if (!modalCoversCanvas) {
+        this.updateEnvironment(dt, t, forceEnvRedraw);
+        this.updateSpeechBubbles(dt);
+      }
+      if (this.screen === "title") {
+        if (modalCoversCanvas) {
+          this.syncWindowState();
+          return;
+        }
         const prevX = this.player.x;
         const prevY = this.player.y;
         const demoX = WORLD_WIDTH * 0.5 + Math.cos(t * 0.55) * 260;
@@ -18764,9 +20751,9 @@
         this.bonusPearlSpawnTimer -= dt;
         if (this.bonusPearlSpawnTimer <= 0) {
           this.bonusPearlSpawnTimer = this.currentLevel.bonusKind === "pearl_frenzy" ? 0.65 : 1.6;
-          const cam = this.cameras.main;
+          const view = this.cameras.main.worldView;
           const px = import_phaser7.default.Math.Clamp(
-            cam.scrollX + import_phaser7.default.Math.Between(140, Math.max(240, cam.width - 140)),
+            view.left + import_phaser7.default.Math.Between(140, Math.max(240, Math.round(view.width) - 140)),
             140,
             WORLD_WIDTH - 140
           );
@@ -18880,10 +20867,13 @@
         this.syncWindowState();
       }
     }
-    updateEnvironment(dt, t) {
-      const cam = this.cameras.main;
-      this.farBg.tilePositionX = cam.scrollX * 0.25 + t * 8;
-      this.midBg.tilePositionX = cam.scrollX * 0.62;
+    updateEnvironment(dt, t, forceRedraw = false) {
+      const view = this.cameras.main.worldView;
+      this.farBg.tilePositionX = view.left * 0.25 + t * 8;
+      this.midBg.tilePositionX = view.left * 0.62;
+      const mobile = isMobileDevice();
+      const fastPerf = isFastPerformanceMode();
+      const lowDetail = fastPerf || mobile;
       if (this.screen === "playing") {
         this.timeOfDay = (this.timeOfDay + dt / 72) % 1;
       }
@@ -18917,27 +20907,55 @@
       if (this.dayNightTintRect) {
         this.dayNightTintRect.setFillStyle(tintHex, tintAlpha);
       }
-      this.envGfxAccum += dt;
-      const envRedrawInterval = this.isMobileDevice ? 0.05 : 0.033;
-      if (this.envGfxAccum >= envRedrawInterval) {
-        this.envGfxAccum = 0;
-        this.updateSeabedCausticsAndFlora(t, beamMult, nightFactor);
-        if (this.biolumeCoralsGfx) {
-          this.biolumeCoralsGfx.clear();
+      this.envGfxTimer -= dt;
+      this.floraGfxTimer -= dt;
+      const drawEnvNow = forceRedraw || this.envGfxTimer <= 0;
+      const drawFloraNow = forceRedraw || this.floraGfxTimer <= 0;
+      if (drawEnvNow) {
+        this.envGfxTimer = fastPerf ? 0.08 : mobile ? 0.05 : 0.032;
+      }
+      if (drawFloraNow) {
+        this.floraGfxTimer = fastPerf ? 0.095 : mobile ? 0.06 : 0.036;
+      }
+      if (drawFloraNow) {
+        this.updateSeabedCausticsAndFlora(t, beamMult, nightFactor, lowDetail);
+      }
+      if (nightFactor > 0.04) {
+        for (let i = 0; i < this.planktonParticles.length; i++) {
+          const p = this.planktonParticles[i];
+          p.dot.x += (p.vx + Math.sin(t * 1.6 + p.phase) * 14) * dt;
+          p.dot.y += p.vy * dt;
+          if (p.dot.y < WATER_SURFACE_Y + 25) {
+            p.dot.y = WORLD_HEIGHT - 40;
+            p.dot.x = import_phaser7.default.Math.Between(50, WORLD_WIDTH - 50);
+          }
+          if (p.dot.x < 30) p.dot.x = WORLD_WIDTH - 30;
+          else if (p.dot.x > WORLD_WIDTH - 30) p.dot.x = 30;
+          const twinkle = 0.6 + Math.sin(t * 4.2 + p.phase) * 0.4;
+          p.dot.setVisible(true).setAlpha(nightFactor * 0.95 * twinkle);
+          p.dot.setScale(0.95 + twinkle * 0.55);
+        }
+      } else if (this.planktonParticles.length > 0 && this.planktonParticles[0].dot.visible) {
+        for (let i = 0; i < this.planktonParticles.length; i++) {
+          this.planktonParticles[i].dot.setVisible(false).setAlpha(0);
+        }
+      }
+      if (drawEnvNow) {
+        if (this.biolumeCoralSprites.length > 0) {
           if (nightFactor > 0.08) {
-            const glowPalette = [5896447, 13728511, 7077786, 16743129];
-            const minVisX = cam.scrollX - 80;
-            const maxVisX = cam.scrollX + cam.width + 80;
-            for (let i = 0; i < 12; i++) {
-              const cx = 130 + i * 182;
-              if (cx < minVisX || cx > maxVisX) continue;
-              const cy = this.getSeabedY(cx) + 4 - i % 3 * 10;
+            const stepIdx = fastPerf ? 2 : 1;
+            for (let i = 0; i < this.biolumeCoralSprites.length; i++) {
+              const s = this.biolumeCoralSprites[i];
+              if (i % stepIdx !== 0) {
+                s.setVisible(false);
+                continue;
+              }
               const pulse = 0.8 + Math.sin(t * 2.6 + i * 1.1) * 0.2;
-              const col = glowPalette[i % glowPalette.length];
-              this.biolumeCoralsGfx.fillStyle(col, 0.26 * nightFactor * pulse);
-              this.biolumeCoralsGfx.fillCircle(cx, cy, 48 * pulse);
-              this.biolumeCoralsGfx.fillStyle(col, 0.62 * nightFactor * pulse);
-              this.biolumeCoralsGfx.fillCircle(cx, cy, 14 * pulse);
+              s.setVisible(true).setScale(pulse * 1.05).setAlpha(0.65 * nightFactor * pulse);
+            }
+          } else {
+            for (const s of this.biolumeCoralSprites) {
+              s.setVisible(false);
             }
           }
         }
@@ -18964,9 +20982,10 @@
           this.waveLineGfx.clear();
           this.waveLineGfx.lineStyle(6, 15137791, 0.85);
           this.waveLineGfx.beginPath();
-          const startX = Math.max(0, Math.floor(cam.scrollX / 32) * 32 - 32);
-          const endX = Math.min(WORLD_WIDTH, cam.scrollX + cam.width + 64);
-          for (let x = startX; x <= endX; x += 32) {
+          const stepX = lowDetail ? 48 : 32;
+          const startX = Math.max(0, Math.floor(view.left / stepX) * stepX - stepX);
+          const endX = Math.min(WORLD_WIDTH, view.right + 64);
+          for (let x = startX; x <= endX; x += stepX) {
             const wy = WATER_SURFACE_Y + Math.sin(x * 0.025 + t * 4.5) * 6;
             if (x === startX) this.waveLineGfx.moveTo(x, wy);
             else this.waveLineGfx.lineTo(x, wy);
@@ -18974,65 +20993,105 @@
           this.waveLineGfx.strokePath();
         }
         if (this.sunRaysGfx) {
+          const dpr = getGameDpr();
+          const cssW = Math.max(320, this.scale.width / dpr);
+          const cssH = Math.max(240, this.scale.height / dpr);
+          this.sunRaysGfx.setScale(dpr);
           drawVolumetricSunRays(
             this.sunRaysGfx,
-            cam.scrollX,
-            this.scale.width,
-            this.scale.height,
+            view.left,
+            cssW,
+            cssH,
             t,
             this.dayPhase,
             beamMult,
             nightFactor,
             this.currentLevel.beamColor,
-            this.isMobileDevice
+            lowDetail
           );
         }
       }
       if (nightFactor > 0.04) {
-        for (let i = 0; i < this.planktonParticles.length; i++) {
-          const p = this.planktonParticles[i];
-          p.dot.x += (p.vx + Math.sin(t * 1.6 + p.phase) * 14) * dt;
-          p.dot.y += p.vy * dt;
-          if (p.dot.y < WATER_SURFACE_Y + 25) {
-            p.dot.y = WORLD_HEIGHT - 40;
-            p.dot.x = import_phaser7.default.Math.Between(50, WORLD_WIDTH - 50);
-          }
-          if (p.dot.x < 30) p.dot.x = WORLD_WIDTH - 30;
-          else if (p.dot.x > WORLD_WIDTH - 30) p.dot.x = 30;
-          const twinkle = 0.6 + Math.sin(t * 4.2 + p.phase) * 0.4;
-          p.dot.setAlpha(nightFactor * 0.95 * twinkle);
-          p.dot.setScale(0.95 + twinkle * 0.55);
+        if (this.planktonHidden) {
+          this.planktonHidden = false;
         }
-      } else if (this.planktonParticles.length > 0 && this.planktonParticles[0].dot.alpha > 0) {
-        for (let i = 0; i < this.planktonParticles.length; i++) {
-          this.planktonParticles[i].dot.setAlpha(0);
+        const pCount = fastPerf ? Math.ceil(this.planktonParticles.length * 0.5) : this.planktonParticles.length;
+        if (pCount < this.planktonParticles.length) {
+          for (let i = pCount; i < this.planktonParticles.length; i++) {
+            if (this.planktonParticles[i].dot.visible) {
+              this.planktonParticles[i].dot.setVisible(false);
+            }
+          }
+        }
+        if (!wasmStepPlankton(
+          this.planktonParticles,
+          pCount,
+          dt,
+          t,
+          nightFactor,
+          WATER_SURFACE_Y,
+          WORLD_WIDTH,
+          WORLD_HEIGHT
+        )) {
+          for (let i = 0; i < pCount; i++) {
+            const p = this.planktonParticles[i];
+            if (!p.dot.visible) p.dot.setVisible(true);
+            p.dot.x += (p.vx + Math.sin(t * 1.6 + p.phase) * 14) * dt;
+            p.dot.y += p.vy * dt;
+            if (p.dot.y < WATER_SURFACE_Y + 25) {
+              p.dot.y = WORLD_HEIGHT - 40;
+              p.dot.x = import_phaser7.default.Math.Between(50, WORLD_WIDTH - 50);
+            }
+            if (p.dot.x < 30) p.dot.x = WORLD_WIDTH - 30;
+            if (p.dot.x > WORLD_WIDTH - 30) p.dot.x = 30;
+            const twinkle = 0.6 + Math.sin(t * 4.2 + p.phase) * 0.4;
+            p.dot.setAlpha(nightFactor * 0.95 * twinkle);
+            p.dot.setScale(0.95 + twinkle * 0.55);
+          }
+        }
+      } else if (!this.planktonHidden) {
+        this.planktonHidden = true;
+        for (const p of this.planktonParticles) {
+          p.dot.setVisible(false);
         }
       }
-      for (const b of this.ambientBubbles) {
-        b.img.y -= b.vy * dt;
-        b.img.x += Math.sin(t * 2.2 + b.phase) * b.sway * dt;
-        if (b.img.y < WATER_SURFACE_Y - 12) {
-          b.img.y = WORLD_HEIGHT - 20;
-          b.img.x = import_phaser7.default.Math.Between(60, WORLD_WIDTH - 60);
+      const bCount = fastPerf ? Math.ceil(this.ambientBubbles.length * 0.55) : this.ambientBubbles.length;
+      if (!wasmStepBubbles(
+        this.ambientBubbles,
+        bCount,
+        dt,
+        t,
+        WATER_SURFACE_Y,
+        WORLD_WIDTH,
+        WORLD_HEIGHT
+      )) {
+        for (let i = 0; i < bCount; i++) {
+          const b = this.ambientBubbles[i];
+          b.img.y -= b.vy * dt;
+          b.img.x += Math.sin(t * 2.2 + b.phase) * b.sway * dt;
+          if (b.img.y < WATER_SURFACE_Y - 12) {
+            b.img.y = WORLD_HEIGHT - 20;
+            b.img.x = import_phaser7.default.Math.Between(60, WORLD_WIDTH - 60);
+          }
         }
       }
     }
-    updateSeabedCausticsAndFlora(t, beamMult, nightFactor) {
+    updateSeabedCausticsAndFlora(t, beamMult, nightFactor, lowDetail = false) {
       if (!this.seabedCausticsGfx || !this.animatedFloraGfx) return;
-      const cam = this.cameras.main;
+      const view = this.cameras.main.worldView;
       drawSeabedFloraAndCaustics(
         this.seabedCausticsGfx,
         this.animatedFloraGfx,
         this.seabedFlora,
         (x) => this.getSeabedY(x),
         WORLD_WIDTH,
-        cam.scrollX - 160,
-        cam.scrollX + cam.width + 160,
+        view.left - 160,
+        view.right + 160,
         t,
         this.dayPhase,
         beamMult,
         nightFactor,
-        this.isMobileDevice
+        lowDetail
       );
     }
     spawnSkyPearlArc(centerX) {
@@ -19301,18 +21360,13 @@
         }
       }
       if (this.hasShield) {
-        this.shieldBubble.setVisible(true);
-        this.shieldBubble.clear();
         const rad = (SIZE_TIERS[this.tier]?.targetHeightPx ?? 64) * 0.78 + Math.sin(t * 7) * 3;
-        this.shieldBubble.fillStyle(7140840, 0.22);
-        this.shieldBubble.fillCircle(this.player.x, this.player.y, rad);
-        this.shieldBubble.lineStyle(5, 11075574, 0.92);
-        this.shieldBubble.strokeCircle(this.player.x, this.player.y, rad);
-        this.shieldBubble.lineStyle(3, 16777215, 0.72);
-        this.shieldBubble.beginPath();
-        this.shieldBubble.arc(this.player.x, this.player.y, rad - 8, t * 3, t * 3 + 1.4);
-        this.shieldBubble.strokePath();
+        if (this.shieldBubbleImg) {
+          this.shieldBubbleImg.setVisible(true).setPosition(this.player.x, this.player.y).setScale(rad * 2 / 96).setRotation(t * 1.5);
+        }
+        this.shieldBubble.setVisible(false);
       } else {
+        if (this.shieldBubbleImg) this.shieldBubbleImg.setVisible(false);
         this.shieldBubble.setVisible(false);
       }
     }
@@ -19473,7 +21527,8 @@
     }
     updateSpawners(dt) {
       const isLevel1 = this.currentLevel.id === 1;
-      const maxFish = this.boss ? 6 : this.currentLevel.isBonus ? 13 : isLevel1 ? 16 : 17;
+      const baseMaxFish = this.boss ? 6 : this.currentLevel.isBonus ? 13 : isLevel1 ? 16 : 17;
+      const maxFish = isFastPerformanceMode() ? Math.min(baseMaxFish, 11) : isMobileDevice() ? Math.min(baseMaxFish, 13) : baseMaxFish;
       const predatorCount = this.fishes.filter((f) => f.config.predator).length;
       this.fishSpawnTimer -= dt;
       if (this.fishSpawnTimer <= 0 && this.fishes.length < maxFish) {
@@ -19580,7 +21635,8 @@
       for (const c of this.clams) {
         c.shadow.destroy();
         c.sprite.destroy();
-        c.pearlGfx.destroy();
+        c.pearlGfx?.destroy();
+        c.pearlSprite?.destroy();
       }
       this.clams = [];
       const positions = [580, 1620];
@@ -19589,13 +21645,13 @@
         const y = Math.min(WORLD_HEIGHT - 22, this.getSeabedY(x) + 32);
         const shadow = this.add.ellipse(x, y + 5, 98, 22, 3021320, 0.36).setDepth(62);
         const sprite = this.add.sprite(x, y, "seabed_clam", 0).setOrigin(0.5, 0.96).setScale(0.28).setDepth(64);
-        const pearlGfx = this.add.graphics().setDepth(65);
+        const pearlSprite = this.add.image(x, y - 22, "fx_wasm_white_pearl").setDepth(65).setVisible(false);
         const clam = {
           x,
           y,
           shadow,
           sprite,
-          pearlGfx,
+          pearlSprite,
           state: "growing",
           growthProgress: i === 0 ? 0.28 : 0.1,
           growthDuration: import_phaser7.default.Math.FloatBetween(26, 36),
@@ -19607,8 +21663,6 @@
       }
     }
     drawSeabedClam(c, t) {
-      const g = c.pearlGfx;
-      g.clear();
       const { x, y } = c;
       if (c.state === "open") {
         c.sprite.setFrame(2);
@@ -19617,23 +21671,9 @@
         if (c.hasPearl) {
           const py = y - 22;
           const pulse = 1 + Math.sin(t * 5.5 + x) * 0.08;
-          g.fillStyle(16777215, 0.24 + this.nightFactor * 0.22);
-          g.fillCircle(x, py, 24 * pulse);
-          g.fillStyle(15268863, 0.34);
-          g.fillCircle(x, py, 17 * pulse);
-          g.fillStyle(16777215, 1);
-          g.fillCircle(x, py, 12.5 * pulse);
-          g.lineStyle(3, 729920, 1);
-          g.strokeCircle(x, py, 12.5 * pulse);
-          g.fillStyle(14284799, 0.9);
-          g.fillEllipse(x + 3, py + 4, 8, 4);
-          g.fillStyle(16777215, 1);
-          g.fillCircle(x - 4, py - 4, 3.6);
-          const glintA = t * 2.4 + x;
-          const gx = x + Math.cos(glintA) * 18;
-          const gy = py + Math.sin(glintA) * 10;
-          g.fillStyle(16777215, 0.95);
-          g.fillCircle(gx, gy, 2.4);
+          c.pearlSprite.setVisible(true).setPosition(x, py).setScale(0.85 * pulse).setAlpha(1);
+        } else {
+          c.pearlSprite.setVisible(false);
         }
       } else {
         c.sprite.setAngle(0);
@@ -19641,30 +21681,106 @@
           c.sprite.setFrame(0);
           const breathe = 1 + Math.sin(t * 3 + x) * 0.018;
           c.sprite.setScale(0.28 * breathe, 0.28 / breathe);
+          c.pearlSprite.setVisible(false);
         } else {
           c.sprite.setFrame(1);
           const growFrac = import_phaser7.default.Math.Clamp((c.growthProgress - 0.45) / 0.55, 0, 1);
-          const pearlRadius = import_phaser7.default.Math.Linear(4.5, 11, growFrac);
           const py = y - 19;
-          g.fillStyle(16777215, 0.18 * growFrac);
-          g.fillCircle(x, py, pearlRadius * 1.65);
-          g.fillStyle(16777215, 0.95);
-          g.fillCircle(x, py, pearlRadius);
-          g.lineStyle(2.4, 729920, 0.9);
-          g.strokeCircle(x, py, pearlRadius);
-          g.fillStyle(16777215, 1);
-          g.fillCircle(x - pearlRadius * 0.3, py - pearlRadius * 0.3, Math.max(1.5, pearlRadius * 0.25));
+          c.pearlSprite.setVisible(true).setPosition(x, py).setScale(0.35 + growFrac * 0.45).setAlpha(0.65 + growFrac * 0.35);
         }
       }
     }
     updateSeabedClams(dt, t) {
       const playerRad = (SIZE_TIERS[this.tier]?.targetHeightPx ?? 54) * 0.58;
-      const cam = this.cameras.main;
-      const minVisX = cam.scrollX - 120;
-      const maxVisX = cam.scrollX + cam.width + 120;
+      const clamReach = playerRad + 44 + this.evoBonuses.pearlMagnetBonusPx * 0.55;
+      const views = getWasmViews();
+      if (views && views.exports.step_clams_batch && this.clams.length > 0) {
+        const count = Math.min(this.clams.length, WASM_MAX_CLAMS);
+        const f32 = views.clamsF32;
+        const u32 = views.clamsU32;
+        for (let i = 0; i < count; i++) {
+          const c = this.clams[i];
+          const fb = i * WASM_CLAM_F32_STRIDE;
+          const ub = i * WASM_CLAM_U32_STRIDE;
+          f32[fb + 0] = c.x;
+          f32[fb + 1] = c.y;
+          f32[fb + 2] = c.growthProgress;
+          f32[fb + 3] = c.growthDuration;
+          f32[fb + 4] = c.openTimer;
+          u32[ub + 0] = c.state === "open" ? 1 : 0;
+          u32[ub + 1] = c.hasPearl ? 1 : 0;
+          u32[ub + 2] = 0;
+        }
+        views.exports.step_clams_batch(
+          count,
+          this.player.x,
+          this.player.y,
+          clamReach,
+          this.mermaidActive ? 1 : 0,
+          dt
+        );
+        for (let i = 0; i < count; i++) {
+          const c = this.clams[i];
+          const fb = i * WASM_CLAM_F32_STRIDE;
+          const ub = i * WASM_CLAM_U32_STRIDE;
+          c.growthProgress = f32[fb + 2];
+          c.openTimer = f32[fb + 4];
+          const prevSt = c.state;
+          c.state = u32[ub + 0] === 1 ? "open" : "growing";
+          c.hasPearl = u32[ub + 1] !== 0;
+          const outFlags = u32[ub + 2];
+          if (outFlags & 1 && prevSt !== "open") {
+            c.sprite.setFrame(2);
+            this.tweens.killTweensOf(c.sprite);
+            c.sprite.setScale(0.32, 0.24);
+            this.tweens.add({
+              targets: c.sprite,
+              scaleX: 0.28,
+              scaleY: 0.28,
+              duration: 240,
+              ease: "Back.easeOut"
+            });
+            const view = this.cameras.main.worldView;
+            if (c.x >= view.left - 80 && c.x <= view.right + 80) {
+              this.audio.playClamOpen();
+            }
+          }
+          if (outFlags & 4) {
+            c.growthDuration = import_phaser7.default.Math.FloatBetween(26, 36);
+            c.sprite.setFrame(0);
+          }
+          this.drawSeabedClam(c, t);
+          if (outFlags & 2) {
+            c.growthDuration = import_phaser7.default.Math.FloatBetween(26, 36);
+            c.sprite.setFrame(0);
+            this.drawSeabedClam(c, t);
+            const gpGained = 1 + this.evoBonuses.extraGrowthPearlsPerClam;
+            this.saveData.growthPearls = (this.saveData.growthPearls ?? 0) + gpGained;
+            this.levelGrowthPearlsEarned += gpGained;
+            this.saveRecords();
+            this.evolution?.updateSave(this.saveData);
+            this.hud.applySkinPreview(this.saveData);
+            this.score += Math.round(120 * this.difficultyProfile.scoreMult);
+            this.growth += Math.round(6 * this.evoBonuses.growthGainMult * this.difficultyProfile.growthMult);
+            this.audio.playPearlChime(true);
+            this.spawnBubbleBurst(c.x, c.y - 24, 12, 16777215);
+            this.spawnScorePopup(
+              c.x,
+              c.y - 46,
+              `+${gpGained} GROWTH PEARL${gpGained > 1 ? "S" : ""}!`,
+              "#FFFFFF",
+              25
+            );
+            this.spawnSpeechBubble(this.player, "Yum! Growth pearl!", true, 1.2);
+            this.checkGrowthProgress();
+          }
+        }
+        return;
+      }
+      const viewFallback = this.cameras.main.worldView;
       for (let i = 0; i < this.clams.length; i++) {
         const c = this.clams[i];
-        const onScreen = c.x >= minVisX && c.x <= maxVisX;
+        const onScreen = c.x >= viewFallback.left - 120 && c.x <= viewFallback.right + 120;
         if (c.state === "growing") {
           c.growthProgress += dt / c.growthDuration;
           if (c.growthProgress >= 1) {
@@ -19682,7 +21798,8 @@
               duration: 240,
               ease: "Back.easeOut"
             });
-            if (onScreen) {
+            const view = this.cameras.main.worldView;
+            if (c.x >= view.left - 80 && c.x <= view.right + 80) {
               this.audio.playClamOpen();
             }
           }
@@ -19702,7 +21819,6 @@
         if (c.state === "open" && c.hasPearl && !this.mermaidActive) {
           const dx = this.player.x - c.x;
           const dy = this.player.y - (c.y - 22);
-          const clamReach = playerRad + 44 + this.evoBonuses.pearlMagnetBonusPx * 0.55;
           if (dx * dx + dy * dy < clamReach * clamReach) {
             c.hasPearl = false;
             c.state = "growing";
@@ -19740,9 +21856,13 @@
       for (const ch of this.pearlChests) {
         this.tweens.killTweensOf(ch.sprite);
         ch.shadow.destroy();
-        ch.glowGfx.destroy();
+        ch.glowGfx?.destroy();
         ch.sprite.destroy();
-        ch.pearlGfx.destroy();
+        ch.pearlGfx?.destroy();
+        ch.glowImg?.destroy();
+        ch.pearlImg?.destroy();
+        ch.warnImg?.destroy();
+        ch.snapRingImg?.destroy();
       }
       this.pearlChests = [];
       const positions = [930, 1705];
@@ -19751,16 +21871,20 @@
         const x = positions[i];
         const y = Math.min(WORLD_HEIGHT - 18, this.getSeabedY(x) + 34);
         const shadow = this.add.ellipse(x, y + 4, 114, 24, 2364166, 0.42).setDepth(62);
-        const glowGfx = this.add.graphics().setDepth(63);
+        const glowImg = this.add.image(x, y - 47, "fx_wasm_glow_soft").setDepth(63).setVisible(false);
         const sprite = this.add.sprite(x, y, "pearl_chest", 0).setOrigin(0.5, 0.96).setScale(baseScale).setDepth(64);
-        const pearlGfx = this.add.graphics().setDepth(65);
+        const pearlImg = this.add.image(x, y - 47, "fx_wasm_gold_pearl").setDepth(65).setVisible(false);
+        const warnImg = this.add.image(x, y - 102, "fx_wasm_chest_warn").setDepth(66).setVisible(false);
+        const snapRingImg = this.add.image(x, y - 43, "fx_wasm_snap_ring").setDepth(67).setVisible(false);
         const chest = {
           x,
           y,
           shadow,
-          glowGfx,
+          glowImg,
           sprite,
-          pearlGfx,
+          pearlImg,
+          warnImg,
+          snapRingImg,
           state: "closed",
           timer: i === 0 ? 14 : 22,
           hasPearl: false,
@@ -19773,10 +21897,6 @@
       }
     }
     drawPearlChest(ch, t) {
-      const glow = ch.glowGfx;
-      const fg = ch.pearlGfx;
-      glow.clear();
-      fg.clear();
       const { x, y, baseScale } = ch;
       const pearlY = y - 47;
       if (ch.state === "open") {
@@ -19789,24 +21909,14 @@
         }
         const pulse = 1 + Math.sin(t * 4.8 + x) * 0.08;
         const nightBoost = this.nightFactor * 0.24;
-        glow.fillStyle(16769126, 0.2 + nightBoost * 0.8);
-        glow.fillCircle(x, pearlY - 4, 62 * pulse);
-        glow.fillStyle(5896447, 0.22 + nightBoost);
-        glow.fillCircle(x, pearlY - 6, 44 * pulse);
-        for (let r = -1; r <= 1; r++) {
-          const raySpread = r * 28 + Math.sin(t * 2.5 + r * 1.4) * 5;
-          glow.fillStyle(r === 0 ? 16774307 : 8321279, 0.16 + nightBoost * 0.45);
-          glow.beginPath();
-          glow.moveTo(x - 10, pearlY);
-          glow.lineTo(x + 10, pearlY);
-          glow.lineTo(x + raySpread + 18, pearlY - 66);
-          glow.lineTo(x + raySpread - 18, pearlY - 66);
-          glow.closePath();
-          glow.fillPath();
-        }
+        ch.glowImg.setVisible(true).setPosition(x, pearlY - 4).setScale(1.5 * pulse).setAlpha(0.38 + nightBoost * 0.6).setTint(16769126);
         if (ch.hasPearl) {
-          this.drawChestPearl(fg, x, pearlY, t, pulse, false);
+          ch.pearlImg.setVisible(true).setPosition(x, pearlY).setScale(0.88 * pulse).setAlpha(1);
+        } else {
+          ch.pearlImg.setVisible(false);
         }
+        ch.warnImg.setVisible(false);
+        ch.snapRingImg.setVisible(false);
       } else if (ch.state === "telegraph") {
         const urgency = 1 - import_phaser7.default.Math.Clamp(ch.timer / 1.25, 0, 1);
         const shakeAmp = 2.6 + urgency * 3.2;
@@ -19821,31 +21931,27 @@
           ch.sprite.setScale(baseScale * rattleScale, baseScale / rattleScale);
         }
         const flash = 0.5 + 0.5 * Math.sin(t * 26);
-        glow.fillStyle(16747563, 0.24 + flash * 0.22);
-        glow.fillCircle(x, pearlY - 4, 58 + flash * 10);
-        glow.lineStyle(3.5, 16734791, 0.55 + flash * 0.4);
-        glow.strokeCircle(x, pearlY - 4, 46 + flash * 12);
+        ch.glowImg.setVisible(true).setPosition(x, pearlY - 4).setScale(1.3 + flash * 0.3).setAlpha(0.48 + flash * 0.25).setTint(16734791);
         if (ch.hasPearl && !lidDip) {
-          this.drawChestPearl(fg, x + jitterX * 0.6, pearlY + jitterY * 0.6, t, 1.04, true);
+          ch.pearlImg.setVisible(true).setPosition(x + jitterX * 0.6, pearlY + jitterY * 0.6).setScale(0.92).setAlpha(1);
+        } else {
+          ch.pearlImg.setVisible(false);
         }
         const wy = y - 102 + Math.sin(t * 32) * 3;
-        const glintR = 11 + flash * 5;
-        fg.fillStyle(1055802, 1);
-        fg.fillCircle(x, wy, glintR + 2.5);
-        fg.fillStyle(flash > 0.5 ? 16769095 : 16739154, 1);
-        fg.fillCircle(x, wy, glintR);
-        fg.fillStyle(1055802, 1);
-        fg.fillRoundedRect(x - 2.3, wy - 7.5, 4.6, 9, 2);
-        fg.fillCircle(x, wy + 5.2, 2.5);
+        ch.warnImg.setVisible(true).setPosition(x, wy).setScale(0.95 + flash * 0.15).setAlpha(1);
+        ch.snapRingImg.setVisible(false);
       } else if (ch.state === "snapping") {
         ch.sprite.setPosition(x, y);
         ch.sprite.setAngle(0);
         ch.sprite.setFrame(ch.timer > 0.42 ? 1 : 0);
+        ch.glowImg.setVisible(false);
+        ch.pearlImg.setVisible(false);
+        ch.warnImg.setVisible(false);
         const snapFrac = 1 - import_phaser7.default.Math.Clamp(ch.timer / 0.55, 0, 1);
         if (snapFrac < 0.75) {
-          const ringR = 26 + snapFrac * 56;
-          fg.lineStyle(4 * (1 - snapFrac), 16769126, 0.85 * (1 - snapFrac));
-          fg.strokeCircle(x, pearlY + 4, ringR);
+          ch.snapRingImg.setVisible(true).setPosition(x, pearlY + 4).setScale((26 + snapFrac * 56) / 48).setAlpha(0.85 * (1 - snapFrac));
+        } else {
+          ch.snapRingImg.setVisible(false);
         }
       } else {
         ch.sprite.setPosition(x, y);
@@ -19853,50 +21959,121 @@
         if (!this.tweens.isTweening(ch.sprite)) {
           ch.sprite.setScale(baseScale);
         }
+        ch.pearlImg.setVisible(false);
+        ch.warnImg.setVisible(false);
+        ch.snapRingImg.setVisible(false);
         if (ch.timer < 0.65) {
           ch.sprite.setFrame(1);
           const peek = 1 - ch.timer / 0.65;
-          glow.fillStyle(5896447, 0.22 * peek);
-          glow.fillCircle(x, pearlY + 6, 30 * (0.7 + peek * 0.4));
+          ch.glowImg.setVisible(true).setPosition(x, pearlY + 6).setScale(0.65).setAlpha(0.24 * peek).setTint(5896447);
         } else {
           ch.sprite.setFrame(0);
-          const shimmer = 0.5 + 0.5 * Math.sin(t * 2.6 + x);
-          fg.fillStyle(16769126, 0.16 + shimmer * 0.24);
-          fg.fillCircle(x + 2, y - 31, 6 + shimmer * 3);
+          ch.glowImg.setVisible(false);
         }
-      }
-    }
-    drawChestPearl(g, px, py, t, pulse, warning) {
-      const r = 16 * pulse;
-      g.fillStyle(warning ? 16757575 : 16770672, 0.34);
-      g.fillCircle(px, py, r * 1.85);
-      g.fillStyle(warning ? 16771235 : 8321279, 0.38);
-      g.fillCircle(px, py, r * 1.38);
-      g.fillStyle(16776690, 1);
-      g.fillCircle(px, py, r);
-      g.fillStyle(12449023, 0.72);
-      g.fillEllipse(px + r * 0.2, py + r * 0.28, r * 1.15, r * 0.62);
-      g.lineStyle(3.2, 1055802, 1);
-      g.strokeCircle(px, py, r);
-      g.fillStyle(16777215, 1);
-      g.fillEllipse(px - r * 0.3, py - r * 0.3, r * 0.48, r * 0.32);
-      for (let s = 0; s < 2; s++) {
-        const a = t * 2.8 + s * Math.PI + px;
-        const sx = px + Math.cos(a) * (r + 9);
-        const sy = py + Math.sin(a) * (r * 0.65);
-        const sr = 3.2 + Math.sin(t * 7 + s * 2) * 1.1;
-        g.fillStyle(s === 0 ? 16774300 : 9370367, 0.95);
-        g.fillCircle(sx, sy, sr);
       }
     }
     updatePearlChests(dt, t) {
       const playerRad = (SIZE_TIERS[this.tier]?.targetHeightPx ?? 64) * 0.58;
-      const cam = this.cameras.main;
+      const view = this.cameras.main.worldView;
+      const views = getWasmViews();
+      if (views && views.exports.step_chests_batch && this.pearlChests.length > 0) {
+        const count = Math.min(this.pearlChests.length, WASM_MAX_CHESTS);
+        const f32 = views.chestsF32;
+        const u32 = views.chestsU32;
+        for (let i = 0; i < count; i++) {
+          const ch = this.pearlChests[i];
+          const fb = i * WASM_CHEST_F32_STRIDE;
+          const ub = i * WASM_CHEST_U32_STRIDE;
+          f32[fb + 0] = ch.x;
+          f32[fb + 1] = ch.y;
+          f32[fb + 2] = ch.timer;
+          f32[fb + 3] = ch.snapGraceTimer;
+          f32[fb + 4] = ch.rattleTickTimer;
+          f32[fb + 5] = ch.baseScale;
+          f32[fb + 6] = 0;
+          f32[fb + 7] = 0;
+          let stateVal = 0;
+          if (ch.state === "open") stateVal = 1;
+          else if (ch.state === "telegraph") stateVal = 2;
+          else if (ch.state === "snapping") stateVal = 3;
+          u32[ub + 0] = stateVal;
+          u32[ub + 1] = ch.hasPearl ? 1 : 0;
+          u32[ub + 2] = 0;
+          u32[ub + 3] = 0;
+        }
+        const playerReach = playerRad + 48 + this.evoBonuses.pearlMagnetBonusPx * 0.35;
+        const canInteract = !this.mermaidActive && !this.airborne && !this.skyDropping ? 1 : 0;
+        views.exports.step_chests_batch(
+          count,
+          this.player.x,
+          this.player.y,
+          playerReach,
+          canInteract,
+          dt,
+          t
+        );
+        for (let i = 0; i < count; i++) {
+          const ch = this.pearlChests[i];
+          const fb = i * WASM_CHEST_F32_STRIDE;
+          const ub = i * WASM_CHEST_U32_STRIDE;
+          ch.timer = f32[fb + 2];
+          ch.snapGraceTimer = f32[fb + 3];
+          ch.rattleTickTimer = f32[fb + 4];
+          const outState = u32[ub + 0];
+          const prevSt = ch.state;
+          if (outState === 0) ch.state = "closed";
+          else if (outState === 1) ch.state = "open";
+          else if (outState === 2) ch.state = "telegraph";
+          else if (outState === 3) ch.state = "snapping";
+          ch.hasPearl = u32[ub + 1] !== 0;
+          const outFlags = u32[ub + 2];
+          const onScreen = ch.x >= view.left - 100 && ch.x <= view.right + 100;
+          if (outFlags & 1 && prevSt !== "open") {
+            ch.sprite.setFrame(2);
+            this.tweens.killTweensOf(ch.sprite);
+            ch.sprite.setScale(ch.baseScale * 1.16, ch.baseScale * 0.86);
+            this.tweens.add({
+              targets: ch.sprite,
+              scaleX: ch.baseScale,
+              scaleY: ch.baseScale,
+              duration: 240,
+              ease: "Back.easeOut"
+            });
+            if (onScreen) this.audio.playClamOpen();
+          }
+          if (outFlags & 2 && onScreen) {
+            this.audio.playChestRattle();
+          }
+          if (outFlags & 4 && prevSt !== "snapping") {
+            ch.sprite.setFrame(0);
+            this.tweens.killTweensOf(ch.sprite);
+            ch.sprite.setScale(ch.baseScale * 1.2, ch.baseScale * 0.82);
+            this.tweens.add({
+              targets: ch.sprite,
+              scaleX: ch.baseScale,
+              scaleY: ch.baseScale,
+              duration: 210,
+              ease: "Bounce.easeOut"
+            });
+            if (onScreen) {
+              this.audio.playChestSnap();
+              this.spawnBubbleBurst(ch.x, ch.y - 42, 6, 16769126);
+            }
+          }
+          this.drawPearlChest(ch, t);
+          if (outFlags & 8) {
+            this.handleChestBonusChomp(ch, t);
+          } else if (outFlags & 16) {
+            this.handleChestSnapHit(ch);
+          }
+        }
+        return;
+      }
       for (const ch of this.pearlChests) {
         if (ch.snapGraceTimer > 0) {
           ch.snapGraceTimer = Math.max(0, ch.snapGraceTimer - dt);
         }
-        const onScreen = ch.x >= cam.scrollX - 100 && ch.x <= cam.scrollX + cam.width + 100;
+        const onScreen = ch.x >= view.left - 100 && ch.x <= view.right + 100;
         ch.timer -= dt;
         if (ch.state === "closed") {
           if (ch.timer <= 0) {
@@ -20125,13 +22302,11 @@
       this.drawInkSplatter(1);
     }
     drawInkSplatter(alpha) {
-      const g = this.inkOverlayGfx;
       if (alpha <= 0.02) {
-        g.setVisible(false);
+        if (this.inkOverlayGfx) this.inkOverlayGfx.setVisible(false);
+        for (const s of this.inkBlotchSprites) s.setVisible(false);
         return;
       }
-      g.setVisible(true);
-      g.clear();
       const w = this.scale.width;
       const h = this.scale.height;
       const blotches = [
@@ -20141,13 +22316,12 @@
         [w * 0.38, h * 0.68, Math.min(w, h) * 0.14],
         [w * 0.65, h * 0.66, Math.min(w, h) * 0.17]
       ];
-      for (const [bx, by, br] of blotches) {
-        g.fillStyle(1444654, 0.84 * alpha);
-        g.fillCircle(bx, by, br);
-        g.fillCircle(bx + br * 0.55, by + br * 0.35, br * 0.45);
-        g.fillCircle(bx - br * 0.5, by - br * 0.3, br * 0.38);
-        g.fillStyle(7294376, 0.42 * alpha);
-        g.fillEllipse(bx - br * 0.25, by - br * 0.25, br * 0.36, br * 0.2);
+      for (let i = 0; i < blotches.length; i++) {
+        const [bx, by, br] = blotches[i];
+        const s = this.inkBlotchSprites[i];
+        if (s) {
+          s.setVisible(true).setPosition(bx, by).setScale(br * 2.1 / 96).setAlpha(0.88 * alpha);
+        }
       }
     }
     updateStatusEffects(dt, t) {
@@ -20216,6 +22390,90 @@
     }
     updatePearls(dt, t) {
       const playerRad = (SIZE_TIERS[this.tier]?.targetHeightPx ?? 64) * 0.62;
+      const views = getWasmViews();
+      if (views && views.exports.step_pearls_batch && this.pearls.length > 0) {
+        const count = Math.min(this.pearls.length, WASM_MAX_PEARLS);
+        const f32 = views.pearlsF32;
+        const u32 = views.pearlsU32;
+        for (let i = 0; i < count; i++) {
+          const p = this.pearls[i];
+          const fb = i * WASM_PEARL_F32_STRIDE;
+          const ub = i * WASM_PEARL_U32_STRIDE;
+          f32[fb + 0] = p.sprite.x;
+          f32[fb + 1] = p.sprite.y;
+          f32[fb + 2] = p.vx;
+          f32[fb + 3] = p.vy;
+          f32[fb + 4] = p.baseY;
+          f32[fb + 5] = p.phase;
+          f32[fb + 6] = p.life;
+          f32[fb + 7] = 1;
+          let flagsIn = 0;
+          if (p.isBubbleBonus) flagsIn |= 1;
+          if (p.isSkyPearl) flagsIn |= 2;
+          u32[ub + 0] = p.value;
+          u32[ub + 1] = p.scoreBonus;
+          u32[ub + 2] = flagsIn;
+          u32[ub + 3] = 0;
+        }
+        views.exports.step_pearls_batch(
+          count,
+          this.player.x,
+          this.player.y,
+          playerRad,
+          this.evoBonuses.pearlMagnetBonusPx,
+          this.airborne ? 1 : 0,
+          dt,
+          t
+        );
+        for (let i = count - 1; i >= 0; i--) {
+          const p = this.pearls[i];
+          const fb = i * WASM_PEARL_F32_STRIDE;
+          const ub = i * WASM_PEARL_U32_STRIDE;
+          p.sprite.x = f32[fb + 0];
+          p.sprite.y = f32[fb + 1];
+          p.vx = f32[fb + 2];
+          p.vy = f32[fb + 3];
+          p.baseY = f32[fb + 4];
+          p.life = f32[fb + 6];
+          const pulse = f32[fb + 7];
+          p.glow.setPosition(p.sprite.x, p.sprite.y).setScale(pulse);
+          const outFlags = u32[ub + 3];
+          if (outFlags & 1) {
+            this.score += p.scoreBonus;
+            if (!p.isBubbleBonus && p.value > 0) {
+              this.saveData.pearls += p.value;
+              this.levelPearlsEarned += p.value;
+              this.audio.playChomp(Math.min(12, this.levelPearlsEarned + 3));
+              this.spawnScorePopup(
+                p.sprite.x,
+                p.sprite.y,
+                `+${p.value} PEARL${p.value > 1 ? "S" : ""}!`,
+                p.value >= 3 ? "#FFE047" : "#9BF9FF",
+                p.value >= 3 ? 30 : 25
+              );
+              if (Math.random() < 0.35) {
+                this.spawnSpeechBubble(this.player, "Ooh, shiny pearl!", true, 1.15);
+              }
+              this.spawnBubbleBurst(p.sprite.x, p.sprite.y, 10, p.value >= 3 ? 16769095 : 10222079);
+              this.saveRecords();
+            } else {
+              this.audio.playChomp(6);
+              this.spawnScorePopup(p.sprite.x, p.sprite.y, `+${p.scoreBonus}`, "#6BFFEA", 24);
+              this.spawnBubbleBurst(p.sprite.x, p.sprite.y, 6, 10222079);
+            }
+            p.glow.destroy();
+            p.sprite.destroy();
+            this.pearls.splice(i, 1);
+            continue;
+          }
+          if (outFlags & 2) {
+            p.glow.destroy();
+            p.sprite.destroy();
+            this.pearls.splice(i, 1);
+          }
+        }
+        return;
+      }
       for (let i = this.pearls.length - 1; i >= 0; i--) {
         const p = this.pearls[i];
         p.life -= dt;
@@ -20313,8 +22571,8 @@
         d.sprite.destroy();
       }
       this.depthCharges = [];
-      const cam = this.cameras.main;
-      const spawnX = Math.min(WORLD_WIDTH - 90, cam.scrollX + cam.width + 160);
+      const view = this.cameras.main.worldView;
+      const spawnX = Math.min(WORLD_WIDTH - 90, view.right + 160);
       const spawnY = import_phaser7.default.Math.Clamp(this.player.y, WATER_SURFACE_Y + 180, WORLD_HEIGHT - 240);
       const baseScale = bossCfg.targetHeightPx / bossCfg.opaqueHeightPx;
       const sprite = this.add.image(spawnX, spawnY, bossCfg.textureKey).setOrigin(0.5, 0.5).setScale(baseScale).setFlipX(true).setDepth(118);
@@ -20326,7 +22584,7 @@
         color: "#FFE047",
         stroke: "#0B2340",
         strokeThickness: 6
-      }).setOrigin(0.5).setDepth(136).setVisible(false);
+      }).setOrigin(0.5).setResolution(getGameDpr()).setDepth(136).setVisible(false);
       this.boss = {
         config: bossCfg,
         sprite,
@@ -20361,9 +22619,9 @@
     }
     spawnStunOrb() {
       if (!this.boss || this.stunOrbs.length >= 2) return;
-      const cam = this.cameras.main;
+      const view = this.cameras.main.worldView;
       const x = import_phaser7.default.Math.Clamp(
-        cam.scrollX + import_phaser7.default.Math.Between(160, Math.max(240, cam.width - 160)),
+        view.left + import_phaser7.default.Math.Between(160, Math.max(240, Math.round(view.width) - 160)),
         180,
         WORLD_WIDTH - 180
       );
@@ -21084,11 +23342,11 @@
       this.depthCharges = [];
       for (const sw of this.swoopers) sw.visual.destroy();
       this.swoopers = [];
-      const cam = this.cameras.main;
-      this.mermaidStartX = Math.max(40, cam.scrollX - 130);
-      this.mermaidEndX = Math.min(WORLD_WIDTH - 40, cam.scrollX + cam.width + 200);
+      const view = this.cameras.main.worldView;
+      this.mermaidStartX = Math.max(40, view.left - 130);
+      this.mermaidEndX = Math.min(WORLD_WIDTH - 40, view.right + 200);
       this.mermaidBaseY = import_phaser7.default.Math.Clamp(
-        cam.scrollY + cam.height * 0.43,
+        view.top + view.height * 0.43,
         WATER_SURFACE_Y + 165,
         WORLD_HEIGHT - SEABED_MARGIN - 200
       );
@@ -21167,14 +23425,14 @@
     // --- HAZARDS & POWERUPS ---
     // ===========================================================================
     spawnWhirlpool() {
-      const cam = this.cameras.main;
+      const view = this.cameras.main.worldView;
       const x = import_phaser7.default.Math.Clamp(
-        cam.scrollX + import_phaser7.default.Math.Between(180, Math.max(240, cam.width - 180)),
+        view.left + import_phaser7.default.Math.Between(180, Math.max(240, Math.round(view.width) - 180)),
         220,
         WORLD_WIDTH - 220
       );
       const y = import_phaser7.default.Math.Clamp(
-        cam.scrollY + import_phaser7.default.Math.Between(180, Math.max(240, cam.height - 180)),
+        view.top + import_phaser7.default.Math.Between(180, Math.max(240, Math.round(view.height) - 180)),
         WATER_SURFACE_Y + 120,
         WORLD_HEIGHT - SEABED_MARGIN - 120
       );
@@ -21213,8 +23471,8 @@
     }
     spawnSubmarine() {
       const dir = Math.random() < 0.5 ? 1 : -1;
-      const cam = this.cameras.main;
-      const x = dir === 1 ? Math.max(40, cam.scrollX - 180) : Math.min(WORLD_WIDTH - 40, cam.scrollX + cam.width + 180);
+      const view = this.cameras.main.worldView;
+      const x = dir === 1 ? Math.max(40, view.left - 180) : Math.min(WORLD_WIDTH - 40, view.right + 180);
       const y = import_phaser7.default.Math.Between(
         WATER_SURFACE_Y + 75,
         Math.min(WORLD_HEIGHT * 0.45, WATER_SURFACE_Y + 260)
@@ -21314,7 +23572,7 @@
     }
     spawnSwooper(anywhere = false) {
       const dir = Math.random() < 0.5 ? 1 : -1;
-      const cam = this.cameras.main;
+      const view = this.cameras.main.worldView;
       let x;
       if (anywhere) {
         x = import_phaser7.default.Math.Clamp(
@@ -21323,7 +23581,7 @@
           WORLD_WIDTH - 140
         );
       } else {
-        x = dir === 1 ? Math.max(-110, cam.scrollX - 140) : Math.min(WORLD_WIDTH + 110, cam.scrollX + cam.width + 140);
+        x = dir === 1 ? Math.max(-110, view.left - 140) : Math.min(WORLD_WIDTH + 110, view.right + 140);
       }
       const baseY = import_phaser7.default.Math.Between(WATER_SURFACE_Y - 235, WATER_SURFACE_Y - 125);
       const speed = import_phaser7.default.Math.FloatBetween(140, 195);
@@ -21422,9 +23680,9 @@
           type = "starfish";
         }
       }
-      const cam = this.cameras.main;
+      const view = this.cameras.main.worldView;
       const x = import_phaser7.default.Math.Clamp(
-        cam.scrollX + import_phaser7.default.Math.Between(140, Math.max(220, cam.width - 140)),
+        view.left + import_phaser7.default.Math.Between(140, Math.max(220, Math.round(view.width) - 140)),
         160,
         WORLD_WIDTH - 160
       );
@@ -21538,7 +23796,178 @@
     updateNpcFish(dt, t, interactive) {
       const playerTier = this.tier;
       const playerRad = (SIZE_TIERS[this.tier]?.targetHeightPx ?? 54) * (this.megaJawTimer > 0 ? 0.72 : 0.48) * this.evoBonuses.chompRadiusMult;
-      const camCenterX = this.cameras.main.scrollX + this.cameras.main.width * 0.5;
+      const view = this.cameras.main.worldView;
+      const camCenterX = view.left + view.width * 0.5;
+      const views = getWasmViews();
+      if (views) {
+        const wpCount = Math.min(this.whirlpools.length, WASM_MAX_WHIRLPOOLS);
+        const wpF32 = views.whirlpoolF32;
+        for (let w = 0; w < wpCount; w++) {
+          const wp = this.whirlpools[w];
+          const wb = w * WASM_WHIRLPOOL_F32_STRIDE;
+          wpF32[wb] = wp.x;
+          wpF32[wb + 1] = wp.y;
+          wpF32[wb + 2] = wp.radius;
+          wpF32[wb + 3] = 0;
+        }
+        const minY = WATER_SURFACE_Y + 20;
+        const maxY = WORLD_HEIGHT - SEABED_MARGIN - 20;
+        const f32 = views.npcF32;
+        const u32 = views.npcU32;
+        for (let start = 0; start < this.fishes.length; ) {
+          const batch = Math.min(WASM_MAX_NPCS, this.fishes.length - start);
+          const worldFlags = (this.megaJawTimer > 0 ? 1 : 0) | (this.invulnTimer > 0 ? 2 : 0) | (this.airborne ? 4 : 0) | (this.skyDropping ? 8 : 0) | (interactive ? 16 : 0) | (this.currentLevel.id === 1 ? 32 : 0);
+          for (let k = 0; k < batch; k++) {
+            const f = this.fishes[start + k];
+            const obj = f.targetObj;
+            const cfg = f.config;
+            const fb = k * WASM_NPC_F32_STRIDE;
+            const ub = k * WASM_NPC_U32_STRIDE;
+            f32[fb] = obj.x;
+            f32[fb + 1] = obj.y;
+            f32[fb + 2] = f.vx;
+            f32[fb + 3] = f.vy;
+            f32[fb + 4] = f.dir;
+            f32[fb + 5] = f.bobPhase;
+            f32[fb + 6] = f.bobAmp;
+            f32[fb + 7] = cfg.speedMin;
+            f32[fb + 8] = cfg.speedMax;
+            f32[fb + 9] = cfg.chaseSpeed;
+            f32[fb + 10] = cfg.detectRadius;
+            f32[fb + 11] = cfg.loseInterestRadius;
+            f32[fb + 12] = cfg.targetHeightPx;
+            f32[fb + 13] = f.kinematics.swimPhase;
+            f32[fb + 14] = f.kinematics.smoothAngle;
+            f32[fb + 15] = f.kinematics.prevVx;
+            f32[fb + 16] = f.kinematics.flipSquash;
+            f32[fb + 17] = f.kinematics.chompAnim;
+            u32[ub] = cfg.tier >>> 0;
+            u32[ub + 1] = (cfg.predator ? 1 : 0) | (f.fleeing ? 2 : 0) | (f.chasing ? 4 : 0) | (cfg.animKey ? 16 : 0);
+          }
+          views.exports.step_npc_batch(
+            batch,
+            wpCount,
+            this.player.x,
+            this.player.y,
+            playerRad,
+            playerTier,
+            worldFlags,
+            view.left,
+            view.right,
+            camCenterX,
+            WORLD_WIDTH,
+            minY,
+            maxY,
+            dt,
+            t
+          );
+          let removed = 0;
+          for (let k = batch - 1; k >= 0; k--) {
+            const idx = start + k;
+            const f = this.fishes[idx];
+            const obj = f.targetObj;
+            const cfg = f.config;
+            const fb = k * WASM_NPC_F32_STRIDE;
+            const ub = k * WASM_NPC_U32_STRIDE;
+            const outFlags = u32[ub + 2];
+            obj.x = f32[fb];
+            obj.y = f32[fb + 1];
+            f.vx = f32[fb + 2];
+            f.vy = f32[fb + 3];
+            f.dir = f32[fb + 4];
+            f.kinematics.swimPhase = f32[fb + 13];
+            f.kinematics.smoothAngle = f32[fb + 14];
+            f.kinematics.prevVx = f32[fb + 15];
+            f.kinematics.flipSquash = f32[fb + 16];
+            f.kinematics.chompAnim = f32[fb + 17];
+            if (!f.fleeing) {
+              const nowChasing = (outFlags & 1) !== 0;
+              if (nowChasing && !f.chasing) {
+                f.chasing = true;
+                if (!f.alertIcon) {
+                  f.alertIcon = this.add.text(obj.x, obj.y - cfg.targetHeightPx * 0.72, "!", {
+                    fontFamily: "LilitaOne, sans-serif",
+                    fontSize: "34px",
+                    color: "#FF5A72",
+                    stroke: "#0B2340",
+                    strokeThickness: 7
+                  }).setOrigin(0.5).setResolution(getGameDpr()).setDepth(135);
+                  this.tweens.add({
+                    targets: f.alertIcon,
+                    scale: { from: 0.4, to: 1.15 },
+                    duration: 180,
+                    ease: "Back.easeOut"
+                  });
+                }
+              } else if (!nowChasing && f.chasing) {
+                f.chasing = false;
+                if (f.alertIcon) {
+                  f.alertIcon.destroy();
+                  f.alertIcon = null;
+                }
+              }
+            }
+            if (f.rig) {
+              f.rig.applyAnimation(
+                f.dir,
+                f32[fb + 18],
+                f32[fb + 19],
+                f32[fb + 20],
+                f32[fb + 21],
+                f32[fb + 22],
+                f32[fb + 23],
+                f32[fb + 24],
+                f32[fb + 25],
+                cfg.predator,
+                this.nightFactor,
+                dt
+              );
+            } else if (f.sprite) {
+              f.sprite.setFlipX(f.dir < 0);
+              f.sprite.setAngle(f32[fb + 18]);
+              f.sprite.setScale(f.baseScale * f32[fb + 19], f.baseScale * f32[fb + 20]);
+              if (!f.fleeing && cfg.animKey && f.sprite.anims.isPlaying) {
+                f.sprite.anims.timeScale = f32[fb + 26];
+              }
+            }
+            if (f.alertIcon) {
+              f.alertIcon.setPosition(obj.x, obj.y - cfg.targetHeightPx * 0.68);
+            }
+            if ((outFlags & 2) !== 0) {
+              f.alertIcon?.destroy();
+              if (f.rig) f.rig.destroy();
+              else f.sprite?.destroy();
+              this.fishes.splice(idx, 1);
+              removed++;
+              continue;
+            }
+            if (!f.fleeing && interactive) {
+              if ((outFlags & 4) !== 0) {
+                if (f.catalogEntry) this.markVariantDiscovered(f.catalogEntry, false);
+                else this.markFishDiscovered(cfg.kind, false);
+              }
+              if ((outFlags & 8) !== 0) {
+                if (f.catalogEntry) this.markVariantDiscovered(f.catalogEntry, true);
+                else this.markFishDiscovered(cfg.kind, true);
+                const canBeEaten = (outFlags & 16) !== 0;
+                if (cfg.statusEffect === "shock" && !canBeEaten) {
+                  this.triggerShock(obj.x, obj.y);
+                } else if (canBeEaten) {
+                  this.chompFish(f, idx);
+                  removed++;
+                } else if (cfg.statusEffect === "ink") {
+                  this.triggerInkBlind();
+                  f.fleeing = true;
+                } else {
+                  this.damagePlayer(obj.x, obj.y);
+                }
+              }
+            }
+          }
+          start += batch - removed;
+        }
+        return;
+      }
       for (let i = this.fishes.length - 1; i >= 0; i--) {
         const f = this.fishes[i];
         const obj = f.targetObj;
@@ -21577,7 +24006,7 @@
             f.sprite.setAngle(kin2.angleDeg);
             f.sprite.setScale(f.baseScale * kin2.scaleMultX, f.baseScale * kin2.scaleMultY);
           }
-          if (obj.x < this.cameras.main.scrollX - 240 || obj.x > this.cameras.main.scrollX + this.cameras.main.width + 240) {
+          if (obj.x < view.left - 240 || obj.x > view.right + 240) {
             f.alertIcon?.destroy();
             if (f.rig) f.rig.destroy();
             else if (f.spriteRig) f.spriteRig.destroy();
@@ -21620,7 +24049,7 @@
               color: "#FF5A72",
               stroke: "#0B2340",
               strokeThickness: 7
-            }).setOrigin(0.5).setDepth(135);
+            }).setOrigin(0.5).setResolution(getGameDpr()).setDepth(135);
             this.tweens.add({
               targets: f.alertIcon,
               scale: { from: 0.4, to: 1.15 },
@@ -21884,6 +24313,7 @@
       this.screen = "gameover";
       this.touchControls.setPlaying(false);
       this.inkOverlayGfx.setVisible(false);
+      this.applyGameplayCameraZoom();
       this.victory = victory;
       let isNewBest = this.score > this.highScore;
       if (isNewBest) {
@@ -21991,7 +24421,7 @@
         color,
         stroke: "#0B2340",
         strokeThickness: 6
-      }).setOrigin(0.5).setScale(0.6).setDepth(160);
+      }).setOrigin(0.5).setScale(0.6).setResolution(getGameDpr()).setDepth(160);
       this.tweens.add({
         targets: popup,
         y: y - 78,
@@ -22033,7 +24463,8 @@
         schemaVersion: 8,
         highScore: Math.max(this.highScore, this.score),
         bestCombo: this.bestCombo,
-        muted: this.audio.isMuted()
+        muted: this.audio.isMuted(),
+        settings: { ...this.saveData.settings ?? DEFAULT_SETTINGS }
       };
       persistSaveData(this.saveData);
     }
@@ -22139,7 +24570,7 @@
           const steps = Math.max(1, Math.round(seconds * 60));
           const dt = seconds / steps;
           for (let i = 0; i < steps; i++) {
-            this.stepSimulation(dt);
+            this.stepSimulation(dt, i === steps - 1);
           }
           this.syncWindowState();
         },
@@ -22200,6 +24631,12 @@
         setFishName: (name) => {
           this.setFishName(name);
         },
+        openSettings: () => {
+          this.openSettings();
+        },
+        closeSettings: () => {
+          this.closeSettings();
+        },
         unlockEvolutionTest: (nodeId) => {
           const node = getEvolutionNode(nodeId);
           if (!node) return false;
@@ -22237,7 +24674,7 @@
         },
         setDayPhaseTest: (phase) => {
           this.timeOfDay = phase === "day" ? 0.15 : phase === "sunset" ? 0.54 : 0.83;
-          this.updateEnvironment(0.016, this.time.now * 1e-3);
+          this.updateEnvironment(0.016, this.time.now * 1e-3, true);
           this.syncWindowState();
         },
         triggerBreachTest: () => {
@@ -22286,6 +24723,87 @@
   };
 
   // src/main.ts
+  if (typeof CanvasRenderingContext2D !== "undefined" && !CanvasRenderingContext2D.prototype.roundRect) {
+    CanvasRenderingContext2D.prototype.roundRect = function(x, y, w, h, radii) {
+      let r = 0;
+      if (typeof radii === "number") {
+        r = radii;
+      } else if (Array.isArray(radii) && radii.length > 0) {
+        const first = radii[0];
+        r = typeof first === "number" ? first : first?.x ?? 0;
+      } else if (radii && typeof radii === "object" && "x" in radii) {
+        r = radii.x ?? 0;
+      }
+      const maxR = Math.min(Math.abs(w), Math.abs(h)) * 0.5;
+      r = Math.max(0, Math.min(r, maxR));
+      if (w < 0) {
+        x += w;
+        w = -w;
+      }
+      if (h < 0) {
+        y += h;
+        h = -h;
+      }
+      this.moveTo(x + r, y);
+      this.arcTo(x + w, y, x + w, y + h, r);
+      this.arcTo(x + w, y + h, x, y + h, r);
+      this.arcTo(x, y + h, x, y, r);
+      this.arcTo(x, y, x + w, y, r);
+      this.closePath();
+    };
+  }
+  var activeQualityMode = "auto";
+  var adaptiveLowPerf = false;
+  function isMobileDevice() {
+    if (typeof window === "undefined") return false;
+    return window.matchMedia?.("(pointer: coarse)")?.matches || typeof navigator !== "undefined" && navigator.maxTouchPoints > 0 || window.innerWidth <= 900 || window.innerHeight > window.innerWidth;
+  }
+  function isLowEndDevice() {
+    if (typeof navigator === "undefined") return false;
+    const cores = navigator.hardwareConcurrency ?? 4;
+    const mem = navigator.deviceMemory ?? 4;
+    const mobile = isMobileDevice();
+    return mobile && (cores <= 4 || mem <= 3) || cores <= 2 || mem <= 2;
+  }
+  function setGraphicsQualityMode(mode) {
+    if (activeQualityMode === mode) return;
+    activeQualityMode = mode;
+    if (mode !== "auto") {
+      adaptiveLowPerf = mode === "fast";
+    }
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("chomp:quality-changed"));
+    }
+  }
+  function setAdaptiveLowPerf(low) {
+    if (adaptiveLowPerf === low) return;
+    adaptiveLowPerf = low;
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("chomp:quality-changed"));
+    }
+  }
+  function isFastPerformanceMode() {
+    if (activeQualityMode === "fast") return true;
+    if (activeQualityMode === "high") return false;
+    return adaptiveLowPerf || isLowEndDevice();
+  }
+  function getGameDpr() {
+    if (typeof window === "undefined") return 1;
+    const rawDpr = Math.max(1, window.devicePixelRatio || 1);
+    const mobile = isMobileDevice();
+    if (activeQualityMode === "fast") {
+      return mobile ? 1 : Math.min(1.25, rawDpr);
+    }
+    if (activeQualityMode === "high") {
+      return Math.min(2, rawDpr);
+    }
+    if (mobile) {
+      if (adaptiveLowPerf || isLowEndDevice()) return 1;
+      return Math.min(1.4, rawDpr);
+    }
+    if (adaptiveLowPerf) return Math.min(1.25, rawDpr);
+    return Math.min(2, rawDpr);
+  }
   function enableTileSpriteHardwareRepeat(game) {
     const renderer = game.renderer;
     const nodes = renderer?.renderNodes;
@@ -22309,35 +24827,48 @@
       }
     };
   }
-  async function boot() {
+  async function waitForCustomFonts() {
     try {
-      if (document.fonts && document.fonts.ready) {
+      if (document.fonts) {
+        const loaders = [
+          document.fonts.load("400 24px LilitaOne"),
+          document.fonts.load("400 18px VarelaRound"),
+          document.fonts.ready
+        ];
         await Promise.race([
-          document.fonts.ready,
-          new Promise((resolve) => setTimeout(resolve, 600))
+          Promise.all(loaders),
+          new Promise((resolve) => setTimeout(resolve, 2200))
         ]);
+        document.fonts.ready.then(() => {
+          window.dispatchEvent(new CustomEvent("chomp:fonts-loaded"));
+        }).catch(() => {
+        });
       }
     } catch {
     }
+  }
+  async function boot() {
+    await Promise.all([waitForCustomFonts(), initWasmEngine()]);
     const container = document.getElementById("game-container") ?? document.body;
-    const width = Math.max(320, container.clientWidth || window.innerWidth || 1280);
-    const height = Math.max(240, container.clientHeight || window.innerHeight || 720);
-    const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || Boolean(window.matchMedia?.("(pointer: coarse)")?.matches) || width <= 900;
+    const mobile = isMobileDevice();
+    const dpr = getGameDpr();
+    const cssW = Math.max(320, container.clientWidth || window.innerWidth || 1280);
+    const cssH = Math.max(240, container.clientHeight || window.innerHeight || 720);
     const game = new import_phaser8.default.Game({
       type: import_phaser8.default.AUTO,
       parent: "game-container",
-      width,
-      height,
+      width: Math.round(cssW * dpr),
+      height: Math.round(cssH * dpr),
       backgroundColor: "#0A6E94",
       scale: {
-        mode: import_phaser8.default.Scale.RESIZE,
+        mode: import_phaser8.default.Scale.NONE,
         autoCenter: import_phaser8.default.Scale.NO_CENTER
       },
       render: {
-        antialias: !isMobile,
-        mipmapFilter: isMobile ? "LINEAR" : "LINEAR_MIPMAP_LINEAR",
-        powerPreference: "high-performance",
-        roundPixels: isMobile
+        antialias: !mobile,
+        mipmapFilter: mobile ? "LINEAR" : "LINEAR_MIPMAP_LINEAR",
+        roundPixels: false,
+        powerPreference: "high-performance"
       },
       callbacks: {
         postBoot: (bootedGame) => {
@@ -22352,6 +24883,25 @@
       },
       scene: [BootScene, ReefScene]
     });
+    const syncSize = () => {
+      const nextDpr = getGameDpr();
+      const w = Math.max(320, container.clientWidth || window.innerWidth || 1280);
+      const h = Math.max(240, container.clientHeight || window.innerHeight || 720);
+      const targetW = Math.round(w * nextDpr);
+      const targetH = Math.round(h * nextDpr);
+      if (game.scale.width !== targetW || game.scale.height !== targetH) {
+        game.scale.resize(targetW, targetH);
+      }
+    };
+    window.addEventListener("resize", syncSize);
+    window.addEventListener("chomp:quality-changed", syncSize);
+    window.addEventListener("orientationchange", () => {
+      setTimeout(syncSize, 120);
+    });
+    if (typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver(() => syncSize());
+      ro.observe(container);
+    }
   }
   boot();
 })();

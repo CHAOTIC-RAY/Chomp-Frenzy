@@ -52,6 +52,21 @@ import { MermaidVisual } from '../mermaidPainter';
 import { CoastalSwooperVisual } from '../coastalSwooper';
 import {
   DEFAULT_SAVE,
+  DEFAULT_SETTINGS,
+  loadSaveData,
+  persistSaveData,
+  registerAutoSave,
+  sanitizeFishName,
+} from '../platform';
+import {
+  COSMETICS_ATLAS_KEY,
+  ensureCosmeticsAtlas,
+  ensurePlayerSkinAssets,
+  getCosmeticAnchor,
+  PlayerSkinAssets,
+} from '../playerSkinPainter';
+import {
+  DEFAULT_SAVE,
   loadSaveData,
   persistSaveData,
   registerAutoSave,
@@ -475,6 +490,7 @@ export class ReefScene extends Phaser.Scene {
   private evolution!: EvolutionOverlay;
   private guide!: GuideOverlay;
   private dailyOverlay!: DailyChallengeOverlay;
+  private settingsOverlay!: SettingsOverlay;
   private cutscene!: StoryCutsceneOverlay;
   private pendingSkyDropAfterCutscene = false;
   private touchControls!: TouchControlsOverlay;
@@ -626,6 +642,10 @@ export class ReefScene extends Phaser.Scene {
       this.fishDex?.updateSave(this.saveData);
       this.evolution?.updateSave(this.saveData);
       this.dailyOverlay?.updateSave(this.saveData);
+      this.settingsOverlay?.updateSave(this.saveData);
+      this.touchControls?.applySettings(this.saveData.settings ?? DEFAULT_SETTINGS);
+      this.updateParticleVisibility();
+      this.applyGameplayCameraZoom();
       if (this.screen === 'title' || this.screen === 'map') {
         this.hud?.setScreen(this.screen, this.saveData);
       }
@@ -650,6 +670,7 @@ export class ReefScene extends Phaser.Scene {
         onOpenGuide: () => this.openGuide(),
         onOpenDaily: () => this.openDaily(),
         onStartEndless: () => this.startEndlessSurvival(),
+        onOpenSettings: () => this.openSettings(),
         onStartLevel: (levelId: number) => this.startGame(levelId),
         onBackToTitle: () => this.openTitle(),
         onNextLevel: () => {
@@ -737,31 +758,24 @@ export class ReefScene extends Phaser.Scene {
       onStartDaily: (daily) => this.startDailyChallenge(daily),
     });
 
+    this.settingsOverlay = new SettingsOverlay(this.saveData, {
+      onClose: () => {
+        this.audio.playClick();
+        this.syncWindowState();
+      },
+      onStartDaily: (daily) => this.startDailyChallenge(daily),
+    });
+
     this.cutscene = new StoryCutsceneOverlay({
       onComplete: () => this.beginActiveGameplay(this.pendingSkyDropAfterCutscene),
       onClickSfx: () => this.audio.playClick(),
     });
 
-    this.touchControls = new TouchControlsOverlay(
-      {
-        onDash: () => {
-          if (this.screen === 'playing' && !this.isAnyModalOpen()) {
-            this.triggerDash();
-          }
-        },
-        onPrefsChange: (prefs) => {
-          this.saveData = {
-            ...this.saveData,
-            leftHanded: prefs.leftHanded,
-            joyScale: prefs.joyScale,
-            joyPosX: prefs.joyPosX,
-            joyPosY: prefs.joyPosY,
-            abScale: prefs.abScale,
-            abPosX: prefs.abPosX,
-            abPosY: prefs.abPosY,
-          };
-          this.saveRecords();
-        },
+    this.touchControls = new TouchControlsOverlay({
+      onDash: () => {
+        if (this.screen === 'playing' && !this.isAnyModalOpen()) {
+          this.triggerDash();
+        }
       },
       {
         leftHanded: this.saveData.leftHanded,
@@ -807,6 +821,7 @@ export class ReefScene extends Phaser.Scene {
       this.evolution?.destroy();
       this.guide?.destroy();
       this.dailyOverlay?.destroy();
+      this.settingsOverlay?.destroy();
       this.touchControls?.destroy();
       this.audio.destroy();
     });
@@ -1191,6 +1206,19 @@ export class ReefScene extends Phaser.Scene {
     );
   }
 
+  private isAnyModalOpen(): boolean {
+    return Boolean(
+      this.cutscene?.isOpen() ||
+        this.shop?.isOpen() ||
+        this.fishDex?.isOpen() ||
+        this.evolution?.isOpen() ||
+        this.guide?.isOpen() ||
+        this.dailyOverlay?.isOpen() ||
+        this.settingsOverlay?.isOpen() ||
+        this.touchControls?.isEditing()
+    );
+  }
+
   private setupInput(): void {
     const kb = this.input.keyboard;
     if (kb) {
@@ -1367,7 +1395,7 @@ export class ReefScene extends Phaser.Scene {
     this.evolution.close();
     this.guide.close();
     this.dailyOverlay.close();
-    this.shop.open(this.saveData);
+    this.settingsOverlay.close(false);
     this.syncWindowState();
   }
 
@@ -1384,6 +1412,7 @@ export class ReefScene extends Phaser.Scene {
     this.evolution.close();
     this.guide.close();
     this.dailyOverlay.close();
+    this.settingsOverlay.close(false);
     this.fishDex.open(this.saveData);
     this.syncWindowState();
   }
@@ -1400,6 +1429,7 @@ export class ReefScene extends Phaser.Scene {
     this.fishDex.close();
     this.guide.close();
     this.dailyOverlay.close();
+    this.settingsOverlay.close(false);
     this.evolution.open(this.saveData);
     this.syncWindowState();
   }
@@ -1417,7 +1447,45 @@ export class ReefScene extends Phaser.Scene {
     this.fishDex.close();
     this.evolution.close();
     this.dailyOverlay.close();
+    this.settingsOverlay.close(false);
     this.guide.open();
+    this.syncWindowState();
+  }
+
+  public closeGuide(): void {
+    this.guide.close();
+    this.syncWindowState();
+  }
+
+  public openDaily(): void {
+    this.audio.unlockAndStartMusic();
+    this.audio.playClick();
+    this.shop.close();
+    this.fishDex.close();
+    this.evolution.close();
+    this.guide.close();
+    this.settingsOverlay.close(false);
+    this.dailyOverlay.open(this.saveData);
+    this.syncWindowState();
+  }
+
+  public closeDaily(): void {
+    this.dailyOverlay.close();
+    this.syncWindowState();
+  }
+
+  public openSettings(): void {
+    this.audio.unlockAndStartMusic();
+    this.audio.playClick();
+    this.shop.close();
+    this.fishDex.close();
+    this.evolution.close();
+    this.guide.close();
+    this.dailyOverlay.close();
+    if (this.screen === 'playing') {
+      this.isPaused = true;
+    }
+    this.settingsOverlay.open(this.saveData);
     this.syncWindowState();
   }
 
@@ -1824,6 +1892,76 @@ export class ReefScene extends Phaser.Scene {
     this.syncWindowState();
   }
 
+  public startDailyChallenge(daily?: DailyChallengeConfig): void {
+    const cfg = daily ?? getDailyChallenge();
+    this.gameMode = 'daily';
+    this.activeDaily = cfg;
+    this.endlessWave = 1;
+    this.endlessWaveKills = 0;
+    this.endlessWaveTarget = 13;
+    this.startModeRun(cfg.level, false, true);
+    this.audio.playDailyStart();
+  }
+
+  public startEndlessSurvival(): void {
+    this.gameMode = 'endless';
+    this.activeDaily = null;
+    this.endlessWave = 1;
+    this.endlessWaveKills = 0;
+    const waveCfg = getEndlessWaveConfig(1);
+    this.endlessWaveTarget = waveCfg.fishQuota;
+    this.startModeRun(buildEndlessLevelConfig(1), false, true);
+    this.audio.playWaveStart(1);
+  }
+
+  private advanceEndlessWave(): void {
+    const prevWaveCfg = getEndlessWaveConfig(this.endlessWave);
+    const pearlReward = prevWaveCfg.pearlBonus;
+    this.saveData.pearls += pearlReward;
+    this.levelPearlsEarned += pearlReward;
+
+    this.endlessWave += 1;
+    this.endlessWaveKills = 0;
+    const nextWaveCfg = getEndlessWaveConfig(this.endlessWave);
+    this.endlessWaveTarget = nextWaveCfg.fishQuota;
+
+    // Heal +1 heart every 3 waves (up to max)
+    const maxLives = MAX_LIVES + this.evoBonuses.bonusMaxLives;
+    if (this.endlessWave % 3 === 1 && this.lives < maxLives) {
+      this.lives = Math.min(maxLives, this.lives + 1);
+      this.spawnScorePopup(this.player.x, this.player.y - 64, '+1 HEART!', '#FF6B9D', 26);
+    }
+
+    this.currentLevel = buildEndlessLevelConfig(this.endlessWave);
+    this.difficultyProfile = getDifficultyProfile(this.currentLevel, 'endless', this.endlessWave);
+    this.applyBiomeTheme(this.currentLevel);
+
+    this.whirlpoolSpawnTimer =
+      this.currentLevel.whirlpoolInterval > 0 ? Math.min(this.whirlpoolSpawnTimer, 5.5) : 9999;
+    this.subSpawnTimer =
+      this.currentLevel.subInterval > 0 ? Math.min(this.subSpawnTimer, 6.5) : 9999;
+
+    this.audio.playWaveStart(this.endlessWave);
+    this.spawnBubbleBurst(this.player.x, this.player.y, 18, 0xffe047);
+    this.hud.showBanner(
+      `WAVE ${this.endlessWave}: ${nextWaveCfg.title.toUpperCase()}! (+${pearlReward} PEARLS)`,
+      nextWaveCfg.isBossWave ? '#FF5C8A' : '#FF9E3D'
+    );
+    this.spawnSpeechBubble(this.player, `Wave ${this.endlessWave}!`, true, 1.35);
+
+    if (nextWaveCfg.isBossWave && nextWaveCfg.boss) {
+      this.bossDefeated = false;
+      this.startBossFight(nextWaveCfg.boss);
+    }
+
+    // Save best wave immediately on milestone
+    if (this.endlessWave > (this.saveData.endlessBestWave ?? 0)) {
+      this.saveData.endlessBestWave = this.endlessWave;
+      this.saveRecords();
+    }
+    this.syncWindowState();
+  }
+
   public startGame(levelId?: number, withSkyDrop = false, skipCutscene = false): void {
     this.gameMode = 'campaign';
     this.activeDaily = null;
@@ -1843,6 +1981,7 @@ export class ReefScene extends Phaser.Scene {
     this.evolution.close();
     this.guide.close();
     this.dailyOverlay.close();
+    this.settingsOverlay.close(false);
 
     this.evoBonuses = computeEvolutionBonuses(this.saveData.unlockedEvolutions);
 
@@ -2807,9 +2946,31 @@ export class ReefScene extends Phaser.Scene {
       // Shimmering seabed caustics + animated swaying corals & sea plants with light/shadow shimmer
       this.updateSeabedCausticsAndFlora(t, beamMult, nightFactor);
 
-      // Glowing bioluminescent coral accents along the seabed during sunset/night (culled to camera)
-      if (this.biolumeCoralsGfx) {
-        this.biolumeCoralsGfx.clear();
+    // Drifting bioluminescent plankton particles (skip work during full daylight!)
+    if (nightFactor > 0.04) {
+      for (let i = 0; i < this.planktonParticles.length; i++) {
+        const p = this.planktonParticles[i];
+        p.dot.x += (p.vx + Math.sin(t * 1.6 + p.phase) * 14) * dt;
+        p.dot.y += p.vy * dt;
+        if (p.dot.y < WATER_SURFACE_Y + 25) {
+          p.dot.y = WORLD_HEIGHT - 40;
+          p.dot.x = Phaser.Math.Between(50, WORLD_WIDTH - 50);
+        }
+        if (p.dot.x < 30) p.dot.x = WORLD_WIDTH - 30;
+        else if (p.dot.x > WORLD_WIDTH - 30) p.dot.x = 30;
+        const twinkle = 0.6 + Math.sin(t * 4.2 + p.phase) * 0.4;
+        p.dot.setVisible(true).setAlpha(nightFactor * 0.95 * twinkle);
+        p.dot.setScale(0.95 + twinkle * 0.55);
+      }
+    } else if (this.planktonParticles.length > 0 && this.planktonParticles[0].dot.visible) {
+      for (let i = 0; i < this.planktonParticles.length; i++) {
+        this.planktonParticles[i].dot.setVisible(false).setAlpha(0);
+      }
+    }
+
+    if (drawEnvNow) {
+      // Glowing bioluminescent coral accents along the seabed during sunset/night
+      if (this.biolumeCoralSprites.length > 0) {
         if (nightFactor > 0.08) {
           const glowPalette = [0x59f8ff, 0xd17aff, 0x6bff9a, 0xff7ad9];
           const minVisX = cam.scrollX - 80;
@@ -3585,7 +3746,7 @@ export class ReefScene extends Phaser.Scene {
         y,
         shadow,
         sprite,
-        pearlGfx,
+        pearlSprite,
         state: 'growing',
         growthProgress: i === 0 ? 0.28 : 0.1,
         growthDuration: Phaser.Math.FloatBetween(26.0, 36.0),
@@ -3663,13 +3824,106 @@ export class ReefScene extends Phaser.Scene {
 
   private updateSeabedClams(dt: number, t: number): void {
     const playerRad = (SIZE_TIERS[this.tier]?.targetHeightPx ?? 54) * 0.58;
-    const cam = this.cameras.main;
-    const minVisX = cam.scrollX - 120;
-    const maxVisX = cam.scrollX + cam.width + 120;
+    const clamReach = playerRad + 44 + this.evoBonuses.pearlMagnetBonusPx * 0.55;
+    const views = getWasmViews();
 
     for (let i = 0; i < this.clams.length; i++) {
       const c = this.clams[i];
       const onScreen = c.x >= minVisX && c.x <= maxVisX;
+
+      for (let i = 0; i < count; i++) {
+        const c = this.clams[i];
+        const fb = i * WASM_CLAM_F32_STRIDE;
+        const ub = i * WASM_CLAM_U32_STRIDE;
+        f32[fb + 0] = c.x;
+        f32[fb + 1] = c.y;
+        f32[fb + 2] = c.growthProgress;
+        f32[fb + 3] = c.growthDuration;
+        f32[fb + 4] = c.openTimer;
+        u32[ub + 0] = c.state === 'open' ? 1 : 0;
+        u32[ub + 1] = c.hasPearl ? 1 : 0;
+        u32[ub + 2] = 0;
+      }
+
+      views.exports.step_clams_batch(
+        count,
+        this.player.x,
+        this.player.y,
+        clamReach,
+        this.mermaidActive ? 1 : 0,
+        dt
+      );
+
+      for (let i = 0; i < count; i++) {
+        const c = this.clams[i];
+        const fb = i * WASM_CLAM_F32_STRIDE;
+        const ub = i * WASM_CLAM_U32_STRIDE;
+
+        c.growthProgress = f32[fb + 2];
+        c.openTimer = f32[fb + 4];
+        const prevSt = c.state;
+        c.state = u32[ub + 0] === 1 ? 'open' : 'growing';
+        c.hasPearl = u32[ub + 1] !== 0;
+        const outFlags = u32[ub + 2];
+
+        if ((outFlags & 1) && prevSt !== 'open') {
+          c.sprite.setFrame(2);
+          this.tweens.killTweensOf(c.sprite);
+          c.sprite.setScale(0.32, 0.24);
+          this.tweens.add({
+            targets: c.sprite,
+            scaleX: 0.28,
+            scaleY: 0.28,
+            duration: 240,
+            ease: 'Back.easeOut',
+          });
+          const view = this.cameras.main.worldView;
+          if (c.x >= view.left - 80 && c.x <= view.right + 80) {
+            this.audio.playClamOpen();
+          }
+        }
+
+        if (outFlags & 4) {
+          c.growthDuration = Phaser.Math.FloatBetween(26.0, 36.0);
+          c.sprite.setFrame(0);
+        }
+
+        this.drawSeabedClam(c, t);
+
+        if (outFlags & 2) {
+          c.growthDuration = Phaser.Math.FloatBetween(26.0, 36.0);
+          c.sprite.setFrame(0);
+          this.drawSeabedClam(c, t);
+
+          const gpGained = 1 + this.evoBonuses.extraGrowthPearlsPerClam;
+          this.saveData.growthPearls = (this.saveData.growthPearls ?? 0) + gpGained;
+          this.levelGrowthPearlsEarned += gpGained;
+          this.saveRecords();
+          this.evolution?.updateSave(this.saveData);
+          this.hud.applySkinPreview(this.saveData);
+
+          this.score += Math.round(120 * this.difficultyProfile.scoreMult);
+          this.growth += Math.round(6 * this.evoBonuses.growthGainMult * this.difficultyProfile.growthMult);
+          this.audio.playPearlChime(true);
+          this.spawnBubbleBurst(c.x, c.y - 24, 12, 0xffffff);
+          this.spawnScorePopup(
+            c.x,
+            c.y - 46,
+            `+${gpGained} GROWTH PEARL${gpGained > 1 ? 'S' : ''}!`,
+            '#FFFFFF',
+            25
+          );
+          this.spawnSpeechBubble(this.player, 'Yum! Growth pearl!', true, 1.2);
+          this.checkGrowthProgress();
+        }
+      }
+      return;
+    }
+
+    const viewFallback = this.cameras.main.worldView;
+    for (let i = 0; i < this.clams.length; i++) {
+      const c = this.clams[i];
+      const onScreen = c.x >= viewFallback.left - 120 && c.x <= viewFallback.right + 120;
 
       if (c.state === 'growing') {
         c.growthProgress += dt / c.growthDuration;
@@ -3711,7 +3965,6 @@ export class ReefScene extends Phaser.Scene {
       if (c.state === 'open' && c.hasPearl && !this.mermaidActive) {
         const dx = this.player.x - c.x;
         const dy = this.player.y - (c.y - 22);
-        const clamReach = playerRad + 44 + this.evoBonuses.pearlMagnetBonusPx * 0.55;
         if (dx * dx + dy * dy < clamReach * clamReach) {
           c.hasPearl = false;
           c.state = 'growing';
@@ -3782,7 +4035,9 @@ export class ReefScene extends Phaser.Scene {
         shadow,
         glowGfx,
         sprite,
-        pearlGfx,
+        pearlImg,
+        warnImg,
+        snapRingImg,
         state: 'closed',
         timer: i === 0 ? 14.0 : 22.0,
         hasPearl: false,
@@ -5369,11 +5624,11 @@ export class ReefScene extends Phaser.Scene {
     for (const sw of this.swoopers) sw.visual.destroy();
     this.swoopers = [];
 
-    const cam = this.cameras.main;
-    this.mermaidStartX = Math.max(40, cam.scrollX - 130);
-    this.mermaidEndX = Math.min(WORLD_WIDTH - 40, cam.scrollX + cam.width + 200);
+    const view = this.cameras.main.worldView;
+    this.mermaidStartX = Math.max(40, view.left - 130);
+    this.mermaidEndX = Math.min(WORLD_WIDTH - 40, view.right + 200);
     this.mermaidBaseY = Phaser.Math.Clamp(
-      cam.scrollY + cam.height * 0.43,
+      view.top + view.height * 0.43,
       WATER_SURFACE_Y + 165,
       WORLD_HEIGHT - SEABED_MARGIN - 200
     );
@@ -5784,7 +6039,7 @@ export class ReefScene extends Phaser.Scene {
         type = 'starfish';
       }
     }
-    const cam = this.cameras.main;
+    const view = this.cameras.main.worldView;
     const x = Phaser.Math.Clamp(
       cam.scrollX + Phaser.Math.Between(140, Math.max(220, cam.width - 140)),
       160,
@@ -6707,6 +6962,21 @@ export class ReefScene extends Phaser.Scene {
       },
       openGuide: () => {
         this.openGuide();
+      },
+      closeGuide: () => {
+        this.closeGuide();
+      },
+      openDaily: () => {
+        this.openDaily();
+      },
+      closeDaily: () => {
+        this.closeDaily();
+      },
+      setFishName: (name: string) => {
+        this.setFishName(name);
+      },
+      openSettings: () => {
+        this.openSettings();
       },
       closeGuide: () => {
         this.closeGuide();

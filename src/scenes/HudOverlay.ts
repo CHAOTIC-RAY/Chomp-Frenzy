@@ -31,12 +31,21 @@ export interface HudCallbacks {
   onOpenGuide: () => void;
   onOpenDaily: () => void;
   onStartEndless: () => void;
+  onOpenSettings: () => void;
   onStartLevel: (levelId: number) => void;
   onBackToTitle: () => void;
   onNextLevel: () => void;
   onReplayLevel: () => void;
   onToggleMute: () => boolean;
   onOpenTouchCustomizer?: () => void;
+}
+
+interface MapPathDotUI {
+  levelId: number;
+  dotIndex: number;
+  container: Phaser.GameObjects.Container;
+  gfx: Phaser.GameObjects.Graphics;
+  starIcon: Phaser.GameObjects.Text;
 }
 
 interface MapPathDotUI {
@@ -1451,7 +1460,74 @@ export class HudOverlay {
       .setAlpha(0)
       .setVisible(false);
 
-    this.layout(scene.scale.width, scene.scale.height);
+    for (const obj of this.getScreenObjects()) {
+      obj.setData('screenUI', true);
+    }
+
+    const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+    this.layout(
+      Math.max(320, scene.scale.width / dpr),
+      Math.max(240, scene.scale.height / dpr),
+      dpr
+    );
+
+    this.fontRefreshHandler = () => {
+      this.refreshAllTexts();
+    };
+    window.addEventListener('chomp:fonts-loaded', this.fontRefreshHandler);
+  }
+
+  public getScreenObjects(): Phaser.GameObjects.GameObject[] {
+    return [
+      this.hudContainer,
+      this.titleContainer,
+      this.mapContainer,
+      this.endContainer,
+      this.bannerText,
+      this.tutorialContainer,
+      this.transitionVeil,
+    ];
+  }
+
+  public destroy(): void {
+    if (this.fontRefreshHandler) {
+      window.removeEventListener('chomp:fonts-loaded', this.fontRefreshHandler);
+      this.fontRefreshHandler = null;
+    }
+  }
+
+  private walkTexts(
+    node: Phaser.GameObjects.GameObject,
+    fn: (txt: Phaser.GameObjects.Text) => void
+  ): void {
+    if (node instanceof Phaser.GameObjects.Text) {
+      fn(node);
+      return;
+    }
+    if (node instanceof Phaser.GameObjects.Container) {
+      for (const child of node.list) {
+        this.walkTexts(child, fn);
+      }
+    }
+  }
+
+  private applyTextResolution(dpr: number): void {
+    if (Math.abs(this.appliedTextDpr - dpr) < 0.05) return;
+    this.appliedTextDpr = dpr;
+    for (const root of this.getScreenObjects()) {
+      this.walkTexts(root, (txt) => {
+        txt.setResolution(dpr);
+      });
+    }
+  }
+
+  public refreshAllTexts(): void {
+    for (const root of this.getScreenObjects()) {
+      this.walkTexts(root, (txt) => {
+        txt.updateText();
+      });
+    }
+    this.layout(this.lastLayoutCssW, this.lastLayoutCssH, this.currentDpr);
   }
 
   private isLevelUnlocked(lvl: LevelConfig): boolean {
@@ -2044,8 +2120,8 @@ export class HudOverlay {
       const src = tex.getSourceImage() as { width?: number; height?: number } | null;
       const tw = src?.width || 2048;
       const th = src?.height || 1024;
-      const w = this.scene.scale.width;
-      const h = this.scene.scale.height;
+      const w = this.lastLayoutCssW;
+      const h = this.lastLayoutCssH;
       this.mapBgImage.setPosition(w / 2, h / 2).setScale(Math.max(w / tw, h / th) * 1.04);
     };
 
@@ -2504,7 +2580,7 @@ export class HudOverlay {
       this.selectedLevelId = pick.id;
     }
     this.refreshMapNodesForActiveChapter();
-    this.layoutMap(this.scene.scale.width, this.scene.scale.height);
+    this.layoutMap(this.lastLayoutCssW, this.lastLayoutCssH);
 
     // Subtle smooth settle when switching chapters on the Adventure Map
     if (changed && this.mapContainer.visible && !this.transitioning) {
@@ -2766,7 +2842,8 @@ export class HudOverlay {
     this.fitTextWidth(this.storyLevelTitle, 502);
 
     this.storyText.setText(applyFishName(lvl.story, this.currentSave.fishName));
-    this.fitTextWidth(this.storyText, 502, 46);
+    this.storyText.setWordWrapWidth(this.storyTextMaxW, true);
+    this.fitTextWidth(this.storyText, this.storyTextMaxW, this.storyTextMaxH);
 
     let lockHint: string;
     if (isBranchBonus) {
@@ -3044,12 +3121,14 @@ export class HudOverlay {
     // --- ZONE 2: GROWTH BAR (or BONUS TIMER / ENDLESS WAVE) ---
     const tierCfg = SIZE_TIERS[params.tier] ?? SIZE_TIERS[0];
     let ratio: number;
+    let growthHeaderStr = '';
+    let growthColorStr = '';
     if (params.gameMode === 'endless') {
       const target = Math.max(1, params.endlessWaveTarget ?? 12);
       const kills = params.endlessWaveKills ?? 0;
       ratio = Phaser.Math.Clamp(kills / target, 0, 1);
-      this.growthHeaderText.setText(`WAVE ${params.endlessWave ?? 1} • ${kills}/${target} • ${tierCfg.name}`);
-      this.growthHeaderText.setColor('#FF9E3D');
+      growthHeaderStr = `WAVE ${params.endlessWave ?? 1} • ${kills}/${target} • ${tierCfg.name}`;
+      growthColorStr = '#FF9E3D';
     } else if (params.level.isBonus && params.level.bonusDuration) {
       ratio = Phaser.Math.Clamp(params.bonusTimer / params.level.bonusDuration, 0, 1);
       this.growthHeaderText.setText(`BONUS • ${Math.ceil(params.bonusTimer)}s LEFT`);
@@ -3061,8 +3140,14 @@ export class HudOverlay {
     } else {
       ratio = Phaser.Math.Clamp(params.growth / Math.max(1, params.goalGrowth), 0, 1);
       const customName = sanitizeFishName(this.currentSave.fishName).toUpperCase();
-      this.growthHeaderText.setText(`${customName} • ${tierCfg.name}`);
-      this.growthHeaderText.setColor(tierCfg.color);
+      growthHeaderStr = `${customName} • ${tierCfg.name}`;
+      growthColorStr = tierCfg.color;
+    }
+    if (growthHeaderStr !== this.lastGrowthHeaderStr || growthColorStr !== this.lastGrowthColorStr) {
+      this.lastGrowthHeaderStr = growthHeaderStr;
+      this.lastGrowthColorStr = growthColorStr;
+      this.growthHeaderText.setText(growthHeaderStr).setColor(growthColorStr);
+      this.fitTextWidth(this.growthHeaderText, 212);
     }
     this.fitTextWidth(this.growthHeaderText, 212);
 
@@ -3131,37 +3216,41 @@ export class HudOverlay {
           });
         }
       } else {
-        this.chompMeterTitle.setText(
+        const titleStr =
           params.gameMode === 'endless'
             ? `WAVE ${params.endlessWave ?? 1}`
             : params.gameMode === 'daily'
               ? 'DAILY!'
-              : 'CHOMP!'
-        );
-        this.chompMeterTitle.setColor(
-          params.gameMode === 'endless' ? '#FF9E3D' : '#FFE047'
-        );
-        this.fitTextWidth(this.chompMeterTitle, 198);
+              : 'CHOMP!';
+        const titleColor = params.gameMode === 'endless' ? '#FF9E3D' : '#FFE047';
+        if (titleStr !== this.lastChompTitleStr || titleColor !== this.lastChompTitleColor) {
+          this.lastChompTitleStr = titleStr;
+          this.lastChompTitleColor = titleColor;
+          this.chompMeterTitle.setText(titleStr).setColor(titleColor);
+          this.fitTextWidth(this.chompMeterTitle, 198);
+        }
         const phaseTag =
           params.dayPhase === 'night'
             ? '★ NIGHT'
             : params.dayPhase === 'sunset'
               ? '☀ SUNSET'
               : '☀ DAY';
-        this.chompMeterSub.setText(
-          params.mermaidActive
-            ? 'MERMAID BONUS!'
-            : params.gameMode === 'endless'
-              ? `${params.level.biome.toUpperCase()}`
-              : params.gameMode === 'daily'
-                ? `${params.dailyModifierName ?? 'DAILY'} • ${phaseTag}`
-                : isBranchBonusLevelId(params.level.id)
-                  ? `BONUS • ${phaseTag}`
-                  : isPathDotLevelId(params.level.id)
-                    ? `PATH • ${phaseTag}`
-                    : `LVL ${params.level.id} • ${phaseTag}`
-        );
-        this.fitTextWidth(this.chompMeterSub, 198);
+        const subStr = params.mermaidActive
+          ? 'MERMAID BONUS!'
+          : params.gameMode === 'endless'
+            ? `${params.level.biome.toUpperCase()}`
+            : params.gameMode === 'daily'
+              ? `${params.dailyModifierName ?? 'DAILY'} • ${phaseTag}`
+              : isBranchBonusLevelId(params.level.id)
+                ? `BONUS • ${phaseTag}`
+                : isPathDotLevelId(params.level.id)
+                  ? `PATH • ${phaseTag}`
+                  : `LVL ${params.level.id} • ${phaseTag}`;
+        if (subStr !== this.lastChompSubStr) {
+          this.lastChompSubStr = subStr;
+          this.chompMeterSub.setText(subStr);
+          this.fitTextWidth(this.chompMeterSub, 198);
+        }
       }
       this.lastComboTierMult = comboTier.multiplier;
 
