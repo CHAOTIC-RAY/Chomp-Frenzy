@@ -44,7 +44,6 @@ import { pickProceduralFishForBiome, TOTAL_FISH_SPECIES } from '../fishCatalog';
 import {
   configureFishRigAtlas,
   createSwimKinematics,
-  prewarmFishAtlasEntries,
   RiggedFishVisual,
   RiggedSpriteFish,
   stepSwimKinematics,
@@ -142,7 +141,11 @@ interface NpcFish {
   sprite: Phaser.GameObjects.Sprite | null;
   rig: RiggedFishVisual | null;
   spriteRig: RiggedSpriteFish | null;
-  targetObj: Phaser.GameObjects.Sprite | Phaser.GameObjects.Container | Phaser.GameObjects.Rope;
+  targetObj:
+    | Phaser.GameObjects.Sprite
+    | Phaser.GameObjects.Image
+    | Phaser.GameObjects.Container
+    | Phaser.GameObjects.Rope;
   config: FishSpeciesConfig;
   catalogEntry: FishCatalogEntry | null;
   vx: number;
@@ -153,7 +156,7 @@ interface NpcFish {
   bobAmp: number;
   chasing: boolean;
   fleeing: boolean;
-  alertIcon: Phaser.GameObjects.Text | null;
+  alertIcon: Phaser.GameObjects.Image | null;
   baseScale: number;
   currentHeightPx: number;
   panicTimer: number;
@@ -541,6 +544,8 @@ export class ReefScene extends Phaser.Scene {
   // Mobile Performance & Adaptive Throttling
   private envGfxTimer = 0;
   private floraGfxTimer = 0;
+  private evoFxTimer = 0;
+  private activeScorePopups = 0;
   private perfLowFrames = 0;
   private perfWarmupTimer = 1.5;
   private planktonHidden = false;
@@ -640,6 +645,8 @@ export class ReefScene extends Phaser.Scene {
     this.pointerActive = false;
     this.envGfxTimer = 0;
     this.floraGfxTimer = 0;
+    this.evoFxTimer = 0;
+    this.activeScorePopups = 0;
     this.perfLowFrames = 0;
     this.perfWarmupTimer = 1.5;
     this.planktonHidden = false;
@@ -666,9 +673,14 @@ export class ReefScene extends Phaser.Scene {
       const list = this.children.list;
       for (let i = 0; i < list.length; i++) {
         const obj = list[i] as Phaser.GameObjects.GameObject;
-        if (obj.getData('screenBG')) obj.cameraFilter = bgMask;
-        else if (obj.getData('screenUI')) obj.cameraFilter = uiMask;
-        else obj.cameraFilter = worldMask;
+        if (!obj.data) {
+          obj.cameraFilter = worldMask;
+        } else {
+          const dataList = obj.data.list as { screenBG?: boolean; screenUI?: boolean };
+          if (dataList.screenBG) obj.cameraFilter = bgMask;
+          else if (dataList.screenUI) obj.cameraFilter = uiMask;
+          else obj.cameraFilter = worldMask;
+        }
       }
     };
     this.events.on(Phaser.Scenes.Events.PRE_RENDER, this.preRenderHandler);
@@ -1789,7 +1801,11 @@ export class ReefScene extends Phaser.Scene {
     const trail = getShopItem(this.saveData.equippedTrail);
 
     const skinPattern = skin?.skinPattern ?? 'cadet';
-    this.activeSkinAssets = ensurePlayerSkinAssets(this, skinPattern);
+    this.activeSkinAssets = ensurePlayerSkinAssets(
+      this,
+      skinPattern,
+      isMobileDevice() || isFastPerformanceMode()
+    );
 
     let tint = 0xffffff;
     if (skinPattern === 'cadet') {
@@ -1842,7 +1858,7 @@ export class ReefScene extends Phaser.Scene {
     this.hud?.applySkinPreview(this.saveData);
   }
 
-  private updatePlayerEvoVisuals(t: number): void {
+  private updatePlayerEvoVisuals(t: number, dt = 0.016): void {
     if (!this.playerEvoFx || !this.player?.active) return;
     const form = this.saveData.activeEvolutionForm;
     if (!form || form === EVOLUTION_ROOT_ID || !this.player.visible) {
@@ -1852,6 +1868,10 @@ export class ReefScene extends Phaser.Scene {
       }
       return;
     }
+    this.evoFxTimer -= dt;
+    if (this.playerEvoActive && this.evoFxTimer > 0) return;
+    this.evoFxTimer = isFastPerformanceMode() ? 0.042 : isMobileDevice() ? 0.03 : 0;
+
     this.playerEvoActive = true;
     const g = this.playerEvoFx;
     g.clear();
@@ -2238,12 +2258,13 @@ export class ReefScene extends Phaser.Scene {
     this.applyGameplayCameraZoom();
     this.touchControls.setPlaying(true);
 
-    // Smooth underwater dive-in camera settle (1.14 -> 1.0) so entering a level feels fluid
+    // Smooth underwater dive-in camera settle preserving mobile & user zoom scale
+    const targetZoom = this.cameras.main.zoom;
     this.tweens.killTweensOf(this.cameras.main);
-    this.cameras.main.setZoom(1.14);
+    this.cameras.main.setZoom(targetZoom * 1.14);
     this.tweens.add({
       targets: this.cameras.main,
-      zoom: 1,
+      zoom: targetZoom,
       duration: 540,
       ease: 'Cubic.easeOut',
     });
@@ -2482,6 +2503,9 @@ export class ReefScene extends Phaser.Scene {
       this.mermaidVisual.destroy();
       this.mermaidVisual = null;
     }
+
+    this.activeScorePopups = 0;
+    this.evoFxTimer = 0;
   }
 
   // ===========================================================================
@@ -2530,18 +2554,18 @@ export class ReefScene extends Phaser.Scene {
       }
     }
     this.prewarmedBiomeRoster = entries;
-    prewarmFishAtlasEntries(this, entries);
   }
 
   private seedInitialFish(): void {
     this.prewarmBiomeAtlas(this.currentLevel.id);
     const isTutorialLevel = this.screen === 'playing' && this.currentLevel.id === 1;
     const lowCap = isFastPerformanceMode();
-    const tier0Count = isTutorialLevel ? (lowCap ? 7 : 9) : lowCap ? 6 : 8;
+    const mobile = isMobileDevice();
+    const tier0Count = isTutorialLevel ? (lowCap ? 6 : mobile ? 7 : 9) : lowCap ? 5 : mobile ? 7 : 8;
     for (let i = 0; i < tier0Count; i++) {
       this.spawnProceduralFish(0, false, true);
     }
-    const tier1Count = lowCap ? 3 : 4;
+    const tier1Count = lowCap ? 2 : mobile ? 3 : 4;
     for (let i = 0; i < tier1Count; i++) {
       if (i % 2 === 0) this.spawnFish(this.pickFishByTier(1, false), true);
       else this.spawnProceduralFish(1, false, true);
@@ -2653,7 +2677,11 @@ export class ReefScene extends Phaser.Scene {
 
     let sprite: Phaser.GameObjects.Sprite | null = null;
     let spriteRig: RiggedSpriteFish | null = null;
-    let targetObj: Phaser.GameObjects.Sprite | Phaser.GameObjects.Container | Phaser.GameObjects.Rope;
+    let targetObj:
+      | Phaser.GameObjects.Sprite
+      | Phaser.GameObjects.Image
+      | Phaser.GameObjects.Container
+      | Phaser.GameObjects.Rope;
 
     if (cfg.animKey) {
       sprite = this.add.sprite(x, y, cfg.textureKey, 2).setOrigin(0.5, 0.5);
@@ -2663,7 +2691,17 @@ export class ReefScene extends Phaser.Scene {
       sprite.setDepth(depth);
       targetObj = sprite;
     } else {
-      spriteRig = new RiggedSpriteFish(this, x, y, cfg.textureKey, depth, scale, dir);
+      spriteRig = new RiggedSpriteFish(
+        this,
+        x,
+        y,
+        cfg.textureKey,
+        depth,
+        scale,
+        dir,
+        isFastPerformanceMode(),
+        isMobileDevice()
+      );
       targetObj = spriteRig.mesh;
     }
 
@@ -2702,7 +2740,11 @@ export class ReefScene extends Phaser.Scene {
 
     let sprite: Phaser.GameObjects.Sprite | null = null;
     let spriteRig: RiggedSpriteFish | null = null;
-    let targetObj: Phaser.GameObjects.Sprite | Phaser.GameObjects.Container | Phaser.GameObjects.Rope;
+    let targetObj:
+      | Phaser.GameObjects.Sprite
+      | Phaser.GameObjects.Image
+      | Phaser.GameObjects.Container
+      | Phaser.GameObjects.Rope;
 
     if (entry.animKey && this.anims.exists(entry.animKey)) {
       sprite = this.add.sprite(x, y, texKey, 2).setOrigin(0.5, 0.5);
@@ -2712,7 +2754,17 @@ export class ReefScene extends Phaser.Scene {
       sprite.setDepth(depth);
       targetObj = sprite;
     } else {
-      spriteRig = new RiggedSpriteFish(this, x, y, texKey, depth, scale, dir);
+      spriteRig = new RiggedSpriteFish(
+        this,
+        x,
+        y,
+        texKey,
+        depth,
+        scale,
+        dir,
+        isFastPerformanceMode(),
+        isMobileDevice()
+      );
       targetObj = spriteRig.mesh;
     }
 
@@ -2808,9 +2860,11 @@ export class ReefScene extends Phaser.Scene {
       if (this.perfWarmupTimer > 0) {
         this.perfWarmupTimer -= dt;
       } else if (!isFastPerformanceMode()) {
-        if (deltaMs > 30) {
+        if (deltaMs > 26) {
           this.perfLowFrames += 1;
-          if (this.perfLowFrames >= 45) {
+          this.envGfxTimer = Math.max(this.envGfxTimer, 0.09);
+          this.floraGfxTimer = Math.max(this.floraGfxTimer, 0.11);
+          if (this.perfLowFrames >= 24) {
             setAdaptiveLowPerf(true);
             this.updateParticleVisibility();
           }
@@ -2866,7 +2920,7 @@ export class ReefScene extends Phaser.Scene {
         this.playerBaseScale * kin.scaleMultX,
         this.playerBaseScale * kin.scaleMultY
       );
-      this.updatePlayerEvoVisuals(t);
+      this.updatePlayerEvoVisuals(t, dt);
       this.updatePlayerHatTransform();
       this.updateNpcFish(dt, t, false);
       this.stateSyncAccum += dt;
@@ -2993,7 +3047,7 @@ export class ReefScene extends Phaser.Scene {
 
     this.updatePlayerMovement(dt, t);
     this.updateTutorial(dt);
-    this.updatePlayerEvoVisuals(t);
+    this.updatePlayerEvoVisuals(t, dt);
     this.updateStatusEffects(dt, t);
     this.updateSeabedClams(dt, t);
     this.updatePearlChests(dt, t);
@@ -3137,36 +3191,14 @@ export class ReefScene extends Phaser.Scene {
     const drawEnvNow = forceRedraw || this.envGfxTimer <= 0;
     const drawFloraNow = forceRedraw || this.floraGfxTimer <= 0;
     if (drawEnvNow) {
-      this.envGfxTimer = fastPerf ? 0.08 : mobile ? 0.05 : 0.032;
+      this.envGfxTimer = fastPerf ? 0.095 : mobile ? 0.056 : 0.032;
     }
     if (drawFloraNow) {
-      this.floraGfxTimer = fastPerf ? 0.095 : mobile ? 0.06 : 0.036;
+      this.floraGfxTimer = fastPerf ? 0.11 : mobile ? 0.068 : 0.036;
     }
 
     if (drawFloraNow) {
       this.updateSeabedCausticsAndFlora(t, beamMult, nightFactor, lowDetail);
-    }
-
-    // Drifting bioluminescent plankton particles (skip work during full daylight!)
-    if (nightFactor > 0.04) {
-      for (let i = 0; i < this.planktonParticles.length; i++) {
-        const p = this.planktonParticles[i];
-        p.dot.x += (p.vx + Math.sin(t * 1.6 + p.phase) * 14) * dt;
-        p.dot.y += p.vy * dt;
-        if (p.dot.y < WATER_SURFACE_Y + 25) {
-          p.dot.y = WORLD_HEIGHT - 40;
-          p.dot.x = Phaser.Math.Between(50, WORLD_WIDTH - 50);
-        }
-        if (p.dot.x < 30) p.dot.x = WORLD_WIDTH - 30;
-        else if (p.dot.x > WORLD_WIDTH - 30) p.dot.x = 30;
-        const twinkle = 0.6 + Math.sin(t * 4.2 + p.phase) * 0.4;
-        p.dot.setVisible(true).setAlpha(nightFactor * 0.95 * twinkle);
-        p.dot.setScale(0.95 + twinkle * 0.55);
-      }
-    } else if (this.planktonParticles.length > 0 && this.planktonParticles[0].dot.visible) {
-      for (let i = 0; i < this.planktonParticles.length; i++) {
-        this.planktonParticles[i].dot.setVisible(false).setAlpha(0);
-      }
     }
 
     if (drawEnvNow) {
@@ -3192,12 +3224,13 @@ export class ReefScene extends Phaser.Scene {
         }
       }
 
-      // Rising hydrothermal vent plumes on Thermal Vent Canyon
-      if (this.thermalPlumeGfx && this.thermalPlumeGfx.visible) {
+      // Rising hydrothermal vent plumes on Thermal Vent Canyon (skip when seabed vents are offscreen!)
+      if (this.thermalPlumeGfx && this.thermalPlumeGfx.visible && view.bottom >= WORLD_HEIGHT - 380) {
         this.thermalPlumeGfx.clear();
         const ventXs = [360, 920, 1460, 1940];
         for (let i = 0; i < ventXs.length; i++) {
           const vx = ventXs[i];
+          if (vx < view.left - 80 || vx > view.right + 80) continue;
           const baseY = WORLD_HEIGHT - 28;
           const sway = Math.sin(t * 2.4 + i) * 18;
           this.thermalPlumeGfx.fillStyle(0xff8438, 0.22);
@@ -3213,7 +3246,7 @@ export class ReefScene extends Phaser.Scene {
         }
       }
 
-      if (this.waveLineGfx.visible) {
+      if (this.waveLineGfx.visible && view.top <= WATER_SURFACE_Y + 32) {
         this.waveLineGfx.clear();
         this.waveLineGfx.lineStyle(6, 0xe6fbff, 0.85);
         this.waveLineGfx.beginPath();
@@ -3852,9 +3885,9 @@ export class ReefScene extends Phaser.Scene {
     const isLevel1 = this.currentLevel.id === 1;
     const baseMaxFish = this.boss ? 6 : this.currentLevel.isBonus ? 13 : isLevel1 ? 16 : 17;
     const maxFish = isFastPerformanceMode()
-      ? Math.min(baseMaxFish, 11)
+      ? Math.min(baseMaxFish, 9)
       : isMobileDevice()
-        ? Math.min(baseMaxFish, 13)
+        ? Math.min(baseMaxFish, 12)
         : baseMaxFish;
     const predatorCount = this.fishes.filter((f) => f.config.predator).length;
 
@@ -4283,7 +4316,7 @@ export class ReefScene extends Phaser.Scene {
         .setDepth(65)
         .setVisible(false);
       const warnImg = this.add
-        .image(x, y - 102, 'fx_wasm_chest_warn')
+        .image(x, y - 102, 'fx_wasm_warn_badge')
         .setDepth(66)
         .setVisible(false);
       const snapRingImg = this.add
@@ -6606,6 +6639,7 @@ export class ReefScene extends Phaser.Scene {
     const view = this.cameras.main.worldView;
     const camCenterX = view.left + view.width * 0.5;
 
+    const fastPerf = isFastPerformanceMode();
     const views = getWasmViews();
     if (views) {
       const wpCount = Math.min(this.whirlpools.length, WASM_MAX_WHIRLPOOLS);
@@ -6652,7 +6686,17 @@ export class ReefScene extends Phaser.Scene {
           f32[fb + 9] = cfg.chaseSpeed;
           f32[fb + 10] = cfg.detectRadius;
           f32[fb + 11] = cfg.loseInterestRadius;
-          f32[fb + 12] = cfg.targetHeightPx;
+          const desiredHeightPx = getRelativeFishTargetHeight(cfg.tier, playerTier, cfg.targetHeightPx);
+          if (Math.abs(f.currentHeightPx - desiredHeightPx) > 0.25) {
+            f.currentHeightPx = Phaser.Math.Linear(
+              f.currentHeightPx,
+              desiredHeightPx,
+              1 - Math.exp(-7.5 * dt)
+            );
+            f.baseScale = f.currentHeightPx / Math.max(64, cfg.opaqueHeightPx);
+          }
+
+          f32[fb + 12] = f.currentHeightPx;
           f32[fb + 13] = f.kinematics.swimPhase;
           f32[fb + 14] = f.kinematics.smoothAngle;
           f32[fb + 15] = f.kinematics.prevVx;
@@ -6712,19 +6756,12 @@ export class ReefScene extends Phaser.Scene {
               f.chasing = true;
               if (!f.alertIcon) {
                 f.alertIcon = this.add
-                  .text(obj.x, obj.y - cfg.targetHeightPx * 0.72, '!', {
-                    fontFamily: 'LilitaOne, sans-serif',
-                    fontSize: '34px',
-                    color: '#FF5A72',
-                    stroke: '#0B2340',
-                    strokeThickness: 7,
-                  })
+                  .image(obj.x, obj.y - f.currentHeightPx * 0.72, 'ui_alert_bang')
                   .setOrigin(0.5)
-                  .setResolution(getGameDpr())
                   .setDepth(135);
                 this.tweens.add({
                   targets: f.alertIcon,
-                  scale: { from: 0.4, to: 1.15 },
+                  scale: { from: 0.4, to: 1.05 },
                   duration: 180,
                   ease: 'Back.easeOut',
                 });
@@ -6738,37 +6775,71 @@ export class ReefScene extends Phaser.Scene {
             }
           }
 
-          if (f.rig) {
-            f.rig.applyAnimation(
-              f.dir,
-              f32[fb + 18],
-              f32[fb + 19],
-              f32[fb + 20],
-              f32[fb + 21],
-              f32[fb + 22],
-              f32[fb + 23],
-              f32[fb + 24],
-              f32[fb + 25],
-              cfg.predator,
-              this.nightFactor,
-              dt
-            );
-          } else if (f.sprite) {
-            f.sprite.setFlipX(f.dir < 0);
-            f.sprite.setAngle(f32[fb + 18]);
-            f.sprite.setScale(f.baseScale * f32[fb + 19], f.baseScale * f32[fb + 20]);
-            if (!f.fleeing && cfg.animKey && f.sprite.anims.isPlaying) {
-              f.sprite.anims.timeScale = f32[fb + 26];
+          const cullPad = Math.max(200, f.currentHeightPx * 1.5);
+          const onScreen =
+            obj.x >= view.left - cullPad &&
+            obj.x <= view.right + cullPad &&
+            obj.y >= view.top - cullPad &&
+            obj.y <= view.bottom + cullPad;
+          if (obj.visible !== onScreen) {
+            obj.setVisible(onScreen);
+          }
+
+          if (onScreen) {
+            if (f.rig) {
+              f.rig.applyAnimation(
+                f.dir,
+                f32[fb + 18],
+                f32[fb + 19],
+                f32[fb + 20],
+                f32[fb + 21],
+                f32[fb + 22],
+                f32[fb + 23],
+                f32[fb + 24],
+                f32[fb + 25],
+                cfg.predator,
+                this.nightFactor,
+                dt
+              );
+            } else if (f.spriteRig) {
+              const speedRatio = Math.min(
+                1.8,
+                Math.hypot(f.vx, f.vy) / Math.max(1, cfg.speedMax)
+              );
+              f.spriteRig.applyAnimation(
+                f.dir,
+                f.baseScale,
+                {
+                  angleDeg: f32[fb + 18],
+                  scaleMultX: f32[fb + 19],
+                  scaleMultY: f32[fb + 20],
+                  jawOpen: f32[fb + 25],
+                  swimPhase: f32[fb + 13],
+                  speedRatio,
+                },
+                dt,
+                cfg.predator,
+                onScreen,
+                fastPerf
+              );
+            } else if (f.sprite) {
+              f.sprite.setFlipX(f.dir < 0);
+              f.sprite.setAngle(f32[fb + 18]);
+              f.sprite.setScale(f.baseScale * f32[fb + 19], f.baseScale * f32[fb + 20]);
+              if (!f.fleeing && cfg.animKey && f.sprite.anims.isPlaying) {
+                f.sprite.anims.timeScale = f32[fb + 26];
+              }
             }
           }
 
           if (f.alertIcon) {
-            f.alertIcon.setPosition(obj.x, obj.y - cfg.targetHeightPx * 0.68);
+            f.alertIcon.setPosition(obj.x, obj.y - f.currentHeightPx * 0.68);
           }
 
           if ((outFlags & 2) !== 0) {
             f.alertIcon?.destroy();
             if (f.rig) f.rig.destroy();
+            else if (f.spriteRig) f.spriteRig.destroy();
             else f.sprite?.destroy();
             this.fishes.splice(idx, 1);
             removed++;
@@ -6820,27 +6891,37 @@ export class ReefScene extends Phaser.Scene {
           maxSpeed: 560,
           dashing: true,
         });
-        if (f.rig) {
-          f.rig.applyAnimation(
-            f.dir,
-            kin.angleDeg,
-            kin.scaleMultX,
-            kin.scaleMultY,
-            kin.tailAngleDeg,
-            kin.tailSquashX,
-            kin.dorsalAngleDeg,
-            kin.pectoralAngleDeg,
-            0,
-            cfg.predator,
-            this.nightFactor,
-            dt
-          );
-        } else if (f.spriteRig) {
-          f.spriteRig.applyAnimation(f.dir, f.baseScale, kin, dt, cfg.predator);
-        } else if (f.sprite) {
-          f.sprite.setFlipX(f.dir < 0);
-          f.sprite.setAngle(kin.angleDeg);
-          f.sprite.setScale(f.baseScale * kin.scaleMultX, f.baseScale * kin.scaleMultY);
+        const cullPad = Math.max(200, cfg.targetHeightPx * 1.5);
+        const onScreen =
+          obj.x >= view.left - cullPad &&
+          obj.x <= view.right + cullPad &&
+          obj.y >= view.top - cullPad &&
+          obj.y <= view.bottom + cullPad;
+        if (obj.visible !== onScreen) obj.setVisible(onScreen);
+
+        if (onScreen) {
+          if (f.rig) {
+            f.rig.applyAnimation(
+              f.dir,
+              kin.angleDeg,
+              kin.scaleMultX,
+              kin.scaleMultY,
+              kin.tailAngleDeg,
+              kin.tailSquashX,
+              kin.dorsalAngleDeg,
+              kin.pectoralAngleDeg,
+              0,
+              cfg.predator,
+              this.nightFactor,
+              dt
+            );
+          } else if (f.spriteRig) {
+            f.spriteRig.applyAnimation(f.dir, f.baseScale, kin, dt, cfg.predator, onScreen, fastPerf);
+          } else if (f.sprite) {
+            f.sprite.setFlipX(f.dir < 0);
+            f.sprite.setAngle(kin.angleDeg);
+            f.sprite.setScale(f.baseScale * kin.scaleMultX, f.baseScale * kin.scaleMultY);
+          }
         }
         if (obj.x < view.left - 240 || obj.x > view.right + 240) {
           f.alertIcon?.destroy();
@@ -6908,19 +6989,12 @@ export class ReefScene extends Phaser.Scene {
         f.vy = Phaser.Math.Linear(f.vy, targetVy, turnLerp);
         if (!f.alertIcon) {
           f.alertIcon = this.add
-            .text(obj.x, obj.y - f.currentHeightPx * 0.72, '!', {
-              fontFamily: 'LilitaOne, sans-serif',
-              fontSize: '34px',
-              color: '#FF5A72',
-              stroke: '#0B2340',
-              strokeThickness: 7,
-            })
+            .image(obj.x, obj.y - f.currentHeightPx * 0.72, 'ui_alert_bang')
             .setOrigin(0.5)
-            .setResolution(getGameDpr())
             .setDepth(135);
           this.tweens.add({
             targets: f.alertIcon,
-            scale: { from: 0.4, to: 1.15 },
+            scale: { from: 0.4, to: 1.05 },
             duration: 180,
             ease: 'Back.easeOut',
           });
@@ -7009,29 +7083,39 @@ export class ReefScene extends Phaser.Scene {
         f.baseScale = f.currentHeightPx / Math.max(64, cfg.opaqueHeightPx);
       }
 
-      if (f.rig) {
-        f.rig.applyAnimation(
-          f.dir,
-          kin.angleDeg,
-          kin.scaleMultX,
-          kin.scaleMultY,
-          kin.tailAngleDeg,
-          kin.tailSquashX,
-          kin.dorsalAngleDeg,
-          kin.pectoralAngleDeg,
-          kin.jawOpen,
-          cfg.predator,
-          this.nightFactor,
-          dt
-        );
-      } else if (f.spriteRig) {
-        f.spriteRig.applyAnimation(f.dir, f.baseScale, kin, dt, cfg.predator);
-      } else if (f.sprite) {
-        f.sprite.setFlipX(f.dir < 0);
-        f.sprite.setAngle(kin.angleDeg);
-        f.sprite.setScale(f.baseScale * kin.scaleMultX, f.baseScale * kin.scaleMultY);
-        if (cfg.animKey && f.sprite.anims.isPlaying) {
-          f.sprite.anims.timeScale = Phaser.Math.Clamp(0.8 + speed / 210, 0.8, 1.75);
+      const cullPad = Math.max(200, cfg.targetHeightPx * 1.5);
+      const onScreen =
+        obj.x >= view.left - cullPad &&
+        obj.x <= view.right + cullPad &&
+        obj.y >= view.top - cullPad &&
+        obj.y <= view.bottom + cullPad;
+      if (obj.visible !== onScreen) obj.setVisible(onScreen);
+
+      if (onScreen) {
+        if (f.rig) {
+          f.rig.applyAnimation(
+            f.dir,
+            kin.angleDeg,
+            kin.scaleMultX,
+            kin.scaleMultY,
+            kin.tailAngleDeg,
+            kin.tailSquashX,
+            kin.dorsalAngleDeg,
+            kin.pectoralAngleDeg,
+            kin.jawOpen,
+            cfg.predator,
+            this.nightFactor,
+            dt
+          );
+        } else if (f.spriteRig) {
+          f.spriteRig.applyAnimation(f.dir, f.baseScale, kin, dt, cfg.predator, onScreen, fastPerf);
+        } else if (f.sprite) {
+          f.sprite.setFlipX(f.dir < 0);
+          f.sprite.setAngle(kin.angleDeg);
+          f.sprite.setScale(f.baseScale * kin.scaleMultX, f.baseScale * kin.scaleMultY);
+          if (cfg.animKey && f.sprite.anims.isPlaying) {
+            f.sprite.anims.timeScale = Phaser.Math.Clamp(0.8 + speed / 210, 0.8, 1.75);
+          }
         }
       }
 
@@ -7348,7 +7432,12 @@ export class ReefScene extends Phaser.Scene {
   }
 
   private spawnBiteVfx(x: number, y: number, points: number, mult: number, color: string): void {
-    const sparkCount = mult >= 4 ? 9 : 6;
+    const baseCount = mult >= 4 ? 9 : 6;
+    const sparkCount = isFastPerformanceMode()
+      ? 3
+      : isMobileDevice()
+        ? Math.min(4, baseCount)
+        : baseCount;
     for (let i = 0; i < sparkCount; i++) {
       const a = (i / sparkCount) * Math.PI * 2 + Math.random() * 0.4;
       const spark = this.add.image(x, y, 'fx_spark').setScale(0.42).setDepth(140);
@@ -7371,6 +7460,12 @@ export class ReefScene extends Phaser.Scene {
   }
 
   private spawnScorePopup(x: number, y: number, label: string, color: string, sizePx: number): void {
+    const mobile = isMobileDevice();
+    if (this.activeScorePopups >= (isFastPerformanceMode() ? 5 : mobile ? 7 : 12)) {
+      return;
+    }
+    this.activeScorePopups += 1;
+    const res = mobile ? Math.min(1.25, getGameDpr()) : getGameDpr();
     const popup = this.add
       .text(x, y - 14, label, {
         fontFamily: 'LilitaOne, sans-serif',
@@ -7381,7 +7476,7 @@ export class ReefScene extends Phaser.Scene {
       })
       .setOrigin(0.5)
       .setScale(0.6)
-      .setResolution(getGameDpr())
+      .setResolution(res)
       .setDepth(160);
 
     this.tweens.add({
@@ -7391,12 +7486,20 @@ export class ReefScene extends Phaser.Scene {
       alpha: 0,
       duration: 720,
       ease: 'Cubic.easeOut',
-      onComplete: () => popup.destroy(),
+      onComplete: () => {
+        this.activeScorePopups = Math.max(0, this.activeScorePopups - 1);
+        popup.destroy();
+      },
     });
   }
 
   private spawnBubbleBurst(x: number, y: number, count: number, tintHex: number): void {
-    for (let i = 0; i < count; i++) {
+    const scaledCount = isFastPerformanceMode()
+      ? Math.min(count, 4)
+      : isMobileDevice()
+        ? Math.min(count, Math.max(3, Math.ceil(count * 0.55)))
+        : count;
+    for (let i = 0; i < scaledCount; i++) {
       const a = Math.random() * Math.PI * 2;
       const dist = Phaser.Math.Between(28, 92);
       const b = this.add

@@ -17,9 +17,9 @@ export const SEABED_MARGIN = 90;
 
 export const MAX_LIVES = 3;
 
-export const PLAYER_BASE_OPAQUE_H = 228;
-export const PLAYER_BASE_OPAQUE_W = 306;
-export const PLAYER_MEGAJAW_SCALE_RATIO = 228 / 321;
+export const PLAYER_BASE_OPAQUE_H = 312;
+export const PLAYER_BASE_OPAQUE_W = 364;
+export const PLAYER_MEGAJAW_SCALE_RATIO = 312 / 462;
 export const PLAYER_BASE_SPEED = 435;
 export const PLAYER_DASH_SPEED = 870;
 export const PLAYER_DASH_DURATION = 0.26;
@@ -49,7 +49,7 @@ export const SIZE_TIERS: SizeTierConfig[] = [
     tier: 0,
     name: 'SMALL',
     threshold: 0,
-    targetHeightPx: 56,
+    targetHeightPx: 52,
     speedMultiplier: 1.0,
     color: '#4EE1FF',
   },
@@ -57,7 +57,7 @@ export const SIZE_TIERS: SizeTierConfig[] = [
     tier: 1,
     name: 'MEDIUM',
     threshold: 85,
-    targetHeightPx: 86,
+    targetHeightPx: 80,
     speedMultiplier: 1.04,
     color: '#FFE047',
   },
@@ -65,7 +65,7 @@ export const SIZE_TIERS: SizeTierConfig[] = [
     tier: 2,
     name: 'LARGE',
     threshold: 220,
-    targetHeightPx: 122,
+    targetHeightPx: 114,
     speedMultiplier: 1.08,
     color: '#FF9838',
   },
@@ -73,7 +73,7 @@ export const SIZE_TIERS: SizeTierConfig[] = [
     tier: 3,
     name: 'MEGA',
     threshold: 420,
-    targetHeightPx: 166,
+    targetHeightPx: 154,
     speedMultiplier: 1.12,
     color: '#FF4B7D',
   },
@@ -143,7 +143,7 @@ export const FISH_SPECIES: Record<FishKind, FishSpeciesConfig> = {
     score: 15,
     growth: 5,
     targetHeightPx: 28,
-    opaqueHeightPx: 205,
+    opaqueHeightPx: 224,
     opaqueWidthPx: 241,
     speedMin: 95,
     speedMax: 160,
@@ -183,8 +183,8 @@ export const FISH_SPECIES: Record<FishKind, FishSpeciesConfig> = {
     score: 30,
     growth: 9,
     targetHeightPx: 66,
-    opaqueHeightPx: 203,
-    opaqueWidthPx: 274,
+    opaqueHeightPx: 274,
+    opaqueWidthPx: 320,
     speedMin: 105,
     speedMax: 170,
     chaseSpeed: 0,
@@ -263,8 +263,8 @@ export const FISH_SPECIES: Record<FishKind, FishSpeciesConfig> = {
     score: 55,
     growth: 13,
     targetHeightPx: 102,
-    opaqueHeightPx: 200,
-    opaqueWidthPx: 264,
+    opaqueHeightPx: 279,
+    opaqueWidthPx: 320,
     speedMin: 115,
     speedMax: 180,
     chaseSpeed: 0,

@@ -119,8 +119,135 @@ To eliminate this overhead:
 - Pre-allocated Float32Array and Uint32Array views over the WASM linear memory:
   - `pearlsF32`, `pearlsU32`
   - `clamsF32`, `clamsU32`
-  - `chestsF32`, `chestsU32`
+  - `chestsF32`, `clamsU32` (plus `chestsU32`)
   - `playerStateF32`, `playerOutKinF32`
   - `bossStateF32`
   - `rasterU8`
 - Provides seamless fallbacks to pure TypeScript simulation if WebAssembly is unsupported in the client browser.
+
+---
+
+## 8. Pillowfort Storage Iframe Auto-Save Fix (`index.html` & `src/platform.ts`)
+
+- **Root Cause**: `https://www.gstatic.com/pillowfort/storage/v1.js` assumes that any time `window.parent !== window` (the game is running in an `<iframe>`), the parent must be the official Pillowfort game platform. When embedded in non-Pillowfort iframes (such as the Google AI Studio preview environment, local test harnesses, or third-party web embeds), the library unconditionally dispatches `postMessage` requests to `window.parent` and sets a 15-second timer. Because the host does not listen for `pillowfort-storage-request`, `setBatch` timed out every 12 seconds, emitting `[Pillowfort Storage] Auto-save failed: Error: Storage request timed out: setBatch`.
+- **Solution**:
+  1. **Self-Healing Pillowfort Driver (`index.html`)**: Injected a compliant, self-healing Pillowfort Storage v1 driver before `v1.js` loads. On startup, it performs a lightweight 450ms handshake probe to `window.parent`. If the parent does not acknowledge Pillowfort storage messages, it gracefully flags `isPillowfortHost = false` and handles all persistence locally via `localStorage` (and in-memory fallback), eliminating all hanging `postMessage` calls and timeouts.
+  2. **Dual-Layer Persistence (`src/platform.ts`)**:
+     - `persistSaveData()` writes synchronously to local storage before dispatching to `storage.set()`.
+     - `loadSaveData()` checks `storage.get()` with an 800ms race guard and falls back cleanly to local storage.
+     - `registerAutoSave()` runs interval, `visibilitychange`, and `pagehide` flushing independently while isolating host auto-save calls, preserving all v4 save fields (`schemaVersion: 8`, `fishName`, `dailyCompletedDate`, `dailyBestScore`, `endlessHighScore`, `endlessBestWave`).
+
+---
+
+## 9. Git Pull & Sync (`CHAOTIC-RAY/Chomp-Frenzy` v4 + Rust WASM Merge Tree)
+
+Synced workspace cleanly from `https://github.com/CHAOTIC-RAY/Chomp-Frenzy.git` (`main` at `7a0f421`), integrating all v4 game content alongside the Rust WASM engine and mobile/touch optimizations:
+- **New Game Modes & Overlays**:
+  - `src/gameModes.ts`: Added Daily Challenge mode (`DAILY_LEVEL_ID = 900`) with seeded daily modifiers (`getDailyChallenge`) and Endless Survival wave progression (`ENDLESS_LEVEL_ID = 901`).
+  - `src/scenes/DailyChallengeOverlay.ts`: Interactive Daily Challenge briefing, streak/completion tracking, and launch UI.
+  - `src/scenes/GuideOverlay.ts`: Tabbed in-game Field Guide covering Controls & Growth, Powerups, Hazards, and Modes.
+- **Expanded World, Visuals & Mesh Rigging**:
+  - Added 19 new raster fish sprites (`fish_bannerfish.png` through `fish_wrasse.png`), `coastal_swooper.png`, `mermaid_majestic.png`, and new map backgrounds (`map_citadel.png`, `map_crystal.png`), plus updated `barracuda` and `shark` sheets.
+  - Replaced legacy `src/pelicanPainter.ts` with `src/coastalSwooper.ts` (`CoastalSwooperVisual`) for aerial sky-breach hazards.
+  - Added `src/playerSkinPainter.ts` for rich customizable player skin visuals and fish naming (`DEFAULT_FISH_NAME`, `sanitizeFishName`, `applyFishName`).
+  - Enhanced `src/fishRig.ts` with `RiggedSpriteFish` (12-segment Phaser 4 Rope skeletal swim mesh with style-tuned waves for serpentine, glide, puffer, seahorse, octopus, and standard swimmers) and `SHARED_ATLAS_KEY = 'rig_fish_shared_atlas_v7'`.
+  - Updated `src/config.ts`, `src/storyCampaign.ts`, `src/fishCatalog.ts`, `src/fishPainter.ts`, `src/mermaidPainter.ts`, `src/audio.ts`, `src/types.ts`, and all scenes (`BootScene`, `HudOverlay`, `ReefScene`, `EvolutionOverlay`, `FishDexOverlay`, `ShopOverlay`, `StoryCutsceneOverlay`) with the synced v4 + Rust WASM implementation while keeping the Pillowfort Storage iframe auto-save fix intact.
+- **Post-Sync Stability Fixes**:
+  - `src/fishRig.ts`: Populated `swimPhase` and `speedRatio` on the WASM kinematics return path in `stepSwimKinematics()` so `RiggedSpriteFish.applyAnimation()` receives valid wave and speed ratios.
+  - `src/scenes/HudOverlay.ts`: Removed duplicate trailing `storyBarBg` / `storyBarContainer` statements in `layoutMapUI()` that referenced out-of-scope `storyBarH` and `storyFit` variables, preventing a `ReferenceError` during map layout.
+
+---
+
+## 10. Deep Mobile Optimization Pass
+
+Targeted elimination of remaining CPU, WebGL draw-call, VRAM, and texture-upload bottlenecks on mobile and lower-end devices without degrading visual clarity or gameplay responsiveness:
+
+### 10.1 Fish Mesh Rigging & Lookup Tables (`src/fishRig.ts`)
+- **Fast-Mode WebGL-Batchable Sprite Path (`useSimpleSprite`)**:
+  - Added `useSimpleSprite` and `mobileDevice` options to `RiggedSpriteFish`. When `isFastPerformanceMode()` is active, fish render as `Phaser.GameObjects.Image` instead of `Phaser.GameObjects.Rope`, allowing Phaser's multi-texture WebGL batcher to merge fish draw calls and completely eliminating per-fish vertex buffer re-uploads.
+  - Lightweight swim motion is preserved via kinematic squash/stretch, breathing pulse, chomp pop, and dynamic swim angle.
+- **Reduced Mobile Mesh Density**:
+  - When `Rope` skeletal deformation is active on mobile devices (`mobileDevice = true`), reduced `segCount` from `12` to `7`, cutting rope vertices and triangles by ~45%.
+- **Precomputed Spine Lookup Tables (LUTs)**:
+  - Computed `baseXs`, `invUs`, `tailWeights`, `midBells`, `tailFracs`, and `headFracs` as `Float32Array` buffers once in the `RiggedSpriteFish` constructor, eliminating per-vertex `Math.pow()` and `Math.sin()` transcendental math calls inside `applyAnimation()`.
+- **Offscreen Skip & Staggered Rope Uploads**:
+  - Added an `isOnScreen` parameter to `applyAnimation()` so offscreen fish skip vertex deformation and buffer uploads completely.
+  - Added staggered `rope.setDirty()` throttling (`0.032s` / ~30Hz on mobile, `0.05s` / 20Hz in fast mode) while continuing to interpolate `x`, `y`, `rotation`, and `scale` smoothly at full frame rate.
+
+### 10.2 Scene Render Loops, Culling & WASM Bug Fixes (`src/scenes/ReefScene.ts`)
+- **WASM `spriteRig` Wiring & Leak Fix (`updateNpcFish`)**:
+  - Wired the missing `f.spriteRig.applyAnimation(...)` call into the WASM `step_npc_batch` branch so v4 sprite-rigged fish animate properly when simulated by Rust WASM.
+  - Fixed a memory/mesh leak in the WASM offscreen cull path (`outFlags & 2`) by calling `f.spriteRig.destroy()`.
+- **Viewport Culling for NPC Fish**:
+  - Computed padded camera visibility bounds (`Math.max(200, cfg.targetHeightPx * 1.5)`) in both WASM and JS `updateNpcFish` paths; offscreen NPCs toggle `visible = false` and skip `applyAnimation()` and `Rope.setDirty()` vertex uploads.
+- **Duplicate Plankton Loop Removal (`updateEnvironment`)**:
+  - Removed a redundant inline JS plankton particle loop that was executing alongside `wasmStepPlankton` on the exact same frame.
+- **Offscreen Water Surface & Thermal Vent Culling (`updateEnvironment`)**:
+  - Skipped `waveLineGfx` surface polygon tessellation whenever `view.top > WATER_SURFACE_Y + 32` (when underwater below the surface).
+  - Culled `thermalPlumeGfx` draws when `view.bottom < WORLD_HEIGHT - 380` and per-vent horizontal viewport bounds.
+  - Tuned redraw intervals (`envGfxTimer`: `0.095s` fast / `0.056s` mobile; `floraGfxTimer`: `0.11s` fast / `0.068s` mobile) and bumped both timers during frame spikes in the adaptive governor.
+- **Pre-Baked Alert Icon & Chest Warning Texture Fixes**:
+  - Replaced dynamic `this.add.text(..., '!')` alert indicator creation (which forced Canvas2D text rasterization and GPU uploads mid-chase) with pre-baked `'ui_alert_bang'` `Phaser.GameObjects.Image` instances (`BootScene.ts`).
+  - Fixed a mismatched texture key in `spawnPearlChests()` (`'fx_wasm_chest_warn'` → `'fx_wasm_warn_badge'`) to match `src/wasmEngine.ts`.
+- **Dead-Weight Procedural Atlas Removal (`prewarmBiomeAtlas`)**:
+  - Removed the unused `prewarmFishAtlasEntries()` call (and import) from `prewarmBiomeAtlas()`, eliminating 12 synchronous offscreen Canvas2D fish renders and a 4–16 MB `SHARED_ATLAS_KEY` GPU upload on every level start.
+- **Fast `preRenderHandler` & Throttled Evo VFX**:
+  - Added an early `if (!obj.data)` guard in `preRenderHandler` before inspecting `obj.data.list`, avoiding two `.getData()` lookups on every active display object per frame.
+  - Throttled `updatePlayerEvoVisuals()` canvas redraws (`0.042s` fast mode / `0.03s` mobile) and reset `evoFxTimer` in `clearDynamicEntities()`.
+- **Mobile Entity, VFX & Score Popup Caps + Faster Adaptive Governor**:
+  - Tightened mobile/fast-mode spawn caps (`maxFish` capped at `9` fast / `12` mobile) and initial tier counts in `seedInitialFish()` / `updateSpawners()`.
+  - Scaled down spark/bubble burst particle counts (`spawnBiteVfx`, `spawnBubbleBurst`), added an `activeScorePopups` concurrency cap (`5` fast / `7` mobile / `12` desktop, reset in `clearDynamicEntities()`), and capped mobile popup text resolution at `Math.min(1.25, getGameDpr())`.
+  - Tuned the adaptive low-performance governor in `update()` to trigger faster (`deltaMs > 26` for `24` frames instead of `30ms` / `45` frames).
+
+### 10.3 Player Skin Painter, Map VRAM & WebGL Config (`src/playerSkinPainter.ts`, `src/scenes/HudOverlay.ts`, `src/scenes/BootScene.ts`, `src/main.ts`)
+- **Player Skin Scratch Canvas Reuse & Compact Mobile Frames (`src/playerSkinPainter.ts`)**:
+  - Added module-level reusable scratch canvases (`skinScratchOff` configured with `{ willReadFrequently: true }` and `skinScratchOutline`) via `getSkinScratchCanvases(w, h)` so `paintIntegratedSkinFrame()` stops allocating 42 DOM `<canvas>` elements and avoids GPU-to-CPU pixel readback stalls per skin.
+  - Added `compactSize` support in `ensurePlayerSkinAssets()` (`192×192` frames with `frameScaleMult = 512 / 192` and `v2_192` cache keys on mobile/fast mode, reducing pixel count by ~44%).
+- **Lazy Chapter Map Loading (`src/scenes/HudOverlay.ts`)**:
+  - Updated `preloadAllMapBackgrounds()` on mobile and fast mode to preload only the active chapter (`this.activeMapId`) and the next chapter (`Math.min(12, this.activeMapId + 1)`) rather than eagerly downloading and keeping all 12 `2048×1024` chapter maps (~100 MB VRAM) resident in GPU memory.
+- **Pre-Baked Alert Texture (`src/scenes/BootScene.ts`)**:
+  - Pre-rendered `'ui_alert_bang'` (`48×56` CanvasTexture) once during `createProceduralTextures()`.
+- **Mobile DPR, Pixel Rounding & WebGL Batching (`src/main.ts`)**:
+  - Lowered mobile `'auto'` DPR cap in `getGameDpr()` from `1.4` to `1.25` (and `1.0` on low-end / `adaptiveLowPerf`), cutting fragment shader fill rate by ~20%.
+  - Enabled `roundPixels: fastMode` and lowered mobile WebGL batch buffer sizing (`batchSize: mobile ? 2048 : 4096`).
+
+---
+
+## 11. Portrait/DPR UI Layout Fixes & Player Visual-to-Hitbox Scale Calibration
+
+Targeted fixes for mobile portrait UI scaling/overlaps, camera zoom preservation, missing chest FX fallback, and aligning Pip's rendered sprite dimensions with its true eating/collision size:
+
+### 11.1 Map Screen DPR Transitions & Portrait Map Spacing (`src/scenes/HudOverlay.ts`)
+- **DPR Sync on Transitions**:
+  - Imported and used `getGameDpr()` in the `HudOverlay` constructor so initial layout matches `main.ts` DPR rules.
+  - Fixed `playTitleToMapTransition()`, which previously hardcoded `startScale = 1.08` and tweened `mapContainer` scale back to `1` instead of `this.currentDpr` (shrinking the entire Adventure Map into the top-left corner on `DPR > 1` mobile screens). Now scales symmetrically relative to `this.currentDpr` (`baseDpr * 1.08` → `baseDpr`).
+  - Fixed `playMapDiveTransition()` to compute `zoomScale = baseDpr * 1.62`, position expanding splash rings in physical canvas coordinates (`tx * baseDpr, ty * baseDpr`), include `mapSetBtn` in fade-out chrome targets and `setMapChromeAlpha()`, and restore `mapContainer.setScale(this.currentDpr)` on completion.
+- **Portrait Map Banner & Non-Overlapping Stage / Branch Bonus Nodes (`layoutMap`)**:
+  - Compacted portrait `mapChapterBanner` (`11.5px` font, tighter word wrap) and increased `marginTop` clearance (`46 * nodeScale + 8`) plus tuned portrait `nodeScale` (`Math.min(0.88, Math.max(0.68, Math.min(width / 440, usableH / 560)))`) so the chapter summary no longer touches Stage 1's stars or `BOSS` tag.
+  - Added decorative micro-bead exclusion within `30 * nodeScale` of stage centers so path dots don't clutter stage rings.
+  - Replaced the naive portrait branch-bonus placement (`parentNormX < 0.5 ? 0.8 : 0.2`) with a candidate spatial clearance resolver that respects `spec.portraitSide` and maximizes minimum distance from all main stage nodes and previously placed bonus nodes—preventing bonus nodes from stacking on top of each other or stage circles across Maps 1–12.
+
+### 11.2 Portrait In-Game HUD, Tutorial Clearance & Level-Start Zoom (`src/scenes/HudOverlay.ts`, `src/scenes/ReefScene.ts`)
+- **Portrait Boss HP Bar & Row-2 Spacing (`src/scenes/HudOverlay.ts`)**:
+  - Moved portrait `bossBarContainer` out of `width * 0.5` (where it collided with `growthGroup`) into the open slot right of `growthGroup` (`growthRight + 6 .. width - pPad`), and raised `row2Scale` cap to `0.60`.
+- **Pearl Compartment Centering (`src/scenes/HudOverlay.ts`)**:
+  - Centered `hudPearlIcon` and `hudPearlText` at `x = 135` inside the `104..166` Score plate Pearl compartment.
+- **Tutorial Banner Touch-Control Clearance (`src/scenes/HudOverlay.ts`)**:
+  - Raised portrait `getTutorialLayout()` vertical anchor from `Math.max(115, height - 162)` to `Math.max(148, height - 196)` so the bottom tutorial plank sits cleanly above both the virtual joystick and Dash button.
+- **Preserve Mobile & User Camera Zoom on Level Start (`src/scenes/ReefScene.ts`)**:
+  - Updated `beginActiveGameplay()` to capture `const targetZoom = this.cameras.main.zoom` computed by `applyGameplayCameraZoom()`, start the dive-in settle at `targetZoom * 1.14`, and tween to `targetZoom` rather than overwriting with `1.14 → 1.0`.
+
+### 11.3 Player Visual Size vs Eatable Size & WASM Dynamic Scaling (`src/config.ts`, `src/scenes/ReefScene.ts`, `src/wasmEngine.ts`)
+- **Calibrated True Opaque Pixel Bounding Boxes (`src/config.ts`)**:
+  - Updated `PLAYER_BASE_OPAQUE_H` (`228 → 312`), `PLAYER_BASE_OPAQUE_W` (`306 → 364`), and `PLAYER_MEGAJAW_SCALE_RATIO` (`228 / 321 → 312 / 462`) to match the measured non-transparent sprite bounds (`364×312` on `player_swim_8x4.png`, `431×462` on `player_megajaw.png`), eliminating the ~`1.37×` (`~1.87×` area) visual oversizing that made Pip look larger than its actual collision/eatable tier.
+  - Refined `SIZE_TIERS` `targetHeightPx` to `[52, 80, 114, 154]` so Pip's visual body aligns 1:1 with `playerRad` and remains unmistakably smaller than `+1` tier threats.
+  - Corrected measured `opaqueHeightPx` / `opaqueWidthPx` on `minnow` (`205 → 224`), `clownfish` (`203 → 274`, width `274 → 320`), and `angelfish` (`200 → 279`, width `264 → 320`).
+- **WASM NPC Dynamic Tier Rescaling & Hitbox Sync (`src/scenes/ReefScene.ts`)**:
+  - Updated the `step_npc_batch` WASM loop in `updateNpcFish()` to smoothly interpolate `f.currentHeightPx` and `f.baseScale` via `getRelativeFishTargetHeight()` as the player grows tiers (matching the JS path), pass `f.currentHeightPx` instead of static `cfg.targetHeightPx` into `f32[fb + 12]` for WASM `fish_rad` collision checks, and use `f.currentHeightPx` for viewport culling and chase alert icon offsets.
+- **Defensive FX Texture Fallback (`src/wasmEngine.ts`)**:
+  - Added `createFallbackFxTexture()` inside `wasmEnsureFxTextures()` to guarantee every `fx_wasm_*` texture key (including `'fx_wasm_warn_badge'`, pearls, shield bubble, and glow) is generated via Canvas2D if WASM rasterization is unavailable or delayed, preventing `__MISSING` square artifacts on pearl chests.
+
+### 11.4 Git Hygiene & Diff Reduction (`.gitignore`)
+- Added `rust/chomp_engine/target/`, `.aistudio/`, and `public/assets/aistudio/` to `.gitignore` so Rust build artifacts, editor internals, and chat screenshot uploads do not pollute Git status or cause "too many changes" errors when syncing with GitHub.
+
+

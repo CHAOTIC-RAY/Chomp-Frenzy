@@ -48,6 +48,307 @@
       touch-action: none;
     }
   </style>
+  <script>
+    // Robust Pillowfort Storage driver: supports both Pillowfort host platform and non-Pillowfort iframe embeds (e.g. AI Studio preview)
+    (function() {
+      var storageKeyPrefix = "pillowfort:storage:v1:" + (window.location && window.location.pathname || "default");
+      var memStore = {};
+      var pendingRequests = {};
+      var autoSaveListeners = [];
+      var isPillowfortHost = null;
+      var hasParent = false;
+      try {
+        hasParent = !!(window.parent && window.parent !== window);
+      } catch (e) {
+        hasParent = false;
+      }
+
+      function clone(val) {
+        return val === undefined ? null : JSON.parse(JSON.stringify(val));
+      }
+
+      function readLocal() {
+        try {
+          var raw = window.localStorage.getItem(storageKeyPrefix);
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+              memStore = parsed;
+            }
+          }
+        } catch (e) {}
+        return memStore;
+      }
+
+      function writeLocal(data) {
+        memStore = data;
+        try {
+          window.localStorage.setItem(storageKeyPrefix, JSON.stringify(data));
+        } catch (e) {}
+      }
+
+      readLocal();
+
+      window.addEventListener("message", function(e) {
+        if (!e.data || e.source !== window.parent) return;
+        if (e.data.type === "pillowfort-storage-response" && e.data.requestId) {
+          isPillowfortHost = true;
+          var req = pendingRequests[e.data.requestId];
+          if (req) {
+            clearTimeout(req.timer);
+            delete pendingRequests[e.data.requestId];
+            if (e.data.error) req.reject(new Error(e.data.error));
+            else req.resolve(e.data.result);
+          }
+        } else if (e.data.type === "pillowfort-storage-event" && (e.data.event === "flushAutoSave" || e.data.event === "triggerAutoSave")) {
+          flushAutoSave(e.data.reason || "parent", true);
+        }
+      });
+
+      if (hasParent) {
+        try {
+          var probeId = "pf-probe-" + Date.now();
+          var probeTimer = setTimeout(function() {
+            if (isPillowfortHost === null) {
+              isPillowfortHost = false;
+            }
+            delete pendingRequests[probeId];
+          }, 450);
+
+          pendingRequests[probeId] = {
+            resolve: function() { isPillowfortHost = true; },
+            reject: function() { isPillowfortHost = false; },
+            timer: probeTimer
+          };
+
+          window.parent.postMessage({
+            type: "pillowfort-storage-request",
+            requestId: probeId,
+            action: "keys",
+            payload: {}
+          }, "*");
+        } catch (e) {
+          isPillowfortHost = false;
+        }
+      } else {
+        isPillowfortHost = false;
+      }
+
+      function sendHostRequest(action, payload) {
+        if (isPillowfortHost === false || !hasParent) {
+          return executeLocal(action, payload);
+        }
+
+        return new Promise(function(resolve, reject) {
+          var reqId = "st-" + Date.now() + "-" + Math.random().toString(36).slice(2);
+          var timer = setTimeout(function() {
+            delete pendingRequests[reqId];
+            isPillowfortHost = false;
+            executeLocal(action, payload).then(resolve).catch(reject);
+          }, 800);
+
+          pendingRequests[reqId] = { resolve: resolve, reject: reject, timer: timer };
+          try {
+            window.parent.postMessage({
+              type: "pillowfort-storage-request",
+              requestId: reqId,
+              action: action,
+              payload: payload || {}
+            }, "*");
+          } catch (e) {
+            clearTimeout(timer);
+            delete pendingRequests[reqId];
+            isPillowfortHost = false;
+            executeLocal(action, payload).then(resolve).catch(reject);
+          }
+        });
+      }
+
+      function executeLocal(action, payload) {
+        payload = payload || {};
+        var store = readLocal();
+
+        if (action === "get") {
+          var key = payload.key;
+          var has = Object.prototype.hasOwnProperty.call(store, key);
+          return Promise.resolve({ value: has ? clone(store[key]) : null });
+        }
+        if (action === "set") {
+          store[payload.key] = clone(payload.value);
+          writeLocal(store);
+          return Promise.resolve({});
+        }
+        if (action === "setBatch") {
+          var entries = payload.entries || {};
+          var keys = Object.keys(entries);
+          for (var i = 0; i < keys.length; i++) {
+            store[keys[i]] = clone(entries[keys[i]]);
+          }
+          writeLocal(store);
+          return Promise.resolve({});
+        }
+        if (action === "delete") {
+          delete store[payload.key];
+          writeLocal(store);
+          return Promise.resolve({});
+        }
+        if (action === "clear") {
+          writeLocal({});
+          return Promise.resolve({});
+        }
+        if (action === "keys") {
+          return Promise.resolve({ keys: Object.keys(store) });
+        }
+        return Promise.reject(new Error("Unsupported storage action: " + action));
+      }
+
+      function flushAutoSave(reason, immediate) {
+        for (var i = 0; i < autoSaveListeners.length; i++) {
+          triggerListener(autoSaveListeners[i], reason, immediate);
+        }
+      }
+
+      function triggerListener(listener, reason, immediate) {
+        try {
+          var result = listener.callback(reason);
+          if (result && typeof result.then === "function") {
+            result.then(function(val) {
+              persistAutoSaveVal(listener, val, immediate);
+            }).catch(function() {});
+          } else {
+            persistAutoSaveVal(listener, result, immediate);
+          }
+        } catch (e) {}
+      }
+
+      function persistAutoSaveVal(listener, val, immediate) {
+        if (val === undefined || val === null) return;
+        var data = listener.key ? { [listener.key]: val } : val;
+        if (!data || typeof data !== "object" || Array.isArray(data)) return;
+
+        var entries = {};
+        var hasEntries = false;
+        var keys = Object.keys(data);
+        for (var i = 0; i < keys.length; i++) {
+          var k = String(keys[i] || "").trim();
+          if (k && data[keys[i]] !== undefined) {
+            var cl = clone(data[keys[i]]);
+            entries[k] = cl;
+            memStore[k] = cl;
+            hasEntries = true;
+          }
+        }
+
+        if (hasEntries) {
+          writeLocal(memStore);
+          if (isPillowfortHost === true) {
+            sendHostRequest("setBatch", { entries: entries, flushImmediate: !!immediate }).catch(function() {});
+          }
+        }
+      }
+
+      document.addEventListener("visibilitychange", function() {
+        if (document.visibilityState === "hidden") flushAutoSave("visibilitychange", true);
+      });
+      window.addEventListener("pagehide", function() {
+        flushAutoSave("pagehide", true);
+      });
+
+      window.pillowfort = window.pillowfort || {};
+      window.pillowfort.storage = {
+        get: function(key, defaultValue) {
+          var k = String(key || "").trim();
+          if (!k) return Promise.reject(new Error("Storage key must not be empty"));
+          var def = defaultValue !== undefined ? defaultValue : null;
+          var store = readLocal();
+          if (isPillowfortHost === false || !hasParent) {
+            var has = Object.prototype.hasOwnProperty.call(store, k);
+            return Promise.resolve(has ? clone(store[k]) : def);
+          }
+          return sendHostRequest("get", { key: k }).then(function(res) {
+            if (res && res.value !== undefined && res.value !== null) {
+              memStore[k] = res.value;
+              writeLocal(memStore);
+              return res.value;
+            }
+            return def;
+          }).catch(function() {
+            var has = Object.prototype.hasOwnProperty.call(store, k);
+            return has ? clone(store[k]) : def;
+          });
+        },
+        set: function(key, value) {
+          var k = String(key || "").trim();
+          if (!k) return Promise.reject(new Error("Storage key must not be empty"));
+          var val = clone(value);
+          var store = readLocal();
+          store[k] = val;
+          writeLocal(store);
+          if (isPillowfortHost === false || !hasParent) {
+            return Promise.resolve(val);
+          }
+          return sendHostRequest("set", { key: k, value: val }).then(function() {
+            return val;
+          }).catch(function() {
+            return val;
+          });
+        },
+        delete: function(key) {
+          var k = String(key || "").trim();
+          if (!k) return Promise.reject(new Error("Storage key must not be empty"));
+          var store = readLocal();
+          delete store[k];
+          writeLocal(store);
+          if (isPillowfortHost === false || !hasParent) {
+            return Promise.resolve();
+          }
+          return sendHostRequest("delete", { key: k }).then(function() {}).catch(function() {});
+        },
+        clear: function() {
+          writeLocal({});
+          if (isPillowfortHost === false || !hasParent) {
+            return Promise.resolve();
+          }
+          return sendHostRequest("clear", {}).then(function() {}).catch(function() {});
+        },
+        keys: function() {
+          var store = readLocal();
+          if (isPillowfortHost === false || !hasParent) {
+            return Promise.resolve(Object.keys(store));
+          }
+          return sendHostRequest("keys", {}).then(function(res) {
+            return res && Array.isArray(res.keys) ? res.keys : Object.keys(store);
+          }).catch(function() {
+            return Object.keys(store);
+          });
+        },
+        onAutoSave: function(callback, options) {
+          if (typeof callback !== "function") return function() {};
+          options = options || {};
+          var entry = {
+            callback: callback,
+            key: typeof options.key === "string" && options.key.trim() ? options.key.trim() : null,
+            intervalId: null
+          };
+          var ms = options.intervalMs === undefined ? 10000 : options.intervalMs;
+          if (typeof ms === "number" && Number.isFinite(ms) && ms > 0) {
+            entry.intervalId = setInterval(function() {
+              triggerListener(entry, "interval", false);
+            }, Math.max(1000, ms));
+          }
+          autoSaveListeners.push(entry);
+          return function() {
+            if (entry.intervalId !== null) {
+              clearInterval(entry.intervalId);
+              entry.intervalId = null;
+            }
+            var idx = autoSaveListeners.indexOf(entry);
+            if (idx !== -1) autoSaveListeners.splice(idx, 1);
+          };
+        }
+      };
+    })();
+  </script>
   <script src="https://www.gstatic.com/pillowfort/storage/v1.js" crossorigin="anonymous"></script><script src="https://cdn.jsdelivr.net/npm/phaser@4.2.1/dist/phaser.min.js" crossorigin="anonymous"></script>
 </head>
 <body>

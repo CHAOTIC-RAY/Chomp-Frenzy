@@ -164,6 +164,53 @@ export const SKIN_SPECS: Record<SkinPatternKind, SkinSpec> = {
   },
 };
 
+let skinScratchOff: HTMLCanvasElement | null = null;
+let skinScratchOffCtx: CanvasRenderingContext2D | null = null;
+let skinScratchOutline: HTMLCanvasElement | null = null;
+let skinScratchOutlineCtx: CanvasRenderingContext2D | null = null;
+
+function getSkinScratchCanvases(w: number, h: number): {
+  off: HTMLCanvasElement;
+  octx: CanvasRenderingContext2D | null;
+  outlineCanvas: HTMLCanvasElement;
+  outCtx: CanvasRenderingContext2D | null;
+} {
+  if (!skinScratchOff) {
+    skinScratchOff = document.createElement('canvas');
+    skinScratchOff.width = w;
+    skinScratchOff.height = h;
+    skinScratchOffCtx = skinScratchOff.getContext('2d', { willReadFrequently: true });
+  } else if (skinScratchOff.width !== w || skinScratchOff.height !== h) {
+    skinScratchOff.width = w;
+    skinScratchOff.height = h;
+    skinScratchOffCtx = skinScratchOff.getContext('2d', { willReadFrequently: true });
+  }
+  if (!skinScratchOutline) {
+    skinScratchOutline = document.createElement('canvas');
+    skinScratchOutline.width = w;
+    skinScratchOutline.height = h;
+    skinScratchOutlineCtx = skinScratchOutline.getContext('2d');
+  } else if (skinScratchOutline.width !== w || skinScratchOutline.height !== h) {
+    skinScratchOutline.width = w;
+    skinScratchOutline.height = h;
+    skinScratchOutlineCtx = skinScratchOutline.getContext('2d');
+  }
+  if (skinScratchOffCtx) {
+    skinScratchOffCtx.globalCompositeOperation = 'source-over';
+    skinScratchOffCtx.globalAlpha = 1;
+    skinScratchOffCtx.clearRect(0, 0, w, h);
+  }
+  if (skinScratchOutlineCtx) {
+    skinScratchOutlineCtx.clearRect(0, 0, w, h);
+  }
+  return {
+    off: skinScratchOff,
+    octx: skinScratchOffCtx,
+    outlineCanvas: skinScratchOutline,
+    outCtx: skinScratchOutlineCtx,
+  };
+}
+
 /**
  * Paints a single frame of Pip with a deeply integrated skin pattern (stripes, koi patches,
  * armored scales, bioluminescent circuits, belly gradient, and dorsal gloss) while preserving
@@ -184,27 +231,20 @@ export function paintIntegratedSkinFrame(
 ): void {
   const spec = SKIN_SPECS[skinPattern] ?? SKIN_SPECS.cadet;
 
-  // Use an isolated offscreen canvas for clean source-atop masking per frame
-  const off = document.createElement('canvas');
-  off.width = Math.max(1, Math.round(dw));
-  off.height = Math.max(1, Math.round(dh));
-  const octx = off.getContext('2d');
+  const w = Math.max(1, Math.round(dw));
+  const h = Math.max(1, Math.round(dh));
+  // Reuse scratch offscreen canvases with willReadFrequently to avoid per-frame allocations & GPU stalls
+  const { off, octx, outlineCanvas, outCtx } = getSkinScratchCanvases(w, h);
   if (!octx) {
     ctx.drawImage(src, sx, sy, sw, sh, dx, dy, dw, dh);
     return;
   }
 
-  const w = off.width;
-  const h = off.height;
   const cx = w * 0.5;
   const cy = h * 0.52;
 
   // 1. Draw base silhouette & capture dark outline/pupil pixels (preserving crisp Vector Toon ink!)
   octx.drawImage(src, sx, sy, sw, sh, 0, 0, w, h);
-  const outlineCanvas = document.createElement('canvas');
-  outlineCanvas.width = w;
-  outlineCanvas.height = h;
-  const outCtx = outlineCanvas.getContext('2d');
   if (outCtx) {
     const imgData = octx.getImageData(0, 0, w, h);
     const d = imgData.data;
@@ -631,17 +671,17 @@ export interface PlayerSkinAssets {
  */
 export function ensurePlayerSkinAssets(
   scene: Phaser.Scene,
-  skinPattern: SkinPatternKind
+  skinPattern: SkinPatternKind,
+  compactSize = false
 ): PlayerSkinAssets {
-  const swimTexKey = `player_swim_${skinPattern}_v2`;
-  const swimAnimKey = `player-swim-${skinPattern}-v2`;
-  const chompTexKey = `player_chomp_${skinPattern}_v2`;
-  const chompAnimKey = `player-chomp-${skinPattern}-v2`;
-  const megaTexKey = `player_megajaw_${skinPattern}_v2`;
+  const FSIZE = compactSize ? 192 : 256;
+  const swimTexKey = `player_swim_${skinPattern}_v2_${FSIZE}`;
+  const swimAnimKey = `player-swim-${skinPattern}-v2-${FSIZE}`;
+  const chompTexKey = `player_chomp_${skinPattern}_v2_${FSIZE}`;
+  const chompAnimKey = `player-chomp-${skinPattern}-v2-${FSIZE}`;
+  const megaTexKey = `player_megajaw_${skinPattern}_v2_${FSIZE}`;
 
-  const FSIZE = 256;
-
-  // 1. Swim sheet (14 frames: original frames 2..15 packed into 4x4 grid of 256x256)
+  // 1. Swim sheet (14 frames: original frames 2..15 packed into 4x4 grid)
   if (!scene.textures.exists(swimTexKey) && scene.textures.exists('player_swim')) {
     const srcImg = scene.textures.get('player_swim').getSourceImage() as HTMLImageElement;
     if (srcImg) {
@@ -683,7 +723,7 @@ export function ensurePlayerSkinAssets(
     });
   }
 
-  // 2. Chomp sheet (6 frames: original [5, 7, 9, 11, 13, 15] packed into 6x1 of 256x256)
+  // 2. Chomp sheet (6 frames: original [5, 7, 9, 11, 13, 15] packed into 6x1)
   const chompSrcFrames = [5, 7, 9, 11, 13, 15];
   if (!scene.textures.exists(chompTexKey) && scene.textures.exists('player_chomp')) {
     const srcImg = scene.textures.get('player_chomp').getSourceImage() as HTMLImageElement;
@@ -759,7 +799,7 @@ export function ensurePlayerSkinAssets(
     chompTexKey,
     chompAnimKey,
     megaTexKey,
-    frameScaleMult: 2, // 512 / 256
+    frameScaleMult: 512 / FSIZE,
   };
 }
 

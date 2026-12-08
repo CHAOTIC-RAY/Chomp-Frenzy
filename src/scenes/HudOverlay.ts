@@ -21,6 +21,7 @@ import {
   STORY_MAPS,
 } from '../config';
 import { applyFishName, DEFAULT_SAVE, sanitizeFishName } from '../platform';
+import { getGameDpr, isFastPerformanceMode, isMobileDevice } from '../main';
 import { FishKind, GameScreen, LevelConfig, PowerupType, SaveData } from '../types';
 
 export interface HudCallbacks {
@@ -458,9 +459,9 @@ export class HudOverlay {
       .setOrigin(0, 0.5);
 
     const pearlDivider = scene.add.rectangle(104, 33, 2, 46, 0x4a2610);
-    const hudPearlIcon = scene.add.image(122, 22, 'pearl_gem').setDisplaySize(22, 22);
+    const hudPearlIcon = scene.add.image(135, 22, 'pearl_gem').setDisplaySize(22, 22);
     this.hudPearlText = scene.add
-      .text(136, 46, '5', {
+      .text(135, 46, '5', {
         fontFamily: 'LilitaOne, sans-serif',
         fontSize: '18px',
         color: '#FFF4C2',
@@ -1494,7 +1495,7 @@ export class HudOverlay {
       obj.setData('screenUI', true);
     }
 
-    const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+    const dpr = getGameDpr();
     this.layout(
       Math.max(320, scene.scale.width / dpr),
       Math.max(240, scene.scale.height / dpr),
@@ -1586,6 +1587,7 @@ export class HudOverlay {
     this.mapEvolveBtn.setAlpha(alpha);
     this.mapPearlPill.setAlpha(alpha);
     this.mapShopBtn.setAlpha(alpha);
+    this.mapSetBtn.setAlpha(alpha);
     this.mapMuteBtn.setAlpha(alpha);
     this.mapChapterBar.setAlpha(alpha);
     this.mapChapterBanner.setAlpha(alpha);
@@ -1650,22 +1652,24 @@ export class HudOverlay {
       // Keep title visible on top during the cross-fade overlap
       this.titleContainer.setVisible(true);
 
-      const startScale = 1.08;
-      const startX = viewW * 0.5 * (1 - startScale);
-      const startY = viewH * 0.5 * (1 - startScale);
+      const baseDpr = this.currentDpr || getGameDpr();
+      const relStart = 1.08;
+      const startScale = baseDpr * relStart;
+      const startX = viewW * 0.5 * (1 - relStart);
+      const startY = viewH * 0.5 * (1 - relStart);
       this.mapContainer.setVisible(true).setAlpha(0).setScale(startScale).setPosition(startX, startY);
       this.setMapChromeAlpha(1);
 
       this.scene.tweens.add({
         targets: this.mapContainer,
         alpha: 1,
-        scale: 1,
+        scale: baseDpr,
         x: 0,
         y: 0,
         duration: 480,
         ease: 'Quint.easeOut',
         onComplete: () => {
-          this.mapContainer.setScale(1).setPosition(0, 0).setAlpha(1);
+          this.mapContainer.setScale(this.currentDpr).setPosition(0, 0).setAlpha(1);
           this.transitioning = false;
         },
       });
@@ -1741,10 +1745,11 @@ export class HudOverlay {
     });
 
     // Expanding water-ripple rings at the target level node when the fish dives in
+    const baseDpr = this.currentDpr || getGameDpr();
     for (let r = 0; r < 2; r++) {
       const splashRing = this.scene.add
-        .circle(tx, ty, 12 + r * 6, 0x9bf9ff, 0.0)
-        .setStrokeStyle(4 - r, 0xffffff, 0.92)
+        .circle(tx * baseDpr, ty * baseDpr, (12 + r * 6) * baseDpr, 0x9bf9ff, 0.0)
+        .setStrokeStyle((4 - r) * baseDpr, 0xffffff, 0.92)
         .setDepth(655)
         .setScrollFactor(0);
       this.scene.tweens.add({
@@ -1766,6 +1771,7 @@ export class HudOverlay {
       this.mapEvolveBtn,
       this.mapPearlPill,
       this.mapShopBtn,
+      this.mapSetBtn,
       this.mapMuteBtn,
       this.mapChapterBar,
       this.mapChapterBanner,
@@ -1779,11 +1785,12 @@ export class HudOverlay {
     });
 
     // 3. Smooth Quintic ease-in-out zoom toward the selected node, STRICTLY CLAMPED so no map edge is EVER exposed!
-    const zoomScale = 1.62;
+    const relZoom = 1.62;
+    const zoomScale = baseDpr * relZoom;
     const rawZoomX = viewW * 0.5 - tx * zoomScale;
     const rawZoomY = viewH * 0.5 - ty * zoomScale;
-    const minZoomX = viewW - viewW * zoomScale;
-    const minZoomY = viewH - viewH * zoomScale;
+    const minZoomX = viewW - viewW * relZoom;
+    const minZoomY = viewH - viewH * relZoom;
     const zoomX = Phaser.Math.Clamp(rawZoomX, minZoomX, 0);
     const zoomY = Phaser.Math.Clamp(rawZoomY, minZoomY, 0);
 
@@ -1806,7 +1813,7 @@ export class HudOverlay {
       duration: 500,
       ease: 'Quint.easeInOut',
       onComplete: () => {
-        this.mapContainer.setVisible(false).setScale(1).setPosition(0, 0).setAlpha(1);
+        this.mapContainer.setVisible(false).setScale(this.currentDpr).setPosition(0, 0).setAlpha(1);
         this.mapFinnyAvatar.setAlpha(1);
         this.setMapChromeAlpha(1);
         this.transitioning = false;
@@ -2026,7 +2033,7 @@ export class HudOverlay {
       const pPad = 5;
       const rowScale = Math.min(0.62, Math.max(0.44, (width - pPad * 2) / 506));
       const row1Y = 5;
-      const row2Scale = Math.min(0.54, Math.max(0.42, (width - pPad * 2) / 476));
+      const row2Scale = Math.min(0.60, Math.max(0.42, (width - pPad * 2) / 468));
       const row2Y = row1Y + Math.round(69 * rowScale);
       const totalBarH = row2Y + Math.round(68 * row2Scale);
 
@@ -2040,11 +2047,17 @@ export class HudOverlay {
       const scoreW = 166 * rowScale;
       this.scoreGroup.setPosition(abilityX - 6 * rowScale - scoreW, row1Y).setScale(rowScale);
 
-      // Row 2: GROWTH + Fish Menu (left), CHOMP! / Boss HP (right)
+      // Row 2: GROWTH + Fish Menu (left), CHOMP! / Boss HP (right, never overlapping growthGroup)
       this.growthGroup.setPosition(pPad, row2Y).setScale(row2Scale);
       const centerX = width - pPad - 114 * row2Scale;
       this.chompMeterGroup.setPosition(centerX, row2Y).setScale(row2Scale);
-      this.bossBarContainer.setPosition(width * 0.5, row2Y).setScale(Math.min(0.76, (width - pPad * 2) / 316));
+      const growthRight = pPad + 236 * row2Scale;
+      const bossSlotLeft = growthRight + 6;
+      const bossAvailW = Math.max(120, width - pPad - bossSlotLeft);
+      const bossScale = Math.min(row2Scale * 1.04, bossAvailW / 310);
+      this.bossBarContainer
+        .setPosition(bossSlotLeft + bossAvailW * 0.5, row2Y)
+        .setScale(bossScale);
       this.powerupContainer.setPosition(width * 0.5, totalBarH + 5).setScale(row2Scale * 1.05);
     } else {
       // Single-row Floating Landscape / Desktop HUD over open ocean
@@ -2118,7 +2131,7 @@ export class HudOverlay {
       ? Math.min(0.68, Math.max(0.48, maxTutW / 580))
       : Math.min(1, Math.max(0.5, maxTutW / 580));
     const y = isPortrait
-      ? Math.max(115, height - 162)
+      ? Math.max(148, height - 196)
       : height - Math.round(54 * scale) - (isShortLandscape ? 8 : 10);
     return { scale, y };
   }
@@ -2145,7 +2158,13 @@ export class HudOverlay {
   }
 
   public preloadAllMapBackgrounds(): void {
-    const mapIds = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 0];
+    const mobileOrFast = isMobileDevice() || isFastPerformanceMode();
+    const mapIds = mobileOrFast
+      ? [
+          this.activeMapId,
+          Math.min(12, this.activeMapId + 1),
+        ]
+      : [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 0];
     let queuedAny = false;
     for (const id of mapIds) {
       const asset = this.getMapBgAsset(id);
@@ -2307,15 +2326,19 @@ export class HudOverlay {
     const bannerTop = chapterBarY + Math.round(22 * chapterScale) + 6;
     let bannerBottom = bannerTop;
     if (showChapterBanner) {
+      this.mapChapterBanner.setFontSize(isPortrait ? 11.5 : 13);
       this.mapChapterBanner.setScale(1);
-      this.mapChapterBanner.setWordWrapWidth(Math.min(720, width - 28), true);
-      const bannerH = Math.max(24, this.mapChapterBanner.height);
+      this.mapChapterBanner.setWordWrapWidth(
+        Math.min(720, width - (isPortrait ? 24 : 28)),
+        true
+      );
+      const bannerH = Math.max(22, this.mapChapterBanner.height);
       const bannerY = bannerTop + bannerH * 0.5;
       this.mapChapterBanner.setPosition(width / 2, bannerY);
       bannerBottom = bannerTop + bannerH;
     }
 
-    const mapTop = showChapterBanner ? bannerBottom + (isPortrait ? 12 : 10) : bannerTop + 8;
+    const mapTop = showChapterBanner ? bannerBottom + (isPortrait ? 14 : 10) : bannerTop + 8;
 
     let mapBottom: number;
     this.isPortraitStoryLayout = isPortrait;
@@ -2419,7 +2442,7 @@ export class HudOverlay {
     const chapterLevels = getLevelsForMap(this.activeMapId);
     const nodePositions: { x: number; y: number }[] = [];
     const nodeScale = isPortrait
-      ? Math.min(0.96, Math.max(0.76, width / 420))
+      ? Math.min(0.88, Math.max(0.68, Math.min(width / 440, usableH / 560)))
       : isShortLandscape
         ? Math.min(0.76, Math.max(0.56, height / 520))
         : Math.min(1, Math.max(0.64, Math.min(width / 980, height / 660)));
@@ -2463,7 +2486,7 @@ export class HudOverlay {
         ny = mapTop + usableH * ((lvl.mapY - 0.16) / 0.62);
       }
 
-      const marginTop = Math.round(34 * nodeScale) + 8;
+      const marginTop = Math.round(46 * nodeScale) + 8;
       const marginBot = Math.round(44 * nodeScale) + 6;
       const clampedY = Phaser.Math.Clamp(ny, mapTop + marginTop, Math.max(mapTop + marginTop, mapBottom - marginBot));
       nodePositions.push({ x: nx, y: clampedY });
@@ -2542,6 +2565,12 @@ export class HudOverlay {
         ) {
           continue;
         }
+        if (
+          Phaser.Math.Distance.Between(px, py, a.x, a.y) < 30 * nodeScale ||
+          Phaser.Math.Distance.Between(px, py, b.x, b.y) < 30 * nodeScale
+        ) {
+          continue;
+        }
         this.mapPathGfx.fillStyle(0x0b2340, 0.62);
         this.mapPathGfx.fillCircle(px, py, 3.2 * nodeScale);
         this.mapPathGfx.fillStyle(
@@ -2604,7 +2633,8 @@ export class HudOverlay {
 
     // Draw golden off-path branching trails & position the 2 side-branching Bonus Level nodes
     const branchSpecs = getBranchBonusSpecsForMap(this.activeMapId);
-    const branchScale = nodeScale * (isPortrait ? 0.88 : 0.92);
+    const branchScale = nodeScale * (isPortrait ? 0.84 : 0.92);
+    const placedBonusPositions: { x: number; y: number }[] = [];
     for (let bIdx = 0; bIdx < this.mapBranchBonusNodes.length; bIdx++) {
       const bonusUI = this.mapBranchBonusNodes[bIdx];
       const spec = branchSpecs[bIdx];
@@ -2614,25 +2644,56 @@ export class HudOverlay {
         continue;
       }
 
+      const marginTop = Math.round(46 * branchScale) + 8;
+      const marginBot = Math.round(42 * branchScale) + 8;
+      const minBy = mapTop + marginTop;
+      const maxBy = Math.max(minBy, mapBottom - marginBot);
+      const minBx = 38 * branchScale + 8;
+      const maxBx = Math.max(minBx, width - 38 * branchScale - 8);
+
       let bx: number;
       let by: number;
       if (isPortrait) {
-        const parentNormX = parentPos.x / Math.max(1, width);
-        bx = width * (parentNormX < 0.5 ? 0.8 : 0.2);
-        by = parentPos.y - 6;
+        const prefNormX = spec.portraitSide === 'left' ? 0.19 : 0.81;
+        const altNormX = spec.portraitSide === 'left' ? 0.81 : 0.19;
+        const candidates: { cx: number; cy: number }[] = [
+          { cx: width * prefNormX, cy: parentPos.y - 8 },
+          { cx: width * prefNormX, cy: parentPos.y - 44 },
+          { cx: width * prefNormX, cy: parentPos.y + 42 },
+          { cx: width * (spec.portraitSide === 'left' ? 0.15 : 0.85), cy: parentPos.y },
+          { cx: width * altNormX, cy: parentPos.y - 8 },
+          { cx: width * altNormX, cy: parentPos.y - 44 },
+          { cx: width * altNormX, cy: parentPos.y + 42 },
+        ];
+        let bestX = width * prefNormX;
+        let bestY = parentPos.y - 8;
+        let bestScore = -Infinity;
+        for (const cand of candidates) {
+          const cx = Phaser.Math.Clamp(cand.cx, minBx, maxBx);
+          const cy = Phaser.Math.Clamp(cand.cy, minBy, maxBy);
+          let minDist = Infinity;
+          for (const np of nodePositions) {
+            minDist = Math.min(minDist, Math.hypot(cx - np.x, (cy - np.y) * 0.92));
+          }
+          for (const bp of placedBonusPositions) {
+            minDist = Math.min(minDist, Math.hypot(cx - bp.x, cy - bp.y));
+          }
+          if (minDist > bestScore) {
+            bestScore = minDist;
+            bestX = cx;
+            bestY = cy;
+          }
+        }
+        bx = bestX;
+        by = bestY;
       } else {
         bx = width * (0.08 + spec.mapX * 0.84);
         by = mapTop + usableH * ((spec.mapY - 0.16) / 0.62);
       }
 
-      const marginTop = Math.round(44 * branchScale) + 6;
-      const marginBot = Math.round(42 * branchScale) + 6;
-      const clampedBy = Phaser.Math.Clamp(
-        by,
-        mapTop + marginTop,
-        Math.max(mapTop + marginTop, mapBottom - marginBot)
-      );
-      const clampedBx = Phaser.Math.Clamp(bx, 38 * branchScale + 8, width - 38 * branchScale - 8);
+      const clampedBy = Phaser.Math.Clamp(by, minBy, maxBy);
+      const clampedBx = Phaser.Math.Clamp(bx, minBx, maxBx);
+      placedBonusPositions.push({ x: clampedBx, y: clampedBy });
 
       bonusUI.container.setPosition(clampedBx, clampedBy).setScale(branchScale).setVisible(true);
       bonusUI.container.setData('baseScale', branchScale);
@@ -2674,12 +2735,6 @@ export class HudOverlay {
         this.mapPathGfx.fillCircle(px, py, 2.7 * nodeScale);
       }
     }
-
-    this.storyBarBg.clear();
-    this.drawCartoonPill(this.storyBarBg, -430, -67, 860, 134, 0x0b2a4a, 0x103d66, 5, 0.96);
-    this.storyBarContainer
-      .setPosition(width / 2, height - storyBarH * 0.5 - (isShortLandscape ? 8 : 12))
-      .setScale(storyFit);
 
     this.refreshMapSelectionVisuals(false);
   }

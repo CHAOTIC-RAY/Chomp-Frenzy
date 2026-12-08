@@ -356,6 +356,41 @@ export class BootScene extends Phaser.Scene {
         canvasTex.refresh();
       }
     }
+
+    // Pre-baked crisp Vector Toon '!' predator chase alert badge (avoids runtime Text creation stalls)
+    if (!this.textures.exists('ui_alert_bang')) {
+      const canvasTex = this.textures.createCanvas('ui_alert_bang', 48, 56);
+      if (canvasTex) {
+        const ctx = canvasTex.context;
+        ctx.clearRect(0, 0, 48, 56);
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
+        // Exclamation bar
+        ctx.beginPath();
+        ctx.moveTo(18, 8);
+        ctx.lineTo(30, 8);
+        ctx.lineTo(27, 33);
+        ctx.lineTo(21, 33);
+        ctx.closePath();
+        ctx.lineWidth = 7;
+        ctx.strokeStyle = '#0B2340';
+        ctx.stroke();
+        ctx.fillStyle = '#FF5A72';
+        ctx.fill();
+        // Specular gleam
+        ctx.fillStyle = 'rgba(255,255,255,0.45)';
+        ctx.fillRect(20, 11, 4, 14);
+        // Dot
+        ctx.beginPath();
+        ctx.arc(24, 45, 5.5, 0, Math.PI * 2);
+        ctx.lineWidth = 7;
+        ctx.strokeStyle = '#0B2340';
+        ctx.stroke();
+        ctx.fillStyle = '#FF5A72';
+        ctx.fill();
+        canvasTex.refresh();
+      }
+    }
   }
 
   private createAnimations(): void {

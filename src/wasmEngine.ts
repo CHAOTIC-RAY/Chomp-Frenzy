@@ -322,26 +322,120 @@ export const BAKED_FX_SPECS: BakedFxSpec[] = [
  * Bakes procedural FX textures once into Phaser CanvasTextures using the pure-Rust
  * RGBA rasterizer. Avoids thousands of per-frame earcut triangulations.
  */
+function createFallbackFxTexture(scene: Phaser.Scene, key: string, kind: number): void {
+  if (scene.textures.exists(key)) return;
+  const dims: Record<number, [number, number]> = {
+    0: [96, 512],
+    1: [128, 48],
+    2: [128, 128],
+    3: [160, 160],
+    4: [64, 64],
+    5: [72, 72],
+    6: [48, 48],
+    7: [160, 160],
+    8: [64, 96],
+    9: [128, 128],
+    10: [128, 256],
+  };
+  const [w, h] = dims[kind] ?? [64, 64];
+  const tex = scene.textures.createCanvas(key, w, h);
+  if (!tex) return;
+  const ctx = tex.context;
+  ctx.clearRect(0, 0, w, h);
+
+  if (kind === 6) {
+    // Warning badge '!'
+    ctx.beginPath();
+    ctx.arc(24, 24, 17.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#101C3A';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(24, 24, 14.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#FFE047';
+    ctx.fill();
+    ctx.fillStyle = '#101C3A';
+    ctx.fillRect(21.4, 15.5, 5.2, 10.2);
+    ctx.beginPath();
+    ctx.arc(24, 29.8, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (kind === 4 || kind === 5) {
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+    const r = kind === 5 ? 17.5 : 15;
+    const halo = ctx.createRadialGradient(cx, cy, r * 0.4, cx, cy, cx - 2);
+    halo.addColorStop(0, kind === 5 ? 'rgba(255,230,112,0.55)' : 'rgba(255,255,255,0.45)');
+    halo.addColorStop(1, 'rgba(126,248,255,0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(cx, cy, cx - 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = kind === 5 ? '#FFFDF2' : '#FFFFFF';
+    ctx.fill();
+    ctx.lineWidth = 3.2;
+    ctx.strokeStyle = '#101C3A';
+    ctx.stroke();
+  } else if (kind === 3) {
+    ctx.beginPath();
+    ctx.arc(80, 80, 70, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(108, 245, 232, 0.24)';
+    ctx.fill();
+    ctx.lineWidth = 5.2;
+    ctx.strokeStyle = 'rgba(168, 255, 246, 0.94)';
+    ctx.stroke();
+  } else if (kind === 9) {
+    ctx.beginPath();
+    ctx.arc(64, 64, 56, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
+    ctx.fill();
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
+    ctx.stroke();
+  } else if (kind === 7) {
+    ctx.fillStyle = 'rgba(22, 11, 46, 0.9)';
+    ctx.beginPath();
+    ctx.arc(80, 80, 52, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+    const rad = Math.min(cx, cy) - 2;
+    const grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, rad);
+    grad.addColorStop(0, 'rgba(255,255,255,0.65)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+  }
+  tex.refresh();
+}
+
 export function wasmEnsureFxTextures(scene: Phaser.Scene): void {
   const views = refreshViews();
-  if (!views) return;
+  if (views) {
+    for (const spec of BAKED_FX_SPECS) {
+      if (scene.textures.exists(spec.key)) continue;
+      const packed = views.exports.bake_fx_rgba(spec.kind);
+      const w = packed & 0xffff;
+      const h = (packed >>> 16) & 0xffff;
+      if (w === 0 || h === 0) continue;
+
+      const tex = scene.textures.createCanvas(spec.key, w, h);
+      if (!tex) continue;
+
+      const ctx = tex.context;
+      const imgData = ctx.createImageData(w, h);
+      const len = w * h * 4;
+      imgData.data.set(views.rasterU8.subarray(0, len));
+      ctx.putImageData(imgData, 0, 0);
+      tex.refresh();
+    }
+  }
 
   for (const spec of BAKED_FX_SPECS) {
-    if (scene.textures.exists(spec.key)) continue;
-    const packed = views.exports.bake_fx_rgba(spec.kind);
-    const w = packed & 0xffff;
-    const h = (packed >>> 16) & 0xffff;
-    if (w === 0 || h === 0) continue;
-
-    const tex = scene.textures.createCanvas(spec.key, w, h);
-    if (!tex) continue;
-
-    const ctx = tex.context;
-    const imgData = ctx.createImageData(w, h);
-    const len = w * h * 4;
-    imgData.data.set(views.rasterU8.subarray(0, len));
-    ctx.putImageData(imgData, 0, 0);
-    tex.refresh();
+    if (!scene.textures.exists(spec.key)) {
+      createFallbackFxTexture(scene, spec.key, spec.kind);
+    }
   }
 }
 

@@ -198,13 +198,15 @@ export async function loadSaveData(): Promise<SaveData> {
     if (storage) {
       raw = await Promise.race([
         storage.get(STORAGE_KEY, null),
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), 600)),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 800)),
       ]);
-    } else {
-      raw = readLocalFallback(STORAGE_KEY);
     }
   } catch {
     raw = null;
+  }
+
+  if (!raw || typeof raw !== 'object') {
+    raw = readLocalFallback(STORAGE_KEY);
   }
 
   if (!raw || typeof raw !== 'object') {
@@ -302,21 +304,52 @@ export async function loadSaveData(): Promise<SaveData> {
 }
 
 export function persistSaveData(data: SaveData): void {
+  writeLocalFallback(STORAGE_KEY, data);
   const storage = window.pillowfort?.storage;
   if (storage) {
     storage.set(STORAGE_KEY, data).catch(() => {});
-  } else {
-    writeLocalFallback(STORAGE_KEY, data);
   }
 }
 
 export function registerAutoSave(getSnapshot: () => SaveData): () => void {
+  const saveSnapshot = () => {
+    try {
+      const snap = getSnapshot();
+      if (snap) {
+        persistSaveData(snap);
+      }
+    } catch {}
+  };
+
+  const intervalId = window.setInterval(saveSnapshot, 12000);
+  const onVisibility = () => {
+    if (document.visibilityState === 'hidden') saveSnapshot();
+  };
+  const onPageHide = () => {
+    saveSnapshot();
+  };
+  document.addEventListener('visibilitychange', onVisibility);
+  window.addEventListener('pagehide', onPageHide);
+
+  let unsubPf: (() => void) | null = null;
   const storage = window.pillowfort?.storage;
   if (storage?.onAutoSave) {
-    return storage.onAutoSave(
-      () => ({ [STORAGE_KEY]: getSnapshot() }),
-      { intervalMs: 12000 }
-    );
+    try {
+      unsubPf = storage.onAutoSave(
+        () => ({ [STORAGE_KEY]: getSnapshot() }),
+        { intervalMs: 12000 }
+      );
+    } catch {}
   }
-  return () => {};
+
+  return () => {
+    window.clearInterval(intervalId);
+    document.removeEventListener('visibilitychange', onVisibility);
+    window.removeEventListener('pagehide', onPageHide);
+    if (unsubPf) {
+      try {
+        unsubPf();
+      } catch {}
+    }
+  };
 }

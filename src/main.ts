@@ -101,7 +101,7 @@ export function getGameDpr(): number {
   // 'auto' mode: crisp yet light on mobile GPU fill rate
   if (mobile) {
     if (adaptiveLowPerf || isLowEndDevice()) return 1;
-    return Math.min(1.4, rawDpr);
+    return Math.min(1.25, rawDpr);
   }
   if (adaptiveLowPerf) return Math.min(1.25, rawDpr);
   return Math.min(2, rawDpr);
@@ -168,6 +168,7 @@ async function boot(): Promise<void> {
 
   const container = document.getElementById('game-container') ?? document.body;
   const mobile = isMobileDevice();
+  const fastMode = isFastPerformanceMode();
   const dpr = getGameDpr();
   const cssW = Math.max(320, container.clientWidth || window.innerWidth || 1280);
   const cssH = Math.max(240, container.clientHeight || window.innerHeight || 720);
@@ -185,7 +186,8 @@ async function boot(): Promise<void> {
     render: {
       antialias: !mobile,
       mipmapFilter: mobile ? 'LINEAR' : 'LINEAR_MIPMAP_LINEAR',
-      roundPixels: false,
+      roundPixels: fastMode,
+      batchSize: mobile ? 2048 : 4096,
       powerPreference: 'high-performance',
     },
     callbacks: {

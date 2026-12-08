@@ -65,7 +65,8 @@ export function stepSwimKinematics(
     Boolean(options.chomping)
   );
   if (wasmOut) {
-    return { ...wasmOut };
+    const speedRatio = Phaser.Math.Clamp(Math.hypot(vx, vy) / Math.max(1, maxSpeed), 0, 1.8);
+    return { ...wasmOut, swimPhase: state.swimPhase, speedRatio };
   }
   const speed = Math.hypot(vx, vy);
   const speedRatio = Phaser.Math.Clamp(speed / Math.max(1, maxSpeed), 0, 1.8);
@@ -659,13 +660,25 @@ export function inferSpriteSwimStyle(textureKey: string): SpriteSwimStyle {
  * - Hydrodynamic squash-and-stretch + turn-flip flex
  */
 export class RiggedSpriteFish {
-  public readonly mesh: Phaser.GameObjects.Rope;
-  private readonly segCount = 12;
-  private readonly baseXs: number[] = [];
+  public readonly mesh: Phaser.GameObjects.Rope | Phaser.GameObjects.Image;
+  private readonly isRope: boolean;
+  private readonly segCount: number;
+  private readonly baseXs: Float32Array;
+  private readonly invUs: Float32Array;
+  private readonly tailWeights: Float32Array;
+  private readonly midBells: Float32Array;
+  private readonly tailFracs: Float32Array;
+  private readonly headFracs: Float32Array;
   private readonly frameW: number;
   private readonly frameH: number;
   private readonly style: SpriteSwimStyle;
+  private readonly waveAmpBase: number;
+  private readonly waveNumber: number;
+  private readonly tailWhipXBase: number;
+  private readonly finBobAmp: number;
+  private readonly isMobile: boolean;
 
+  private ropeUpdateAccum = 0;
   private nibbleCooldown: number;
   private nibbleHold = 0;
 
@@ -676,22 +689,98 @@ export class RiggedSpriteFish {
     textureKey: string,
     depth: number,
     scale: number,
-    dir: number
+    dir: number,
+    useSimpleSprite = false,
+    mobileDevice = false
   ) {
     this.style = inferSpriteSwimStyle(textureKey);
-    this.mesh = scene.add.rope(x, y, textureKey, undefined, undefined, true);
-    this.mesh.setPoints(this.segCount);
-    this.mesh.setDepth(depth);
+    this.isMobile = mobileDevice;
+    this.isRope = !useSimpleSprite;
+
+    if (this.isRope) {
+      this.segCount = mobileDevice ? 7 : 12;
+      const rope = scene.add.rope(x, y, textureKey, undefined, undefined, true);
+      rope.setPoints(this.segCount);
+      rope.setDepth(depth);
+      this.mesh = rope;
+    } else {
+      this.segCount = 0;
+      const img = scene.add.image(x, y, textureKey).setOrigin(0.5, 0.5).setDepth(depth);
+      this.mesh = img;
+    }
 
     const frame = this.mesh.frame;
     this.frameW = Math.max(64, frame?.width ?? 256);
     this.frameH = Math.max(64, frame?.height ?? 256);
 
-    for (let i = 0; i < this.segCount; i++) {
-      const u = i / (this.segCount - 1); // 0 = tail tip (left), 1 = snout/mouth (right)
-      this.baseXs.push((u - 0.5) * this.frameW);
+    let waveMult = 0.085;
+    let waveNum = 3.6;
+    let tailExp = 1.65;
+    let tailWhipMult = 0.068;
+    let finBobMult = 0.022;
+
+    if (this.style === 'serpentine') {
+      waveMult = 0.135;
+      waveNum = 5.0;
+      tailExp = 1.15;
+      tailWhipMult = 0.055;
+    } else if (this.style === 'glide') {
+      waveMult = 0.105;
+      waveNum = 2.8;
+      tailExp = 0.95;
+      tailWhipMult = 0.032;
+      finBobMult = 0.038;
+    } else if (this.style === 'puffer') {
+      waveMult = 0.062;
+      waveNum = 3.2;
+      tailExp = 2.15;
+      tailWhipMult = 0.052;
+      finBobMult = 0.028;
+    } else if (this.style === 'seahorse') {
+      waveMult = 0.055;
+      waveNum = 2.4;
+      tailExp = 1.85;
+      tailWhipMult = 0.03;
+      finBobMult = 0.034;
+    } else if (this.style === 'octopus') {
+      waveMult = 0.125;
+      waveNum = 4.2;
+      tailExp = 1.3;
+      tailWhipMult = 0.075;
     }
 
+    this.waveAmpBase = this.frameH * waveMult;
+    this.waveNumber = waveNum;
+    this.tailWhipXBase = this.frameW * tailWhipMult;
+    this.finBobAmp = this.frameH * finBobMult;
+
+    // Precompute all static spine LUT tables once so applyAnimation has zero Math.pow/Math.sin(u*PI) per-vertex!
+    const n = this.segCount;
+    this.baseXs = new Float32Array(n);
+    this.invUs = new Float32Array(n);
+    this.tailWeights = new Float32Array(n);
+    this.midBells = new Float32Array(n);
+    this.tailFracs = new Float32Array(n);
+    this.headFracs = new Float32Array(n);
+
+    for (let i = 0; i < n; i++) {
+      const u = n > 1 ? i / (n - 1) : 0; // 0 = tail tip, 1 = snout/mouth
+      const invU = 1 - u;
+      this.baseXs[i] = (u - 0.5) * this.frameW;
+      this.invUs[i] = invU;
+      this.tailWeights[i] = Math.pow(invU, tailExp);
+      this.midBells[i] = Math.sin(u * Math.PI) * 0.85;
+      if (u < 0.42) {
+        const tf = (0.42 - u) / 0.42;
+        this.tailFracs[i] = tf * tf;
+      }
+      if (u > 0.68) {
+        this.headFracs[i] = (u - 0.68) / 0.32;
+      }
+    }
+
+    // Stagger initial Rope update phase across fish so buffer uploads spread across frames
+    this.ropeUpdateAccum = Math.random() * 0.032;
     this.nibbleCooldown = Phaser.Math.FloatBetween(2.6, 6.8);
     this.mesh.setScale(scale * (dir < 0 ? -1 : 1), scale);
   }
@@ -708,8 +797,12 @@ export class RiggedSpriteFish {
       speedRatio: number;
     },
     dt: number,
-    isPredator: boolean
+    isPredator: boolean,
+    isOnScreen = true,
+    fastMode = false
   ): void {
+    if (!isOnScreen) return;
+
     const flipSign = dir < 0 ? -1 : 1;
 
     // Periodic playful reef nibbles for non-predators so mouths/heads animate organically
@@ -727,89 +820,59 @@ export class RiggedSpriteFish {
     const nibbleAmt =
       this.nibbleHold > 0 ? Math.sin((this.nibbleHold / 0.36) * Math.PI) * 0.72 : 0;
     const jaw = Math.max(kin.jawOpen, nibbleAmt);
-
-    // Style-tuned wave parameters in local texture pixels
-    const speedBoost = 0.78 + Math.min(1.45, kin.speedRatio) * 0.65;
-    let waveAmp = this.frameH * 0.085 * speedBoost;
-    let waveNumber = 3.6;
-    let tailExp = 1.65;
-    let tailWhipX = this.frameW * 0.068 * speedBoost;
-    let finBobAmp = this.frameH * 0.022;
-
-    if (this.style === 'serpentine') {
-      waveAmp = this.frameH * 0.135 * speedBoost;
-      waveNumber = 5.0;
-      tailExp = 1.15;
-      tailWhipX = this.frameW * 0.055 * speedBoost;
-    } else if (this.style === 'glide') {
-      waveAmp = this.frameH * 0.105 * speedBoost;
-      waveNumber = 2.8;
-      tailExp = 0.95;
-      tailWhipX = this.frameW * 0.032 * speedBoost;
-      finBobAmp = this.frameH * 0.038;
-    } else if (this.style === 'puffer') {
-      waveAmp = this.frameH * 0.062 * speedBoost;
-      waveNumber = 3.2;
-      tailExp = 2.15;
-      tailWhipX = this.frameW * 0.052 * speedBoost;
-      finBobAmp = this.frameH * 0.028;
-    } else if (this.style === 'seahorse') {
-      waveAmp = this.frameH * 0.055 * speedBoost;
-      waveNumber = 2.4;
-      tailExp = 1.85;
-      tailWhipX = this.frameW * 0.03 * speedBoost;
-      finBobAmp = this.frameH * 0.034;
-    } else if (this.style === 'octopus') {
-      waveAmp = this.frameH * 0.125 * speedBoost;
-      waveNumber = 4.2;
-      tailExp = 1.3;
-      tailWhipX = this.frameW * 0.075 * speedBoost;
-    }
-
-    const pts = this.mesh.points;
-    const n = Math.min(pts.length, this.segCount);
     const phase = kin.swimPhase;
-    const finBobWave = Math.sin(phase * 1.18 + 0.9) * finBobAmp;
-    const headLift = this.frameH * 0.095 * jaw;
-    const jawLungeX = this.frameW * 0.048 * jaw;
 
-    for (let i = 0; i < n; i++) {
-      const u = i / (n - 1); // 0 = tail tip, 1 = snout
-      const invU = 1 - u;
-      const tailWeight = Math.pow(invU, tailExp);
+    if (this.isRope) {
+      // Throttle Rope vertex buffer uploads on mobile (~30Hz) / fast mode (~20Hz)
+      this.ropeUpdateAccum += dt;
+      const updateInterval = fastMode ? 0.05 : this.isMobile ? 0.032 : 0;
+      if (this.ropeUpdateAccum >= updateInterval) {
+        this.ropeUpdateAccum = 0;
 
-      // 1. Traveling carangiform S-wave from head to tail
-      const waveSin = Math.sin(phase - invU * waveNumber);
-      let y = waveSin * waveAmp * tailWeight;
+        const rope = this.mesh as Phaser.GameObjects.Rope;
+        const speedBoost = 0.78 + Math.min(1.45, kin.speedRatio) * 0.65;
+        const waveAmp = this.waveAmpBase * speedBoost;
+        const tailWhipX = this.tailWhipXBase * speedBoost;
+        const tailTipAmp = this.frameH * 0.036 * speedBoost;
 
-      // 2. Mid-body dorsal/pectoral fin secondary bobbing (bell curve peaking around u=0.55)
-      const midBell = Math.sin(u * Math.PI);
-      y += finBobWave * midBell * 0.85;
+        const pts = rope.points;
+        const n = Math.min(pts.length, this.segCount);
+        const finBobWave = Math.sin(phase * 1.18 + 0.9) * this.finBobAmp;
+        const headLift = this.frameH * 0.095 * jaw;
+        const jawLungeX = this.frameW * 0.048 * jaw;
+        const whipSweep = Math.abs(Math.sin(phase - 2.35)) * tailWhipX;
+        const tipFlickY = Math.cos(phase - 2.7) * tailTipAmp;
+        const waveNum = this.waveNumber;
 
-      // 3. Tail-fin whip 3D sweep foreshortening (rear vertices pull slightly inward at peak whip)
-      let x = this.baseXs[i];
-      if (u < 0.42) {
-        const tailFrac = (0.42 - u) / 0.42;
-        const whipSweep = Math.abs(Math.sin(phase - 2.35));
-        x += whipSweep * tailWhipX * tailFrac * tailFrac;
-        // Extra crisp tip flick on the very end of the caudal fin
-        y += Math.cos(phase - 2.7) * (this.frameH * 0.036 * speedBoost) * tailFrac * tailFrac;
+        for (let i = 0; i < n; i++) {
+          const invU = this.invUs[i];
+          const tailWeight = this.tailWeights[i];
+
+          let y = Math.sin(phase - invU * waveNum) * waveAmp * tailWeight;
+          y += finBobWave * this.midBells[i];
+
+          let x = this.baseXs[i];
+          const tailFracSq = this.tailFracs[i];
+          if (tailFracSq > 0) {
+            x += whipSweep * tailFracSq;
+            y += tipFlickY * tailFracSq;
+          }
+
+          const headFrac = this.headFracs[i];
+          if (headFrac > 0 && jaw > 0.02) {
+            y -= headLift * headFrac * headFrac;
+            x += jawLungeX * headFrac;
+          }
+
+          pts[i].x = x;
+          pts[i].y = y;
+        }
+
+        rope.setDirty();
       }
-
-      // 4. Chomp jaw / head tilt & forward lunge on the front head/mouth region
-      if (u > 0.68 && jaw > 0.02) {
-        const headFrac = (u - 0.68) / 0.32;
-        y -= headLift * headFrac * headFrac;
-        x += jawLungeX * headFrac;
-      }
-
-      pts[i].x = x;
-      pts[i].y = y;
     }
 
-    this.mesh.setDirty();
-
-    // Subtle body breathing & chomp jaw pop squash-and-stretch
+    // Subtle body breathing & chomp jaw pop squash-and-stretch (100% batched on Image!)
     const gillPulse = Math.sin(phase * 0.5) * 0.018;
     const chompPopY = 1 + jaw * 0.13;
     const chompPopX = 1 + jaw * 0.045;

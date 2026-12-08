@@ -1,2 +1,5 @@
-﻿node_modules/
+node_modules/
 .wrangler/
+rust/chomp_engine/target/
+.aistudio/
+public/assets/aistudio/
