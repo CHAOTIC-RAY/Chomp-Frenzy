@@ -357,6 +357,21 @@ export interface EvolutionBonuses {
   bonusMaxLives: number;
 }
 
+export type TouchControlsMode = 'auto' | 'always' | 'off';
+
+export type GraphicsQualityMode = 'auto' | 'high' | 'fast';
+
+export interface PlayerSettings {
+  touchMode: TouchControlsMode;
+  joystickX: number | null;
+  joystickY: number | null;
+  dashX: number | null;
+  dashY: number | null;
+  controlsScale: number;
+  cameraZoomScale: number;
+  qualityMode: GraphicsQualityMode;
+}
+
 export interface SaveData {
   schemaVersion: number;
   highScore: number;
@@ -380,6 +395,7 @@ export interface SaveData {
   dailyBestScore?: number;
   endlessHighScore?: number;
   endlessBestWave?: number;
+  settings?: PlayerSettings;
 }
 
 export interface GameStateSnapshot {
@@ -479,6 +495,8 @@ export interface GameHandle {
   openDaily?: () => void;
   closeDaily?: () => void;
   setFishName?: (name: string) => void;
+  openSettings?: () => void;
+  closeSettings?: () => void;
   unlockEvolutionTest?: (nodeId: string) => boolean;
   addGrowthPearlsTest?: (amount: number) => void;
   setTouchControlsVisible?: (visible: boolean) => void;

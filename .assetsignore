@@ -10,3 +10,10 @@ package-lock.json
 tsconfig.json
 wrangler.toml
 LICENSES.txt
+.wrangler
+rust
+betachanges.md
+build.mjs
+bun.lock
+server.js
+public

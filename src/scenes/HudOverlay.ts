@@ -31,6 +31,7 @@ export interface HudCallbacks {
   onOpenGuide: () => void;
   onOpenDaily: () => void;
   onStartEndless: () => void;
+  onOpenSettings: () => void;
   onStartLevel: (levelId: number) => void;
   onBackToTitle: () => void;
   onNextLevel: () => void;
@@ -171,6 +172,7 @@ export class HudOverlay {
   private mapPearlText: Phaser.GameObjects.Text;
   private mapMuteBtn: Phaser.GameObjects.Container;
   private mapMuteLabel: Phaser.GameObjects.Text;
+  private mapSetBtn: Phaser.GameObjects.Container;
   private mapChapterBar: Phaser.GameObjects.Container;
   private mapChapterTabs: {
     mapId: number;
@@ -190,12 +192,23 @@ export class HudOverlay {
 
   private storyBarContainer: Phaser.GameObjects.Container;
   private storyBarBg: Phaser.GameObjects.Graphics;
+  private storyPortraitRing: Phaser.GameObjects.Graphics;
   private storyPortrait: Phaser.GameObjects.Image;
   private storyLevelTitle: Phaser.GameObjects.Text;
   private storyText: Phaser.GameObjects.Text;
   private storyMetaText: Phaser.GameObjects.Text;
   private diveInBtn: Phaser.GameObjects.Container;
   private diveInLockedOverlay: Phaser.GameObjects.Container;
+  private isPortraitStoryLayout = false;
+  private storyTitleMaxW = 502;
+  private storyTextMaxW = 502;
+  private storyTextMaxH = 46;
+  private storyMetaMaxW = 502;
+  private currentDpr = 1;
+  private appliedTextDpr = 0;
+  private lastLayoutCssW = 1280;
+  private lastLayoutCssH = 720;
+  private fontRefreshHandler: (() => void) | null = null;
 
   // =========================================================================
   // --- GAME OVER / VICTORY OVERLAY ---
@@ -226,6 +239,23 @@ export class HudOverlay {
   private lastFishMenuLevelId = -1;
   private lastFishMenuTier = -1;
   private lastFishMenuMega = false;
+  private lastScoreTextVal = -1;
+  private lastPearlsTextVal = -1;
+  private lastLivesVal = -1;
+  private lastMaxHeartsVal = -1;
+  private lastGrowthHeaderStr = '';
+  private lastGrowthColorStr = '';
+  private lastBossNameStr = '';
+  private lastBossHintStr = '';
+  private lastBossHintColor = '';
+  private lastChompTitleStr = '';
+  private lastChompTitleColor = '';
+  private lastChompSubStr = '';
+  private lastDashLabelStr = '';
+  private lastBreachBadgeStr = '';
+  private lastBreachBadgeColor = '';
+  private lastPowerupTextStr = '';
+  private lastPowerupColorStr = '';
 
   private selectedLevelId = 1;
   private currentSave: SaveData = {
@@ -280,7 +310,19 @@ export class HudOverlay {
     });
     muteBtn.add([muteBg, this.muteLabel, muteHit]);
 
-    this.menuGroup.add([menuBtn, muteBtn]);
+    const hudSetBtn = this.createCartoonButton(
+      160,
+      20,
+      44,
+      36,
+      'SET',
+      0x3ba8e6,
+      0x1b6394,
+      () => this.callbacks.onOpenSettings(),
+      '14px'
+    );
+
+    this.menuGroup.add([menuBtn, muteBtn, hudSetBtn]);
     for (let i = 0; i < MAX_LIVES + 1; i++) {
       const heart = scene.add
         .image(18 + i * 28, 54, 'ui_heart')
@@ -565,13 +607,13 @@ export class HudOverlay {
     this.titleContainer = scene.add.container(0, 0).setDepth(600);
     this.titleScrim = scene.add.rectangle(0, 0, 100, 100, 0x04253d, 0.12).setOrigin(0, 0);
 
-    // Clean Top-Right Bar on Main Menu (White Growth Pearl Pill + Pink Pearl Pill + SFX Toggle)
+    // Clean Top-Right Bar on Main Menu (White Growth Pearl Pill + Pink Pearl Pill + Settings + SFX Toggle)
     this.titleTopBar = scene.add.container(0, 0);
     const gpBg = scene.add.graphics();
-    this.drawCartoonPill(gpBg, -274, -21, 94, 42, 0x0b2a4a, 0x134a78, 4);
-    const gpIcon = scene.add.image(-250, 0, 'ui_growth_pearl').setDisplaySize(24, 24);
+    this.drawCartoonPill(gpBg, -340, -21, 94, 42, 0x0b2a4a, 0x134a78, 4);
+    const gpIcon = scene.add.image(-316, 0, 'ui_growth_pearl').setDisplaySize(24, 24);
     this.titleGrowthPearlText = scene.add
-      .text(-230, 0, '3', {
+      .text(-296, 0, '3', {
         fontFamily: 'LilitaOne, sans-serif',
         fontSize: '21px',
         color: '#FFFFFF',
@@ -581,10 +623,10 @@ export class HudOverlay {
       .setOrigin(0, 0.5);
 
     const tpBg = scene.add.graphics();
-    this.drawCartoonPill(tpBg, -172, -21, 96, 42, 0x0b2a4a, 0x134a78, 4);
-    const tpIcon = scene.add.image(-148, 0, 'pearl_gem').setDisplaySize(24, 24);
+    this.drawCartoonPill(tpBg, -238, -21, 96, 42, 0x0b2a4a, 0x134a78, 4);
+    const tpIcon = scene.add.image(-214, 0, 'pearl_gem').setDisplaySize(24, 24);
     this.titlePearlText = scene.add
-      .text(-128, 0, '5', {
+      .text(-194, 0, '5', {
         fontFamily: 'LilitaOne, sans-serif',
         fontSize: '21px',
         color: '#FFF4C2',
@@ -592,6 +634,18 @@ export class HudOverlay {
         strokeThickness: 4,
       })
       .setOrigin(0, 0.5);
+
+    const titleSetBtn = this.createCartoonButton(
+      -102,
+      0,
+      62,
+      42,
+      'SET',
+      0x3ba8e6,
+      0x1b6394,
+      () => this.callbacks.onOpenSettings(),
+      '16px'
+    );
 
     const tMuteBg = scene.add.graphics();
     this.drawCartoonPill(tMuteBg, -62, -21, 62, 42, 0x0b2a4a, 0x1c5d94, 4);
@@ -620,6 +674,7 @@ export class HudOverlay {
       tpBg,
       tpIcon,
       this.titlePearlText,
+      titleSetBtn,
       tMuteBg,
       this.titleMuteLabel,
       tMuteHit,
@@ -875,6 +930,18 @@ export class HudOverlay {
     });
     this.mapMuteBtn.add([mapMuteBg, this.mapMuteLabel, mapMuteHit]);
 
+    this.mapSetBtn = this.createCartoonButton(
+      0,
+      0,
+      58,
+      44,
+      'SET',
+      0x3ba8e6,
+      0x1b6394,
+      () => this.callbacks.onOpenSettings(),
+      '16px'
+    );
+
     this.mapContainer.add([
       this.mapHeaderBg,
       this.mapHeaderTitle,
@@ -882,6 +949,7 @@ export class HudOverlay {
       this.mapEvolveBtn,
       this.mapPearlPill,
       this.mapShopBtn,
+      this.mapSetBtn,
       this.mapMuteBtn,
     ]);
 
@@ -943,12 +1011,13 @@ export class HudOverlay {
     this.mapChapterBanner = scene.add
       .text(0, 0, '', {
         fontFamily: 'VarelaRound, sans-serif',
-        fontSize: '13.5px',
+        fontSize: '13px',
         color: '#FFF8EC',
         stroke: '#0B2340',
-        strokeThickness: 4,
-        backgroundColor: 'rgba(11, 35, 64, 0.72)',
-        padding: { x: 12, y: 4 },
+        strokeThickness: 2,
+        lineSpacing: 3,
+        backgroundColor: 'rgba(11, 35, 64, 0.78)',
+        padding: { x: 10, y: 5 },
         align: 'center',
       })
       .setOrigin(0.5);
@@ -974,12 +1043,12 @@ export class HudOverlay {
       const namePill = scene.add
         .text(0, 36, '', {
           fontFamily: 'LilitaOne, sans-serif',
-          fontSize: '12.5px',
+          fontSize: '13.5px',
           color: '#FFFFFF',
           stroke: '#0B2340',
-          strokeThickness: 5,
-          backgroundColor: 'rgba(11, 35, 64, 0.85)',
-          padding: { x: 7, y: 2 },
+          strokeThickness: 3,
+          backgroundColor: 'rgba(11, 35, 64, 0.88)',
+          padding: { x: 8, y: 3 },
         })
         .setOrigin(0.5, 0);
 
@@ -1194,13 +1263,7 @@ export class HudOverlay {
     // Bottom Story Info Wood-Plank Banner
     this.storyBarContainer = scene.add.container(0, 0);
     this.storyBarBg = scene.add.graphics();
-    const portraitRing = scene.add.graphics();
-    portraitRing.fillStyle(0x0b3f6b, 1);
-    portraitRing.fillCircle(-366, 0, 38);
-    portraitRing.lineStyle(4, 0x2e1608, 1);
-    portraitRing.strokeCircle(-366, 0, 38);
-    portraitRing.lineStyle(2.5, 0x7cf2ff, 0.75);
-    portraitRing.strokeCircle(-366, 0, 33);
+    this.storyPortraitRing = scene.add.graphics();
 
     this.storyPortrait = scene.add.image(-366, 0, 'player_fish').setScale(0.155);
     this.storyLevelTitle = scene.add
@@ -1209,7 +1272,7 @@ export class HudOverlay {
         fontSize: '21px',
         color: '#FFE65C',
         stroke: '#2E1608',
-        strokeThickness: 6,
+        strokeThickness: 5,
       })
       .setOrigin(0, 0.5);
     this.storyText = scene.add
@@ -1218,8 +1281,8 @@ export class HudOverlay {
         fontSize: '13.5px',
         color: '#FFF8EC',
         stroke: '#2E1608',
-        strokeThickness: 3,
-        lineSpacing: 2,
+        strokeThickness: 2,
+        lineSpacing: 3,
         wordWrap: { width: 500, useAdvancedWrap: true },
       })
       .setOrigin(0, 0.5);
@@ -1229,7 +1292,7 @@ export class HudOverlay {
         fontSize: '13px',
         color: '#7CF2FF',
         stroke: '#2E1608',
-        strokeThickness: 4,
+        strokeThickness: 3,
       })
       .setOrigin(0, 0.5);
 
@@ -1266,7 +1329,7 @@ export class HudOverlay {
 
     this.storyBarContainer.add([
       this.storyBarBg,
-      portraitRing,
+      this.storyPortraitRing,
       this.storyPortrait,
       this.storyLevelTitle,
       this.storyText,
@@ -1427,7 +1490,74 @@ export class HudOverlay {
       .setAlpha(0)
       .setVisible(false);
 
-    this.layout(scene.scale.width, scene.scale.height);
+    for (const obj of this.getScreenObjects()) {
+      obj.setData('screenUI', true);
+    }
+
+    const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+    this.layout(
+      Math.max(320, scene.scale.width / dpr),
+      Math.max(240, scene.scale.height / dpr),
+      dpr
+    );
+
+    this.fontRefreshHandler = () => {
+      this.refreshAllTexts();
+    };
+    window.addEventListener('chomp:fonts-loaded', this.fontRefreshHandler);
+  }
+
+  public getScreenObjects(): Phaser.GameObjects.GameObject[] {
+    return [
+      this.hudContainer,
+      this.titleContainer,
+      this.mapContainer,
+      this.endContainer,
+      this.bannerText,
+      this.tutorialContainer,
+      this.transitionVeil,
+    ];
+  }
+
+  public destroy(): void {
+    if (this.fontRefreshHandler) {
+      window.removeEventListener('chomp:fonts-loaded', this.fontRefreshHandler);
+      this.fontRefreshHandler = null;
+    }
+  }
+
+  private walkTexts(
+    node: Phaser.GameObjects.GameObject,
+    fn: (txt: Phaser.GameObjects.Text) => void
+  ): void {
+    if (node instanceof Phaser.GameObjects.Text) {
+      fn(node);
+      return;
+    }
+    if (node instanceof Phaser.GameObjects.Container) {
+      for (const child of node.list) {
+        this.walkTexts(child, fn);
+      }
+    }
+  }
+
+  private applyTextResolution(dpr: number): void {
+    if (Math.abs(this.appliedTextDpr - dpr) < 0.05) return;
+    this.appliedTextDpr = dpr;
+    for (const root of this.getScreenObjects()) {
+      this.walkTexts(root, (txt) => {
+        txt.setResolution(dpr);
+      });
+    }
+  }
+
+  public refreshAllTexts(): void {
+    for (const root of this.getScreenObjects()) {
+      this.walkTexts(root, (txt) => {
+        txt.updateText();
+      });
+    }
+    this.layout(this.lastLayoutCssW, this.lastLayoutCssH, this.currentDpr);
   }
 
   private isLevelUnlocked(lvl: LevelConfig): boolean {
@@ -1876,41 +2006,52 @@ export class HudOverlay {
     gfx.strokeRoundedRect(x, y, w, h, radius);
   }
 
-  public layout(width: number, height: number): void {
+  public layout(width: number, height: number, dpr = this.currentDpr): void {
+    this.currentDpr = dpr;
+    this.lastLayoutCssW = width;
+    this.lastLayoutCssH = height;
+    this.applyTextResolution(dpr);
+
+    this.hudContainer.setScale(dpr);
+    this.titleContainer.setScale(dpr);
+    this.mapContainer.setScale(dpr);
+    this.endContainer.setScale(dpr);
+
     const isPortrait = height > width || width < 600;
     const isShortLandscape = !isPortrait && height < 500;
     const pad = isPortrait ? 8 : isShortLandscape ? 8 : width < 680 ? 8 : 14;
 
     if (isPortrait) {
-      // Clean 2-row Floating Mobile Portrait HUD
-      const rowScale = Math.min(0.84, Math.max(0.54, (width - pad * 2) / 480));
-      const row1Y = pad;
-      const row2Y = pad + Math.round(72 * rowScale);
-      const totalBarH = row2Y + Math.round(72 * rowScale);
+      // Compact 2-row Floating Mobile Portrait HUD (leaves >88% of screen for gameplay)
+      const pPad = 5;
+      const rowScale = Math.min(0.62, Math.max(0.44, (width - pPad * 2) / 506));
+      const row1Y = 5;
+      const row2Scale = Math.min(0.54, Math.max(0.42, (width - pPad * 2) / 476));
+      const row2Y = row1Y + Math.round(69 * rowScale);
+      const totalBarH = row2Y + Math.round(68 * row2Scale);
 
       this.hudBarBg.clear();
 
-      // Row 1: MENU + SFX + Hearts (left), SCORE + PEARLS (center), ABILITY (right)
-      this.menuGroup.setPosition(pad, row1Y).setScale(rowScale);
+      // Row 1: MENU + SFX + SET + Hearts (left), SCORE + PEARLS (center), ABILITY (right)
+      this.menuGroup.setPosition(pPad, row1Y).setScale(rowScale);
       const abilityW = 128 * rowScale;
-      const abilityX = width - pad - abilityW;
+      const abilityX = width - pPad - abilityW;
       this.abilityGroup.setPosition(abilityX, row1Y).setScale(rowScale);
       const scoreW = 166 * rowScale;
-      this.scoreGroup.setPosition(abilityX - 8 * rowScale - scoreW, row1Y).setScale(rowScale);
+      this.scoreGroup.setPosition(abilityX - 6 * rowScale - scoreW, row1Y).setScale(rowScale);
 
       // Row 2: GROWTH + Fish Menu (left), CHOMP! / Boss HP (right)
-      const row2Scale = Math.min(0.8, Math.max(0.52, (width - pad * 2) / 480));
-      this.growthGroup.setPosition(pad, row2Y).setScale(row2Scale);
-      const centerX = width - pad - 114 * row2Scale;
+      this.growthGroup.setPosition(pPad, row2Y).setScale(row2Scale);
+      const centerX = width - pPad - 114 * row2Scale;
       this.chompMeterGroup.setPosition(centerX, row2Y).setScale(row2Scale);
-      this.bossBarContainer.setPosition(width * 0.5, row2Y).setScale(row2Scale * 0.92);
-      this.powerupContainer.setPosition(width * 0.5, totalBarH + 8).setScale(row2Scale);
+      this.bossBarContainer.setPosition(width * 0.5, row2Y).setScale(Math.min(0.76, (width - pPad * 2) / 316));
+      this.powerupContainer.setPosition(width * 0.5, totalBarH + 5).setScale(row2Scale * 1.05);
     } else {
       // Single-row Floating Landscape / Desktop HUD over open ocean
       const hudScale = Math.min(
         1,
-        Math.max(0.52, (width - pad * 2) / 1060),
-        isShortLandscape ? Math.max(0.56, height / 520) : 1
+        Math.max(0.5, (width - pad * 2) / 1110),
+        isShortLandscape ? Math.max(0.54, height / 520) : 1
       );
 
       this.hudBarBg.clear();
@@ -1918,7 +2059,7 @@ export class HudOverlay {
       const topY = Math.round(pad * 0.7);
 
       this.menuGroup.setPosition(pad, topY).setScale(hudScale);
-      this.growthGroup.setPosition(pad + 148 * hudScale, topY).setScale(hudScale);
+      this.growthGroup.setPosition(pad + 194 * hudScale, topY).setScale(hudScale);
 
       const centerX = width * 0.5;
       this.chompMeterGroup.setPosition(centerX, topY).setScale(hudScale);
@@ -1934,24 +2075,23 @@ export class HudOverlay {
       this.scoreGroup.setPosition(abilityX - 10 * hudScale - scoreW, topY).setScale(hudScale);
     }
 
-    this.bannerText.setPosition(width / 2, isPortrait ? height * 0.3 : height * 0.3);
-    this.bannerText.setWordWrapWidth(Math.max(240, width - 40), true);
+    this.bannerText
+      .setPosition((width / 2) * dpr, height * 0.3 * dpr)
+      .setWordWrapWidth(Math.max(240, width - 40), true)
+      .setScale(dpr);
 
-    // Floating Level 1 Tutorial Prompt (clears touch controls on mobile landscape & portrait)
-    const maxTutW = isShortLandscape ? Math.max(260, width - 220) : width - 28;
-    const tutScale = Math.min(1, Math.max(0.5, maxTutW / 580));
-    const tutY = isPortrait
-      ? Math.min(height * 0.34, pad + Math.round(148 * Math.min(0.84, Math.max(0.54, (width - pad * 2) / 480))) + 42 * tutScale)
-      : height - Math.round(54 * tutScale) - (isShortLandscape ? 8 : 10);
-    this.tutorialContainer.setPosition(width / 2, tutY).setScale(tutScale);
+    const tutLayout = this.getTutorialLayout(width, height);
+    this.tutorialContainer
+      .setPosition((width / 2) * dpr, tutLayout.y * dpr)
+      .setScale(tutLayout.scale * dpr);
 
     // Title overlay
     this.titleScrim.setSize(width, height);
     const topBarScale = Math.min(
-      isPortrait ? 0.82 : isShortLandscape ? 0.8 : 1,
-      (width - 24) / 290
+      isPortrait ? 0.84 : isShortLandscape ? 0.8 : 1,
+      (width - 20) / 356
     );
-    this.titleTopBar.setPosition(width - 12, isShortLandscape ? 26 : 34).setScale(topBarScale);
+    this.titleTopBar.setPosition(width - 10, isShortLandscape ? 26 : 34).setScale(topBarScale);
     const titleFit = Math.min(
       1,
       (width - 24) / (isPortrait ? 510 : 540),
@@ -1968,6 +2108,19 @@ export class HudOverlay {
     this.transitionVeil.setSize(width, height);
     const endFit = Math.min(1, (width - 24) / 540, (height - 28) / 460);
     this.endCard.setPosition(width / 2, height / 2).setScale(endFit);
+  }
+
+  private getTutorialLayout(width: number, height: number): { scale: number; y: number } {
+    const isPortrait = height > width || width < 600;
+    const isShortLandscape = !isPortrait && height < 500;
+    const maxTutW = isShortLandscape ? Math.max(260, width - 220) : width - 24;
+    const scale = isPortrait
+      ? Math.min(0.68, Math.max(0.48, maxTutW / 580))
+      : Math.min(1, Math.max(0.5, maxTutW / 580));
+    const y = isPortrait
+      ? Math.max(115, height - 162)
+      : height - Math.round(54 * scale) - (isShortLandscape ? 8 : 10);
+    return { scale, y };
   }
 
   private mapBgQueued = new Set<string>();
@@ -2020,8 +2173,8 @@ export class HudOverlay {
       const src = tex.getSourceImage() as { width?: number; height?: number } | null;
       const tw = src?.width || 2048;
       const th = src?.height || 1024;
-      const w = this.scene.scale.width;
-      const h = this.scene.scale.height;
+      const w = this.lastLayoutCssW;
+      const h = this.lastLayoutCssH;
       this.mapBgImage.setPosition(w / 2, h / 2).setScale(Math.max(w / tw, h / th) * 1.04);
     };
 
@@ -2081,31 +2234,34 @@ export class HudOverlay {
       this.mapHeaderTitle.setPosition(width / 2, 28);
       this.fitTextWidth(this.mapHeaderTitle, headerW - 22, 28);
 
-      const btnScale = Math.min(0.84, Math.max(0.52, (width - 20) / 506));
+      const btnScale = Math.min(0.84, Math.max(0.48, (width - 16) / 568));
       const rowY = 70;
-      this.mapBackBtn.setPosition(10 + 50 * btnScale, rowY).setScale(btnScale);
+      this.mapBackBtn.setPosition(8 + 50 * btnScale, rowY).setScale(btnScale);
       this.mapEvolveBtn
-        .setPosition(10 + (100 + 6 + 56) * btnScale, rowY)
+        .setPosition(8 + (100 + 5 + 56) * btnScale, rowY)
         .setScale(btnScale);
-      this.mapMuteBtn.setPosition(width - 10 - 28 * btnScale, rowY).setScale(btnScale);
+      this.mapMuteBtn.setPosition(width - 8 - 28 * btnScale, rowY).setScale(btnScale);
+      this.mapSetBtn
+        .setPosition(width - 8 - (56 + 5 + 29) * btnScale, rowY)
+        .setScale(btnScale);
       this.mapShopBtn
-        .setPosition(width - 10 - (56 + 6 + 53) * btnScale, rowY)
+        .setPosition(width - 8 - (56 + 5 + 58 + 5 + 53) * btnScale, rowY)
         .setScale(btnScale);
       this.mapPearlPill
-        .setPosition(width - 10 - (56 + 6 + 106 + 6 + 46) * btnScale, rowY)
+        .setPosition(width - 8 - (56 + 5 + 58 + 5 + 106 + 5 + 46) * btnScale, rowY)
         .setScale(btnScale);
       chapterBarY = 108;
     } else {
       // Single-row top header (works for desktop AND compact mobile landscape!)
       const btnScale = isShortLandscape
-        ? Math.min(0.76, Math.max(0.54, width / 920))
-        : width < 920
-          ? Math.max(0.7, width / 960)
+        ? Math.min(0.76, Math.max(0.5, width / 980))
+        : width < 960
+          ? Math.max(0.66, width / 1020)
           : 1;
       const topPad = isShortLandscape ? 8 : 12;
       const headerH = isShortLandscape ? 38 : 46;
       const btnY = topPad + headerH * 0.5;
-      const availCenter = Math.max(180, width - 524 * btnScale);
+      const availCenter = Math.max(170, width - 590 * btnScale);
       const headerW = Math.min(370, availCenter - 12);
 
       this.mapHeaderBg.clear();
@@ -2127,11 +2283,14 @@ export class HudOverlay {
         .setPosition(12 + (100 + 8 + 56) * btnScale, btnY)
         .setScale(btnScale);
       this.mapMuteBtn.setPosition(width - 12 - 28 * btnScale, btnY).setScale(btnScale);
+      this.mapSetBtn
+        .setPosition(width - 12 - (56 + 6 + 29) * btnScale, btnY)
+        .setScale(btnScale);
       this.mapShopBtn
-        .setPosition(width - 12 - (56 + 8 + 53) * btnScale, btnY)
+        .setPosition(width - 12 - (56 + 6 + 58 + 6 + 53) * btnScale, btnY)
         .setScale(btnScale);
       this.mapPearlPill
-        .setPosition(width - 12 - (56 + 8 + 106 + 8 + 46) * btnScale, btnY)
+        .setPosition(width - 12 - (56 + 6 + 58 + 6 + 106 + 6 + 46) * btnScale, btnY)
         .setScale(btnScale);
       chapterBarY = isShortLandscape ? 64 : 82;
     }
@@ -2145,30 +2304,122 @@ export class HudOverlay {
     // Hide the long flavor sub-banner on very short mobile landscape screens so stage nodes have full room
     const showChapterBanner = !(isShortLandscape && height < 440);
     this.mapChapterBanner.setVisible(showChapterBanner);
-    const bannerY = chapterBarY + Math.round(28 * chapterScale) + (showChapterBanner ? 12 : 0);
+    const bannerTop = chapterBarY + Math.round(22 * chapterScale) + 6;
+    let bannerBottom = bannerTop;
     if (showChapterBanner) {
-      this.mapChapterBanner.setPosition(width / 2, bannerY);
+      this.mapChapterBanner.setScale(1);
       this.mapChapterBanner.setWordWrapWidth(Math.min(720, width - 28), true);
-      this.fitTextWidth(this.mapChapterBanner, width - 24, isPortrait ? 38 : 34);
+      const bannerH = Math.max(24, this.mapChapterBanner.height);
+      const bannerY = bannerTop + bannerH * 0.5;
+      this.mapChapterBanner.setPosition(width / 2, bannerY);
+      bannerBottom = bannerTop + bannerH;
     }
 
-    const mapTop = showChapterBanner
-      ? bannerY + (isPortrait ? 28 : 24)
-      : chapterBarY + Math.round(22 * chapterScale) + 10;
+    const mapTop = showChapterBanner ? bannerBottom + (isPortrait ? 12 : 10) : bannerTop + 8;
 
-    const storyFit = Math.min(
-      1,
-      (width - 16) / 880,
-      (height * (isShortLandscape ? 0.25 : 0.24)) / 138
-    );
-    const storyBarH = 134 * storyFit;
-    const mapBottom = height - storyBarH - (isShortLandscape ? 12 : 20);
+    let mapBottom: number;
+    this.isPortraitStoryLayout = isPortrait;
+    if (isPortrait) {
+      // Dedicated readable portrait story card (no squished 860px scale!)
+      const cardW = Math.min(width - 16, 460);
+      const cardH = 118;
+      this.storyBarBg.clear();
+      this.drawCartoonPill(
+        this.storyBarBg,
+        -cardW / 2,
+        -cardH / 2,
+        cardW,
+        cardH,
+        0x0b2a4a,
+        0x103d66,
+        4.5,
+        0.96
+      );
+
+      const pX = -cardW / 2 + 28;
+      const pY = 8;
+      this.storyPortraitRing.clear();
+      this.storyPortraitRing.fillStyle(0x0b3f6b, 1);
+      this.storyPortraitRing.fillCircle(pX, pY, 19);
+      this.storyPortraitRing.lineStyle(3, 0x2e1608, 1);
+      this.storyPortraitRing.strokeCircle(pX, pY, 19);
+      this.storyPortraitRing.lineStyle(2, 0x7cf2ff, 0.75);
+      this.storyPortraitRing.strokeCircle(pX, pY, 15.5);
+      this.storyPortrait.setPosition(pX, pY).setScale(0.088);
+
+      const btnScale = 0.64;
+      const btnW = 180 * btnScale;
+      const btnX = cardW / 2 - 10 - btnW * 0.5;
+      const btnY = 12;
+      this.diveInBtn.setPosition(btnX, btnY).setScale(btnScale);
+      this.diveInLockedOverlay.setPosition(btnX, btnY).setScale(btnScale);
+
+      const titleLeft = -cardW / 2 + 12;
+      const textLeft = -cardW / 2 + 54;
+      const textRight = btnX - btnW * 0.5 - 10;
+      this.storyTitleMaxW = cardW - 24;
+      this.storyTextMaxW = Math.max(120, textRight - textLeft);
+      this.storyTextMaxH = 44;
+      this.storyMetaMaxW = Math.max(140, textRight - titleLeft);
+
+      this.storyLevelTitle.setFontSize(16).setStroke('#2E1608', 4).setPosition(titleLeft, -cardH / 2 + 19);
+      this.storyText
+        .setFontSize(12.5)
+        .setStroke('#2E1608', 2)
+        .setPosition(textLeft, 6)
+        .setWordWrapWidth(this.storyTextMaxW, true);
+      this.storyMetaText.setFontSize(11.5).setStroke('#2E1608', 3).setPosition(titleLeft, cardH / 2 - 15);
+
+      this.storyBarContainer.setPosition(width / 2, height - cardH * 0.5 - 8).setScale(1);
+      mapBottom = height - cardH - 16;
+    } else {
+      const storyFit = Math.min(
+        1,
+        (width - 16) / 880,
+        (height * (isShortLandscape ? 0.25 : 0.24)) / 138
+      );
+      const storyBarH = 134 * storyFit;
+      mapBottom = height - storyBarH - (isShortLandscape ? 12 : 20);
+
+      this.storyBarBg.clear();
+      this.drawCartoonPill(this.storyBarBg, -430, -67, 860, 134, 0x0b2a4a, 0x103d66, 5, 0.96);
+
+      this.storyPortraitRing.clear();
+      this.storyPortraitRing.fillStyle(0x0b3f6b, 1);
+      this.storyPortraitRing.fillCircle(-366, 0, 38);
+      this.storyPortraitRing.lineStyle(4, 0x2e1608, 1);
+      this.storyPortraitRing.strokeCircle(-366, 0, 38);
+      this.storyPortraitRing.lineStyle(2.5, 0x7cf2ff, 0.75);
+      this.storyPortraitRing.strokeCircle(-366, 0, 33);
+      this.storyPortrait.setPosition(-366, 0).setScale(0.155);
+
+      this.diveInBtn.setPosition(316, 0).setScale(1);
+      this.diveInLockedOverlay.setPosition(316, 0).setScale(1);
+
+      this.storyTitleMaxW = 502;
+      this.storyTextMaxW = 502;
+      this.storyTextMaxH = 46;
+      this.storyMetaMaxW = 502;
+
+      this.storyLevelTitle.setFontSize(21).setStroke('#2E1608', 5).setPosition(-308, -42);
+      this.storyText
+        .setFontSize(13.5)
+        .setStroke('#2E1608', 2)
+        .setPosition(-308, 0)
+        .setWordWrapWidth(500, true);
+      this.storyMetaText.setFontSize(13).setStroke('#2E1608', 3).setPosition(-308, 44);
+
+      this.storyBarContainer
+        .setPosition(width / 2, height - storyBarH * 0.5 - (isShortLandscape ? 8 : 12))
+        .setScale(storyFit);
+    }
+
     const usableH = Math.max(110, mapBottom - mapTop);
 
     const chapterLevels = getLevelsForMap(this.activeMapId);
     const nodePositions: { x: number; y: number }[] = [];
     const nodeScale = isPortrait
-      ? Math.min(0.92, Math.max(0.68, width / 460))
+      ? Math.min(0.96, Math.max(0.76, width / 420))
       : isShortLandscape
         ? Math.min(0.76, Math.max(0.56, height / 520))
         : Math.min(1, Math.max(0.64, Math.min(width / 980, height / 660)));
@@ -2212,7 +2463,7 @@ export class HudOverlay {
         ny = mapTop + usableH * ((lvl.mapY - 0.16) / 0.62);
       }
 
-      const marginTop = Math.round(32 * nodeScale) + 6;
+      const marginTop = Math.round(34 * nodeScale) + 8;
       const marginBot = Math.round(44 * nodeScale) + 6;
       const clampedY = Phaser.Math.Clamp(ny, mapTop + marginTop, Math.max(mapTop + marginTop, mapBottom - marginBot));
       nodePositions.push({ x: nx, y: clampedY });
@@ -2480,7 +2731,7 @@ export class HudOverlay {
       this.selectedLevelId = pick.id;
     }
     this.refreshMapNodesForActiveChapter();
-    this.layoutMap(this.scene.scale.width, this.scene.scale.height);
+    this.layoutMap(this.lastLayoutCssW, this.lastLayoutCssH);
 
     // Subtle smooth settle when switching chapters on the Adventure Map
     if (changed && this.mapContainer.visible && !this.transitioning) {
@@ -2660,7 +2911,7 @@ export class HudOverlay {
     }
 
     this.refreshMapNodesForActiveChapter();
-    this.layoutMap(this.scene.scale.width, this.scene.scale.height);
+    this.layoutMap(this.lastLayoutCssW, this.lastLayoutCssH);
   }
 
   public selectMapLevel(levelId: number, animate = true): void {
@@ -2739,10 +2990,11 @@ export class HudOverlay {
             : '';
     this.storyLevelTitle.setText(`${prefix}  •  ${lvl.name.toUpperCase()}`);
     this.storyLevelTitle.setColor(lvl.badgeColor);
-    this.fitTextWidth(this.storyLevelTitle, 502);
+    this.fitTextWidth(this.storyLevelTitle, this.storyTitleMaxW);
 
     this.storyText.setText(applyFishName(lvl.story, this.currentSave.fishName));
-    this.fitTextWidth(this.storyText, 502, 46);
+    this.storyText.setWordWrapWidth(this.storyTextMaxW, true);
+    this.fitTextWidth(this.storyText, this.storyTextMaxW, this.storyTextMaxH);
 
     let lockHint: string;
     if (isBranchBonus) {
@@ -2766,7 +3018,7 @@ export class HudOverlay {
         ? `${lvl.biome.toUpperCase()}${extraTag}  •  BEST: ${best} (${stars}/3 ★)`
         : lockHint
     );
-    this.fitTextWidth(this.storyMetaText, 502);
+    this.fitTextWidth(this.storyMetaText, this.storyMetaMaxW);
   }
 
   public getSelectedLevelId(): number {
@@ -2899,8 +3151,8 @@ export class HudOverlay {
     this.endCard.setScale(0.84);
     const targetScale = Math.min(
       1,
-      (this.scene.scale.width - 32) / 540,
-      (this.scene.scale.height - 32) / 460
+      (this.lastLayoutCssW - 32) / 540,
+      (this.lastLayoutCssH - 32) / 460
     );
     this.scene.tweens.add({
       targets: this.endCard,
@@ -2993,15 +3245,25 @@ export class HudOverlay {
     bossStunned: boolean;
     dayPhase?: 'day' | 'sunset' | 'night';
   }): void {
-    this.scoreText.setText(`${params.score}`);
-    this.fitTextWidth(this.scoreText, 84);
-    this.hudPearlText.setText(`${params.pearls}`);
-    this.fitTextWidth(this.hudPearlText, 48);
+    if (params.score !== this.lastScoreTextVal) {
+      this.lastScoreTextVal = params.score;
+      this.scoreText.setText(`${params.score}`);
+      this.fitTextWidth(this.scoreText, 84);
+    }
+    if (params.pearls !== this.lastPearlsTextVal) {
+      this.lastPearlsTextVal = params.pearls;
+      this.hudPearlText.setText(`${params.pearls}`);
+      this.fitTextWidth(this.hudPearlText, 48);
+    }
 
     const maxHearts = params.maxLives ?? MAX_LIVES;
-    for (let i = 0; i < this.heartIcons.length; i++) {
-      this.heartIcons[i].setVisible(i < maxHearts);
-      this.heartIcons[i].setTexture(i < params.lives ? 'ui_heart' : 'ui_heart_empty');
+    if (params.lives !== this.lastLivesVal || maxHearts !== this.lastMaxHeartsVal) {
+      this.lastLivesVal = params.lives;
+      this.lastMaxHeartsVal = maxHearts;
+      for (let i = 0; i < this.heartIcons.length; i++) {
+        this.heartIcons[i].setVisible(i < maxHearts);
+        this.heartIcons[i].setTexture(i < params.lives ? 'ui_heart' : 'ui_heart_empty');
+      }
     }
 
     // Update Level's Fish Menu whenever level, tier, or megaJaw changes
@@ -3020,27 +3282,34 @@ export class HudOverlay {
     // --- ZONE 2: GROWTH BAR (or BONUS TIMER / ENDLESS WAVE) ---
     const tierCfg = SIZE_TIERS[params.tier] ?? SIZE_TIERS[0];
     let ratio: number;
+    let growthHeaderStr = '';
+    let growthColorStr = '';
     if (params.gameMode === 'endless') {
       const target = Math.max(1, params.endlessWaveTarget ?? 12);
       const kills = params.endlessWaveKills ?? 0;
       ratio = Phaser.Math.Clamp(kills / target, 0, 1);
-      this.growthHeaderText.setText(`WAVE ${params.endlessWave ?? 1} • ${kills}/${target} • ${tierCfg.name}`);
-      this.growthHeaderText.setColor('#FF9E3D');
+      growthHeaderStr = `WAVE ${params.endlessWave ?? 1} • ${kills}/${target} • ${tierCfg.name}`;
+      growthColorStr = '#FF9E3D';
     } else if (params.level.isBonus && params.level.bonusDuration) {
       ratio = Phaser.Math.Clamp(params.bonusTimer / params.level.bonusDuration, 0, 1);
-      this.growthHeaderText.setText(`BONUS • ${Math.ceil(params.bonusTimer)}s LEFT`);
-      this.growthHeaderText.setColor('#FFE047');
+      growthHeaderStr = `BONUS • ${Math.ceil(params.bonusTimer)}s LEFT`;
+      growthColorStr = '#FFE047';
     } else if (params.mermaidActive) {
       ratio = 1;
-      this.growthHeaderText.setText('MERMAID BONUS! GRAB PEARLS!');
-      this.growthHeaderText.setColor('#9BF9FF');
+      growthHeaderStr = 'MERMAID BONUS! GRAB PEARLS!';
+      growthColorStr = '#9BF9FF';
     } else {
       ratio = Phaser.Math.Clamp(params.growth / Math.max(1, params.goalGrowth), 0, 1);
       const customName = sanitizeFishName(this.currentSave.fishName).toUpperCase();
-      this.growthHeaderText.setText(`${customName} • ${tierCfg.name}`);
-      this.growthHeaderText.setColor(tierCfg.color);
+      growthHeaderStr = `${customName} • ${tierCfg.name}`;
+      growthColorStr = tierCfg.color;
     }
-    this.fitTextWidth(this.growthHeaderText, 212);
+    if (growthHeaderStr !== this.lastGrowthHeaderStr || growthColorStr !== this.lastGrowthColorStr) {
+      this.lastGrowthHeaderStr = growthHeaderStr;
+      this.lastGrowthColorStr = growthColorStr;
+      this.growthHeaderText.setText(growthHeaderStr).setColor(growthColorStr);
+      this.fitTextWidth(this.growthHeaderText, 212);
+    }
 
     if (Math.abs(ratio - this.lastGrowthRatio) > 0.005) {
       this.lastGrowthRatio = ratio;
@@ -3063,13 +3332,22 @@ export class HudOverlay {
     if (params.bossActive) {
       this.chompMeterGroup.setVisible(false);
       this.bossBarContainer.setVisible(true);
-      this.bossNameText.setText(`BOSS: ${params.bossName}`);
-      this.fitTextWidth(this.bossNameText, 282);
-      this.bossHintText.setText(
-        params.bossStunned ? 'BOSS STUNNED! CHOMP NOW!' : 'GRAB STUN ORB OR CHOMP TAIL!'
-      );
-      this.bossHintText.setColor(params.bossStunned ? '#6BFF8A' : '#9BF9FF');
-      this.fitTextWidth(this.bossHintText, 282);
+
+      const bName = `BOSS: ${params.bossName}`;
+      if (bName !== this.lastBossNameStr) {
+        this.lastBossNameStr = bName;
+        this.bossNameText.setText(bName);
+        this.fitTextWidth(this.bossNameText, 282);
+      }
+
+      const bHint = params.bossStunned ? 'BOSS STUNNED! CHOMP NOW!' : 'GRAB STUN ORB OR CHOMP TAIL!';
+      const bColor = params.bossStunned ? '#6BFF8A' : '#9BF9FF';
+      if (bHint !== this.lastBossHintStr || bColor !== this.lastBossHintColor) {
+        this.lastBossHintStr = bHint;
+        this.lastBossHintColor = bColor;
+        this.bossHintText.setText(bHint).setColor(bColor);
+        this.fitTextWidth(this.bossHintText, 282);
+      }
 
       const hpRatio = Phaser.Math.Clamp(params.bossHp / Math.max(1, params.bossMaxHp), 0, 1);
       if (Math.abs(hpRatio - this.lastBossHpRatio) > 0.005) {
@@ -3091,53 +3369,64 @@ export class HudOverlay {
       const frenzyHex = params.combo >= 2 ? comboTier.hex : 0x3ec8ff;
 
       if (params.combo >= 2) {
-        this.chompMeterTitle.setText(comboTier.label);
-        this.chompMeterTitle.setColor(comboTier.color);
-        const fittedScale = this.fitTextWidth(this.chompMeterTitle, 198);
-        this.chompMeterSub.setText(`COMBO x${comboTier.multiplier}`);
-        this.fitTextWidth(this.chompMeterSub, 198);
-        if (comboTier.multiplier > this.lastComboTierMult) {
-          this.scene.tweens.killTweensOf(this.chompMeterTitle);
-          this.chompMeterTitle.setScale(fittedScale * 1.18);
-          this.scene.tweens.add({
-            targets: this.chompMeterTitle,
-            scale: fittedScale,
-            duration: 240,
-            ease: 'Back.easeOut',
-          });
+        if (comboTier.label !== this.lastChompTitleStr || comboTier.color !== this.lastChompTitleColor) {
+          this.lastChompTitleStr = comboTier.label;
+          this.lastChompTitleColor = comboTier.color;
+          this.chompMeterTitle.setText(comboTier.label).setColor(comboTier.color);
+          const fittedScale = this.fitTextWidth(this.chompMeterTitle, 198);
+          if (comboTier.multiplier > this.lastComboTierMult) {
+            this.scene.tweens.killTweensOf(this.chompMeterTitle);
+            this.chompMeterTitle.setScale(fittedScale * 1.18);
+            this.scene.tweens.add({
+              targets: this.chompMeterTitle,
+              scale: fittedScale,
+              duration: 240,
+              ease: 'Back.easeOut',
+            });
+          }
+        }
+        const subStr = `COMBO x${comboTier.multiplier}`;
+        if (subStr !== this.lastChompSubStr) {
+          this.lastChompSubStr = subStr;
+          this.chompMeterSub.setText(subStr);
+          this.fitTextWidth(this.chompMeterSub, 198);
         }
       } else {
-        this.chompMeterTitle.setText(
+        const titleStr =
           params.gameMode === 'endless'
             ? `WAVE ${params.endlessWave ?? 1}`
             : params.gameMode === 'daily'
               ? 'DAILY!'
-              : 'CHOMP!'
-        );
-        this.chompMeterTitle.setColor(
-          params.gameMode === 'endless' ? '#FF9E3D' : '#FFE047'
-        );
-        this.fitTextWidth(this.chompMeterTitle, 198);
+              : 'CHOMP!';
+        const titleColor = params.gameMode === 'endless' ? '#FF9E3D' : '#FFE047';
+        if (titleStr !== this.lastChompTitleStr || titleColor !== this.lastChompTitleColor) {
+          this.lastChompTitleStr = titleStr;
+          this.lastChompTitleColor = titleColor;
+          this.chompMeterTitle.setText(titleStr).setColor(titleColor);
+          this.fitTextWidth(this.chompMeterTitle, 198);
+        }
         const phaseTag =
           params.dayPhase === 'night'
             ? '★ NIGHT'
             : params.dayPhase === 'sunset'
               ? '☀ SUNSET'
               : '☀ DAY';
-        this.chompMeterSub.setText(
-          params.mermaidActive
-            ? 'MERMAID BONUS!'
-            : params.gameMode === 'endless'
-              ? `${params.level.biome.toUpperCase()}`
-              : params.gameMode === 'daily'
-                ? `${params.dailyModifierName ?? 'DAILY'} • ${phaseTag}`
-                : isBranchBonusLevelId(params.level.id)
-                  ? `BONUS • ${phaseTag}`
-                  : isPathDotLevelId(params.level.id)
-                    ? `PATH • ${phaseTag}`
-                    : `LVL ${params.level.id} • ${phaseTag}`
-        );
-        this.fitTextWidth(this.chompMeterSub, 198);
+        const subStr = params.mermaidActive
+          ? 'MERMAID BONUS!'
+          : params.gameMode === 'endless'
+            ? `${params.level.biome.toUpperCase()}`
+            : params.gameMode === 'daily'
+              ? `${params.dailyModifierName ?? 'DAILY'} • ${phaseTag}`
+              : isBranchBonusLevelId(params.level.id)
+                ? `BONUS • ${phaseTag}`
+                : isPathDotLevelId(params.level.id)
+                  ? `PATH • ${phaseTag}`
+                  : `LVL ${params.level.id} • ${phaseTag}`;
+        if (subStr !== this.lastChompSubStr) {
+          this.lastChompSubStr = subStr;
+          this.chompMeterSub.setText(subStr);
+          this.fitTextWidth(this.chompMeterSub, 198);
+        }
       }
       this.lastComboTierMult = comboTier.multiplier;
 
@@ -3163,29 +3452,43 @@ export class HudOverlay {
       this.dashFill.fillRoundedRect(10, 21, 108, 22, 8);
       this.dashFill.fillStyle(ready ? 0x39d966 : 0x3399cc, 0.95);
       this.dashFill.fillRoundedRect(10, 21, Math.max(8, 108 * params.dashReadyRatio), 22, 8);
-      this.dashLabel.setText(ready ? 'DASH READY' : 'CHARGING');
-      this.fitTextWidth(this.dashLabel, 98);
+      const dashLabelStr = ready ? 'DASH READY' : 'CHARGING';
+      if (dashLabelStr !== this.lastDashLabelStr) {
+        this.lastDashLabelStr = dashLabelStr;
+        this.dashLabel.setText(dashLabelStr);
+        this.fitTextWidth(this.dashLabel, 98);
+      }
     }
 
+    let breachStr = 'DEEP REEF';
+    let breachCol = '#8EB4D0';
     if (params.level.allowBreach) {
       if (params.breachUnlocked) {
-        this.breachBadge.setText('⚡ SKY BREACH').setColor('#6BFFEA');
+        breachStr = '⚡ SKY BREACH';
+        breachCol = '#6BFFEA';
       } else {
-        this.breachBadge.setText('BREACH: SHOP').setColor('#FFE047');
+        breachStr = 'BREACH: SHOP';
+        breachCol = '#FFE047';
       }
-    } else {
-      this.breachBadge.setText('DEEP REEF').setColor('#8EB4D0');
     }
-    this.fitTextWidth(this.breachBadge, 112);
+    if (breachStr !== this.lastBreachBadgeStr || breachCol !== this.lastBreachBadgeColor) {
+      this.lastBreachBadgeStr = breachStr;
+      this.lastBreachBadgeColor = breachCol;
+      this.breachBadge.setText(breachStr).setColor(breachCol);
+      this.fitTextWidth(this.breachBadge, 112);
+    }
 
     // Active powerup pill
     if (params.activePowerup) {
       const info = POWERUP_INFO[params.activePowerup];
       this.powerupContainer.setVisible(true);
       this.powerupIcon.setFrame(info.frame);
-      this.powerupText.setText(info.label);
-      this.powerupText.setColor(info.color);
-      this.fitTextWidth(this.powerupText, 158);
+      if (info.label !== this.lastPowerupTextStr || info.color !== this.lastPowerupColorStr) {
+        this.lastPowerupTextStr = info.label;
+        this.lastPowerupColorStr = info.color;
+        this.powerupText.setText(info.label).setColor(info.color);
+        this.fitTextWidth(this.powerupText, 158);
+      }
       if (Math.abs(params.powerupRatio - this.lastPowerupRatio) > 0.01 || info.hex !== this.lastPowerupHex) {
         this.lastPowerupRatio = params.powerupRatio;
         this.lastPowerupHex = info.hex;
@@ -3199,9 +3502,12 @@ export class HudOverlay {
       const info = POWERUP_INFO.shield;
       this.powerupContainer.setVisible(true);
       this.powerupIcon.setFrame(info.frame);
-      this.powerupText.setText('PEARL SHIELD');
-      this.powerupText.setColor(info.color);
-      this.fitTextWidth(this.powerupText, 158);
+      if ('PEARL SHIELD' !== this.lastPowerupTextStr || info.color !== this.lastPowerupColorStr) {
+        this.lastPowerupTextStr = 'PEARL SHIELD';
+        this.lastPowerupColorStr = info.color;
+        this.powerupText.setText('PEARL SHIELD').setColor(info.color);
+        this.fitTextWidth(this.powerupText, 158);
+      }
       if (this.lastPowerupHex !== info.hex || this.lastPowerupRatio !== 1) {
         this.lastPowerupHex = info.hex;
         this.lastPowerupRatio = 1;
@@ -3211,27 +3517,30 @@ export class HudOverlay {
       }
     } else {
       this.powerupContainer.setVisible(false);
+      this.lastPowerupTextStr = '';
     }
   }
 
   public showBanner(text: string, color = '#FFE65C'): void {
     this.scene.tweens.killTweensOf(this.bannerText);
-    this.bannerText.setText(text).setColor(color).setAlpha(1).setScale(0.5);
-    this.bannerText.setY(this.scene.scale.height * 0.3);
+    const dpr = this.currentDpr;
+    const baseY = this.lastLayoutCssH * 0.3 * dpr;
+    this.bannerText.setText(text).setColor(color).setAlpha(1).setScale(0.5 * dpr);
+    this.bannerText.setY(baseY);
     this.scene.tweens.add({
       targets: this.bannerText,
-      scale: 1.04,
+      scale: 1.04 * dpr,
       duration: 240,
       ease: 'Back.easeOut',
       onComplete: () => {
         this.scene.tweens.add({
           targets: this.bannerText,
           alpha: 0,
-          y: this.bannerText.y - 24,
+          y: baseY - 24 * dpr,
           delay: 1150,
           duration: 380,
           onComplete: () => {
-            this.bannerText.setY(this.scene.scale.height * 0.3);
+            this.bannerText.setY(baseY);
           },
         });
       },
@@ -3286,7 +3595,10 @@ export class HudOverlay {
     this.tutorialContainer.setVisible(true);
     if (isNewStep) {
       this.scene.tweens.killTweensOf(this.tutorialContainer);
-      const targetScale = Math.min(1, Math.max(0.56, (this.scene.scale.width - 28) / 580));
+      const dpr = this.currentDpr;
+      const tutLayout = this.getTutorialLayout(this.lastLayoutCssW, this.lastLayoutCssH);
+      const targetScale = tutLayout.scale * dpr;
+      this.tutorialContainer.setPosition((this.lastLayoutCssW / 2) * dpr, tutLayout.y * dpr);
       this.tutorialContainer.setAlpha(this.tutorialVisible ? 1 : 0);
       this.tutorialContainer.setScale(targetScale * (completed ? 1.06 : 0.88));
       this.scene.tweens.add({

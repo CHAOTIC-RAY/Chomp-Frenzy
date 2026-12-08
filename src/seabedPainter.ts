@@ -1,5 +1,7 @@
 import Phaser from 'phaser';
+import { WORLD_HEIGHT } from './config';
 import { DayPhase } from './types';
+import { wasmRenderSeabedCausticsAndFlora, wasmRenderSunRays } from './wasmEngine';
 
 const OUTLINE = 0x101c3a;
 
@@ -249,8 +251,26 @@ export function drawVolumetricSunRays(
   dayPhase: DayPhase,
   beamMult: number,
   nightFactor: number,
-  biomeBeamColor: number
+  biomeBeamColor: number,
+  lowDetail = false
 ): void {
+  if (
+    wasmRenderSunRays(
+      g,
+      camScrollX,
+      viewW,
+      viewH,
+      t,
+      dayPhase,
+      beamMult,
+      nightFactor,
+      biomeBeamColor,
+      lowDetail
+    )
+  ) {
+    return;
+  }
+
   g.clear();
 
   const isNight = dayPhase === 'night';
@@ -268,8 +288,8 @@ export function drawVolumetricSunRays(
       : 1.0 * beamMult;
 
   const slant = isSunset ? 210 : isNight ? 115 : 155;
-  const raySpacing = Math.max(170, viewW / 6.2);
-  const rayCount = Math.ceil(viewW / raySpacing) + 3;
+  const raySpacing = lowDetail ? Math.max(240, viewW / 3.8) : Math.max(170, viewW / 6.2);
+  const rayCount = Math.ceil(viewW / raySpacing) + 2;
   const parallaxOffset = ((camScrollX * 0.18) % raySpacing + raySpacing) % raySpacing;
 
   for (let i = -1; i < rayCount; i++) {
@@ -304,16 +324,18 @@ export function drawVolumetricSunRays(
     g.closePath();
     g.fillPath();
 
-    // 3. Thin dancing caustic light filament inside each shaft
-    const filShift = Math.sin(t * 2.4 + idx * 1.7) * (topW * 0.24);
-    g.fillStyle(0xffffff, (0.045 + shimmer * 0.055) * intensity);
-    g.beginPath();
-    g.moveTo(topX + filShift - 5, -16);
-    g.lineTo(topX + filShift + 5, -16);
-    g.lineTo(botX + filShift * 1.8 + 14, rayH * 0.92);
-    g.lineTo(botX + filShift * 1.8 - 14, rayH * 0.92);
-    g.closePath();
-    g.fillPath();
+    // 3. Thin dancing caustic light filament inside each shaft (skipped on lowDetail)
+    if (!lowDetail) {
+      const filShift = Math.sin(t * 2.4 + idx * 1.7) * (topW * 0.24);
+      g.fillStyle(0xffffff, (0.045 + shimmer * 0.055) * intensity);
+      g.beginPath();
+      g.moveTo(topX + filShift - 5, -16);
+      g.lineTo(topX + filShift + 5, -16);
+      g.lineTo(botX + filShift * 1.8 + 14, rayH * 0.92);
+      g.lineTo(botX + filShift * 1.8 - 14, rayH * 0.92);
+      g.closePath();
+      g.fillPath();
+    }
   }
 }
 
@@ -332,8 +354,28 @@ export function drawSeabedFloraAndCaustics(
   t: number,
   dayPhase: DayPhase,
   beamMult: number,
-  nightFactor: number
+  nightFactor: number,
+  lowDetail = false
 ): void {
+  if (
+    wasmRenderSeabedCausticsAndFlora(
+      causticsGfx,
+      floraGfx,
+      items,
+      worldWidth,
+      WORLD_HEIGHT,
+      minX,
+      maxX,
+      t,
+      dayPhase,
+      beamMult,
+      nightFactor,
+      lowDetail
+    )
+  ) {
+    return;
+  }
+
   // -------------------------------------------------------------------------
   // 1. Animated Caustic Light Web & Shimmering Pools on the Sandy Seabed
   // -------------------------------------------------------------------------
@@ -345,8 +387,9 @@ export function drawSeabedFloraAndCaustics(
     : Math.max(0.08, 0.3 * beamMult);
   const causticColor = isSunset ? 0xffd185 : isNight ? 0x8be8ff : 0xfffad0;
 
-  const startCx = Math.max(40, Math.floor(minX / 96) * 96);
-  for (let x = startCx; x <= Math.min(worldWidth - 40, maxX); x += 96) {
+  const stepCx = lowDetail ? 144 : 96;
+  const startCx = Math.max(40, Math.floor(minX / stepCx) * stepCx);
+  for (let x = startCx; x <= Math.min(worldWidth - 40, maxX); x += stepCx) {
     const drift = Math.sin(t * 1.4 + x * 0.014) * 26;
     const cx = x + drift;
     const sy = getSeabedY(cx);
@@ -363,9 +406,11 @@ export function drawSeabedFloraAndCaustics(
     causticsGfx.lineStyle(2.4, 0xffffff, causticAlpha * pulse * (isNight ? 0.65 : 0.95));
     causticsGfx.strokeEllipse(cx - 4, py - 2, rx * 1.45, ry * 1.35);
 
-    // Subtle shifting water-wave shadow ribbon beside it
-    causticsGfx.fillStyle(0x0b2a4a, 0.09 * (0.6 + nightFactor * 0.4) * (1.15 - pulse * 0.35));
-    causticsGfx.fillEllipse(cx + 36, sy + 34 + ((x * 5) % 18), rx * 1.35, ry * 1.3);
+    if (!lowDetail) {
+      // Subtle shifting water-wave shadow ribbon beside it
+      causticsGfx.fillStyle(0x0b2a4a, 0.09 * (0.6 + nightFactor * 0.4) * (1.15 - pulse * 0.35));
+      causticsGfx.fillEllipse(cx + 36, sy + 34 + ((x * 5) % 18), rx * 1.35, ry * 1.3);
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -395,15 +440,15 @@ export function drawSeabedFloraAndCaustics(
     }
 
     if (item.kind === 'brain_coral') {
-      drawBrainCoral(floraGfx, item, t, lightIntensity, nightFactor, sunTint);
+      drawBrainCoral(floraGfx, item, t, lightIntensity, nightFactor, sunTint, lowDetail);
     } else if (item.kind === 'staghorn_coral') {
-      drawStaghornCoral(floraGfx, item, sway, sway2, lightIntensity, nightFactor, sunTint);
+      drawStaghornCoral(floraGfx, item, sway, sway2, lightIntensity, nightFactor, sunTint, lowDetail);
     } else if (item.kind === 'sea_anemone') {
-      drawSeaAnemone(floraGfx, item, t, sway, lightIntensity, nightFactor, sunTint);
+      drawSeaAnemone(floraGfx, item, t, sway, lightIntensity, nightFactor, sunTint, lowDetail);
     } else if (item.kind === 'sea_fan') {
-      drawSeaFan(floraGfx, item, sway, lightIntensity, nightFactor, sunTint);
+      drawSeaFan(floraGfx, item, sway, lightIntensity, nightFactor, sunTint, lowDetail);
     } else {
-      drawLushKelp(floraGfx, item, t, sway, sway2, lightIntensity, sunTint);
+      drawLushKelp(floraGfx, item, t, sway, sway2, lightIntensity, sunTint, lowDetail);
     }
   }
 }
@@ -414,7 +459,8 @@ function drawBrainCoral(
   t: number,
   lightIntensity: number,
   nightFactor: number,
-  sunTint: number
+  sunTint: number,
+  lowDetail = false
 ): void {
   const breathe = 1 + Math.sin(t * 1.6 + item.phase) * 0.025;
   const rx = item.width * 0.5 * breathe;
@@ -422,56 +468,59 @@ function drawBrainCoral(
   const cx = item.x;
   const cy = item.baseY - ry * 0.32;
 
-  // Multi-lobed organic mound (2 side lobes + main dome) unified with dark outline first
   const lobes = [
     { x: cx - rx * 0.52, y: cy + ry * 0.14, rx: rx * 0.52, ry: ry * 0.68 },
     { x: cx + rx * 0.52, y: cy + ry * 0.18, rx: rx * 0.48, ry: ry * 0.62 },
     { x: cx, y: cy - ry * 0.06, rx: rx * 0.74, ry: ry * 0.88 },
   ];
 
-  // Pass 1: Bold dark navy Vector Toon outline
   g.fillStyle(OUTLINE, 1);
   for (const l of lobes) {
     g.fillEllipse(l.x, l.y, l.rx * 2 + 6, l.ry * 2 + 6);
   }
 
-  // Pass 2: Deep cel-shaded base shadow
   g.fillStyle(item.shadeColor, 1);
   for (const l of lobes) {
     g.fillEllipse(l.x, l.y, l.rx * 2, l.ry * 2);
   }
 
-  // Pass 3: Main rich coral fill shifted slightly upward for cel shading
   g.fillStyle(item.baseColor, 1);
   for (const l of lobes) {
     g.fillEllipse(l.x - 1.5, l.y - 3.5, l.rx * 1.88, l.ry * 1.82);
   }
 
-  // Pass 4: Sunlit cel-shaded highlight crescent on top dome
   g.fillStyle(item.highlightColor, 0.52 + lightIntensity * 0.34);
   g.fillEllipse(cx - rx * 0.14, cy - ry * 0.44, rx * 0.85, ry * 0.48);
-  if (lightIntensity > 0.5) {
+  if (!lowDetail && lightIntensity > 0.5) {
     g.fillStyle(sunTint, (lightIntensity - 0.45) * 0.42);
     g.fillEllipse(cx - rx * 0.18, cy - ry * 0.52, rx * 0.52, ry * 0.26);
   }
 
-  // Pass 5: Signature sinuous brain-coral maze ridges (deep groove + light ridge edge)
-  const grooves = [
-    sampleQuad(cx - rx * 0.55, cy + ry * 0.08, cx - rx * 0.2, cy - ry * 0.25, cx + rx * 0.05, cy + ry * 0.04, 6),
-    sampleQuad(cx - rx * 0.15, cy - ry * 0.44, cx + rx * 0.16, cy - ry * 0.62, cx + rx * 0.42, cy - ry * 0.22, 6),
-    sampleQuad(cx - rx * 0.34, cy - ry * 0.2, cx + rx * 0.04, cy - ry * 0.04, cx + rx * 0.48, cy + ry * 0.16, 6),
-    sampleQuad(cx - rx * 0.62, cy + ry * 0.28, cx - rx * 0.35, cy + ry * 0.12, cx - rx * 0.1, cy + ry * 0.32, 5),
-    sampleQuad(cx + rx * 0.1, cy + ry * 0.28, cx + rx * 0.35, cy + ry * 0.14, cx + rx * 0.58, cy + ry * 0.3, 5),
-  ];
+  const gSteps = lowDetail ? 3 : 6;
+  const grooves = lowDetail
+    ? [
+        sampleQuad(cx - rx * 0.55, cy + ry * 0.08, cx - rx * 0.2, cy - ry * 0.25, cx + rx * 0.05, cy + ry * 0.04, gSteps),
+        sampleQuad(cx - rx * 0.15, cy - ry * 0.44, cx + rx * 0.16, cy - ry * 0.62, cx + rx * 0.42, cy - ry * 0.22, gSteps),
+        sampleQuad(cx - rx * 0.34, cy - ry * 0.2, cx + rx * 0.04, cy - ry * 0.04, cx + rx * 0.48, cy + ry * 0.16, gSteps),
+      ]
+    : [
+        sampleQuad(cx - rx * 0.55, cy + ry * 0.08, cx - rx * 0.2, cy - ry * 0.25, cx + rx * 0.05, cy + ry * 0.04, gSteps),
+        sampleQuad(cx - rx * 0.15, cy - ry * 0.44, cx + rx * 0.16, cy - ry * 0.62, cx + rx * 0.42, cy - ry * 0.22, gSteps),
+        sampleQuad(cx - rx * 0.34, cy - ry * 0.2, cx + rx * 0.04, cy - ry * 0.04, cx + rx * 0.48, cy + ry * 0.16, gSteps),
+        sampleQuad(cx - rx * 0.62, cy + ry * 0.28, cx - rx * 0.35, cy + ry * 0.12, cx - rx * 0.1, cy + ry * 0.32, 5),
+        sampleQuad(cx + rx * 0.1, cy + ry * 0.28, cx + rx * 0.35, cy + ry * 0.14, cx + rx * 0.58, cy + ry * 0.3, 5),
+      ];
   for (const pts of grooves) {
     strokePolyline(g, pts, 4.2, item.shadeColor, 0.85);
-    strokePolyline(
-      g,
-      pts.map((p) => ({ x: p.x, y: p.y - 2.2 })),
-      1.8,
-      item.biolum && nightFactor > 0.25 ? item.glowColor : item.highlightColor,
-      0.55 + nightFactor * 0.35
-    );
+    if (!lowDetail) {
+      strokePolyline(
+        g,
+        pts.map((p) => ({ x: p.x, y: p.y - 2.2 })),
+        1.8,
+        item.biolum && nightFactor > 0.25 ? item.glowColor : item.highlightColor,
+        0.55 + nightFactor * 0.35
+      );
+    }
   }
 }
 
@@ -482,14 +531,15 @@ function drawStaghornCoral(
   sway2: number,
   lightIntensity: number,
   nightFactor: number,
-  sunTint: number
+  sunTint: number,
+  lowDetail = false
 ): void {
   const bx = item.x;
   const by = item.baseY + 2;
   const h = item.height;
   const flip = item.seed % 2 === 0 ? 1 : -1;
+  const steps = lowDetail ? 4 : 7;
 
-  // Organic asymmetric tree-like staghorn reef coral with staggered forks (matching background art!)
   const trunkMidX = bx - flip * 8 + sway2 * 0.45;
   const trunkMidY = by - h * 0.46;
   const rightForkX = bx + flip * 16 + sway * 0.35;
@@ -498,65 +548,61 @@ function drawStaghornCoral(
   const leftForkY = by - h * 0.56;
 
   const branches: { pts: { x: number; y: number }[]; r0: number; r1: number }[] = [
-    // Main sweeping central-left trunk
     {
-      pts: sampleQuad(bx, by, trunkMidX, trunkMidY, bx - flip * 6 + sway, by - h),
+      pts: sampleQuad(bx, by, trunkMidX, trunkMidY, bx - flip * 6 + sway, by - h, steps),
       r0: 10.2,
       r1: 4.6,
     },
-    // Sweeping outer-left lower limb
     {
-      pts: sampleQuad(bx - flip * 3, by - h * 0.14, leftForkX, leftForkY + 6, bx - flip * 36 + sway * 0.85, by - h * 0.72),
+      pts: sampleQuad(bx - flip * 3, by - h * 0.14, leftForkX, leftForkY + 6, bx - flip * 36 + sway * 0.85, by - h * 0.72, steps),
       r0: 8.0,
       r1: 4.2,
     },
-    // Upper twig off left limb
     {
-      pts: sampleQuad(leftForkX, leftForkY, bx - flip * 24 + sway * 0.7, by - h * 0.74, bx - flip * 20 + sway * 0.95, by - h * 0.9),
+      pts: sampleQuad(leftForkX, leftForkY, bx - flip * 24 + sway * 0.7, by - h * 0.74, bx - flip * 20 + sway * 0.95, by - h * 0.9, steps),
       r0: 5.5,
       r1: 3.5,
     },
-    // Right curved lower arm
     {
-      pts: sampleQuad(bx + flip * 4, by - h * 0.08, rightForkX, rightForkY, bx + flip * 34 + sway * 0.75, by - h * 0.62),
+      pts: sampleQuad(bx + flip * 4, by - h * 0.08, rightForkX, rightForkY, bx + flip * 34 + sway * 0.75, by - h * 0.62, steps),
       r0: 8.4,
       r1: 4.3,
     },
-    // Upper inner twig off right arm
     {
-      pts: sampleQuad(rightForkX, rightForkY, bx + flip * 14 + sway * 0.55, by - h * 0.6, bx + flip * 18 + sway * 0.88, by - h * 0.84),
+      pts: sampleQuad(rightForkX, rightForkY, bx + flip * 14 + sway * 0.55, by - h * 0.6, bx + flip * 18 + sway * 0.88, by - h * 0.84, steps),
       r0: 5.8,
       r1: 3.6,
     },
-    // Small side nub off main trunk
-    {
-      pts: sampleQuad(trunkMidX, trunkMidY - h * 0.14, bx + flip * 6 + sway * 0.6, by - h * 0.72, bx + flip * 8 + sway * 0.9, by - h * 0.82),
-      r0: 5.0,
-      r1: 3.2,
-    },
+    ...(lowDetail
+      ? []
+      : [
+          {
+            pts: sampleQuad(trunkMidX, trunkMidY - h * 0.14, bx + flip * 6 + sway * 0.6, by - h * 0.72, bx + flip * 8 + sway * 0.9, by - h * 0.82, steps),
+            r0: 5.0,
+            r1: 3.2,
+          },
+        ]),
   ];
 
-  // Pass 1: Unified bold dark outline silhouette
   for (const br of branches) {
     drawTaperedBranch(g, br.pts, br.r0 + 3.0, br.r1 + 2.8, OUTLINE, 1);
   }
   g.fillStyle(OUTLINE, 1);
   g.fillEllipse(bx, by - 2, 34, 15);
 
-  // Pass 2: Deep cel-shaded underside fill
-  for (const br of branches) {
-    drawTaperedBranch(g, br.pts, br.r0, br.r1, item.shadeColor, 1);
-  }
-  g.fillStyle(item.shadeColor, 1);
-  g.fillEllipse(bx, by - 2, 28, 11);
-
-  // Pass 3: Main rich coral fill shifted up-left for crisp cartoon cel-shading
-  for (const br of branches) {
-    const shifted = br.pts.map((p) => ({ x: p.x - 1.5, y: p.y - 1.5 }));
-    drawTaperedBranch(g, shifted, br.r0 * 0.82, br.r1 * 0.82, item.baseColor, 1);
+  if (!lowDetail) {
+    for (const br of branches) {
+      drawTaperedBranch(g, br.pts, br.r0, br.r1, item.shadeColor, 1);
+    }
+    g.fillStyle(item.shadeColor, 1);
+    g.fillEllipse(bx, by - 2, 28, 11);
   }
 
-  // Pass 4: Glossy sunlit highlights & glowing branch tips
+  for (const br of branches) {
+    const shifted = lowDetail ? br.pts : br.pts.map((p) => ({ x: p.x - 1.5, y: p.y - 1.5 }));
+    drawTaperedBranch(g, shifted, br.r0 * 0.85, br.r1 * 0.85, item.baseColor, 1);
+  }
+
   for (const br of branches) {
     const tip = br.pts[br.pts.length - 1];
     const mid = br.pts[Math.floor(br.pts.length * 0.55)];
@@ -565,8 +611,10 @@ function drawStaghornCoral(
       0.55 + lightIntensity * 0.35 + nightFactor * 0.25
     );
     g.fillCircle(tip.x - 1, tip.y - 1, br.r1 * 0.62);
-    g.fillStyle(sunTint, 0.25 + lightIntensity * 0.42);
-    g.fillCircle(mid.x - 1.8, mid.y - 1.2, br.r0 * 0.26);
+    if (!lowDetail) {
+      g.fillStyle(sunTint, 0.25 + lightIntensity * 0.42);
+      g.fillCircle(mid.x - 1.8, mid.y - 1.2, br.r0 * 0.26);
+    }
   }
 }
 
@@ -577,17 +625,18 @@ function drawSeaAnemone(
   sway: number,
   lightIntensity: number,
   nightFactor: number,
-  sunTint: number
+  sunTint: number,
+  lowDetail = false
 ): void {
   const bx = item.x;
   const by = item.baseY + 2;
   const h = item.height;
-  const tentacleCount = 7;
+  const tentacleCount = lowDetail ? 5 : 7;
+  const steps = lowDetail ? 3 : 6;
 
-  // 1. Swaying curved tentacles with glowing rounded bulb tips
   const tentacles: { pts: { x: number; y: number }[]; r0: number; r1: number }[] = [];
   for (let i = 0; i < tentacleCount; i++) {
-    const u = (i / (tentacleCount - 1)) * 2 - 1; // -1..1
+    const u = (i / (tentacleCount - 1)) * 2 - 1;
     const baseOff = u * 16;
     const tSway = sway * (0.75 + 0.35 * Math.sin(i * 1.7 + t * 2.1)) + Math.sin(t * 2.8 + item.phase + i) * 5;
     const th = h * (0.76 + (1 - Math.abs(u)) * 0.32);
@@ -596,40 +645,42 @@ function drawSeaAnemone(
     const ctrlX = bx + baseOff + u * 10 + tSway * 0.35;
     const ctrlY = by - th * 0.52;
     tentacles.push({
-      pts: sampleQuad(bx + baseOff, by - 8, ctrlX, ctrlY, tipX, tipY, 6),
+      pts: sampleQuad(bx + baseOff, by - 8, ctrlX, ctrlY, tipX, tipY, steps),
       r0: 5.0,
       r1: 3.4,
     });
   }
 
-  // Outline pass
   for (const tn of tentacles) {
     drawTaperedBranch(g, tn.pts, tn.r0 + 2.6, tn.r1 + 2.5, OUTLINE, 1);
   }
-  // Fill + cel shade pass
   for (const tn of tentacles) {
-    drawTaperedBranch(g, tn.pts, tn.r0, tn.r1, item.shadeColor, 1);
-    const shifted = tn.pts.map((p) => ({ x: p.x - 1, y: p.y - 1 }));
-    drawTaperedBranch(g, shifted, tn.r0 * 0.82, tn.r1 * 0.82, item.baseColor, 1);
+    if (!lowDetail) {
+      drawTaperedBranch(g, tn.pts, tn.r0, tn.r1, item.shadeColor, 1);
+    }
+    const shifted = lowDetail ? tn.pts : tn.pts.map((p) => ({ x: p.x - 1, y: p.y - 1 }));
+    drawTaperedBranch(g, shifted, tn.r0 * 0.85, tn.r1 * 0.85, item.baseColor, 1);
     const tip = tn.pts[tn.pts.length - 1];
-    // Glowing bulb tip
     g.fillStyle(OUTLINE, 1);
     g.fillCircle(tip.x, tip.y, 5.8);
     g.fillStyle(item.biolum && nightFactor > 0.2 ? item.glowColor : item.highlightColor, 1);
     g.fillCircle(tip.x, tip.y, 3.8);
-    g.fillStyle(0xffffff, 0.72 + lightIntensity * 0.25);
-    g.fillCircle(tip.x - 1, tip.y - 1, 1.5);
+    if (!lowDetail) {
+      g.fillStyle(0xffffff, 0.72 + lightIntensity * 0.25);
+      g.fillCircle(tip.x - 1, tip.y - 1, 1.5);
+    }
   }
 
-  // 2. Plump ribbed fleshy base cup
   g.fillStyle(OUTLINE, 1);
   g.fillEllipse(bx, by - 6, 44, 24);
   g.fillStyle(item.shadeColor, 1);
   g.fillEllipse(bx, by - 6, 38, 18);
   g.fillStyle(item.baseColor, 1);
   g.fillEllipse(bx - 1, by - 8, 34, 14);
-  g.fillStyle(sunTint, 0.28 + lightIntensity * 0.35);
-  g.fillEllipse(bx - 5, by - 10, 14, 5);
+  if (!lowDetail) {
+    g.fillStyle(sunTint, 0.28 + lightIntensity * 0.35);
+    g.fillEllipse(bx - 5, by - 10, 14, 5);
+  }
 }
 
 function drawSeaFan(
@@ -638,13 +689,14 @@ function drawSeaFan(
   sway: number,
   lightIntensity: number,
   nightFactor: number,
-  sunTint: number
+  sunTint: number,
+  lowDetail = false
 ): void {
   const bx = item.x;
   const by = item.baseY + 2;
   const h = item.height;
+  const steps = lowDetail ? 3 : 6;
 
-  // Graceful spreading sea-fan ribs (5 main curved ribs + delicate cross-fronds)
   const ribs: { x: number; y: number }[][] = [];
   for (let r = -2; r <= 2; r++) {
     const spread = r * 14;
@@ -653,16 +705,15 @@ function drawSeaFan(
     const tipY = by - rh;
     const ctrlX = bx + spread * 0.55 + sway * 0.42;
     const ctrlY = by - rh * 0.55;
-    ribs.push(sampleQuad(bx, by, ctrlX, ctrlY, tipX, tipY, 6));
+    ribs.push(sampleQuad(bx, by, ctrlX, ctrlY, tipX, tipY, steps));
   }
 
-  // Outline pass
   for (const pts of ribs) {
     drawTaperedBranch(g, pts, 5.6, 3.6, OUTLINE, 1);
   }
-  // Delicate lacy cross-veins between adjacent ribs
+  const crossIndices = lowDetail ? [2] : [2, 4];
   for (let i = 0; i < ribs.length - 1; i++) {
-    for (const k of [2, 4]) {
+    for (const k of crossIndices) {
       const a = ribs[i][k];
       const b = ribs[i + 1][k];
       g.lineStyle(5.2, OUTLINE, 1);
@@ -670,12 +721,11 @@ function drawSeaFan(
     }
   }
 
-  // Fill pass
   for (const pts of ribs) {
     drawTaperedBranch(g, pts, 3.6, 2.1, item.baseColor, 1);
   }
   for (let i = 0; i < ribs.length - 1; i++) {
-    for (const k of [2, 4]) {
+    for (const k of crossIndices) {
       const a = ribs[i][k];
       const b = ribs[i + 1][k];
       g.lineStyle(2.4, item.highlightColor, 0.92);
@@ -683,7 +733,6 @@ function drawSeaFan(
     }
   }
 
-  // Sunlit shimmer & glowing tips
   for (const pts of ribs) {
     const tip = pts[pts.length - 1];
     g.fillStyle(
@@ -701,9 +750,11 @@ function drawLushKelp(
   sway: number,
   sway2: number,
   lightIntensity: number,
-  sunTint: number
+  sunTint: number,
+  lowDetail = false
 ): void {
-  const segs = 5;
+  const segs = lowDetail ? 3 : 5;
+  const leafSteps = lowDetail ? 3 : 5;
   const pts: { x: number; y: number }[] = [];
   for (let s = 0; s <= segs; s++) {
     const frac = s / segs;
@@ -715,7 +766,6 @@ function drawLushKelp(
     });
   }
 
-  // Swaying curved teardrop leaf fronds along the stem
   for (let s = 1; s <= segs; s++) {
     const p = pts[s];
     const side = s % 2 === 0 ? 1 : -1;
@@ -725,26 +775,30 @@ function drawLushKelp(
     const tipY = p.y - 8 + droop;
     const ctrlX = p.x + side * leafLen * 0.55;
     const ctrlY = p.y - 12 + droop * 0.5;
-    const leafPts = sampleQuad(p.x, p.y, ctrlX, ctrlY, tipX, tipY, 5);
+    const leafPts = sampleQuad(p.x, p.y, ctrlX, ctrlY, tipX, tipY, leafSteps);
 
-    // Leaf outline -> cel shade -> base fill -> sunlit sheen
     drawTaperedBranch(g, leafPts, 5.8, 2.4, OUTLINE, 1);
-    drawTaperedBranch(g, leafPts, 3.6, 1.3, item.shadeColor, 1);
-    const hiPts = leafPts.map((pt) => ({ x: pt.x, y: pt.y - 1.2 }));
-    drawTaperedBranch(g, hiPts, 2.9, 1.0, item.baseColor, 1);
-    if (lightIntensity > 0.45) {
-      strokePolyline(g, hiPts.slice(1, 5), 1.8, sunTint, (lightIntensity - 0.4) * 0.65);
+    if (!lowDetail) {
+      drawTaperedBranch(g, leafPts, 3.6, 1.3, item.shadeColor, 1);
+      const hiPts = leafPts.map((pt) => ({ x: pt.x, y: pt.y - 1.2 }));
+      drawTaperedBranch(g, hiPts, 2.9, 1.0, item.baseColor, 1);
+      if (lightIntensity > 0.45) {
+        strokePolyline(g, hiPts.slice(1, 5), 1.8, sunTint, (lightIntensity - 0.4) * 0.65);
+      }
+    } else {
+      drawTaperedBranch(g, leafPts, 3.4, 1.2, item.baseColor, 1);
     }
   }
 
-  // Smooth S-curved kelp stalk (outline + base fill + highlight)
   drawTaperedBranch(g, pts, 5.5, 2.6, OUTLINE, 1);
   drawTaperedBranch(g, pts, 3.3, 1.4, item.baseColor, 1);
-  strokePolyline(
-    g,
-    pts.map((p) => ({ x: p.x - 1, y: p.y })),
-    1.5,
-    item.highlightColor,
-    0.55 + lightIntensity * 0.35
-  );
+  if (!lowDetail) {
+    strokePolyline(
+      g,
+      pts.map((p) => ({ x: p.x - 1, y: p.y })),
+      1.5,
+      item.highlightColor,
+      0.55 + lightIntensity * 0.35
+    );
+  }
 }
