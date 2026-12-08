@@ -1,5 +1,68 @@
 export type GameScreen = 'title' | 'map' | 'playing' | 'gameover';
 
+export type GameMode = 'campaign' | 'daily' | 'endless';
+
+export type DailyModifierId =
+  | 'turbo_tides'
+  | 'predator_frenzy'
+  | 'pearl_storm'
+  | 'giant_appetite'
+  | 'hazard_gauntlet'
+  | 'glass_cannon';
+
+export interface DailyChallengeConfig {
+  dateKey: string;
+  seed: number;
+  title: string;
+  biomeTitle: string;
+  mapId: number;
+  modifierId: DailyModifierId;
+  modifierName: string;
+  modifierDesc: string;
+  badgeColor: string;
+  pearlReward: number;
+  growthPearlReward: number;
+  playerSpeedMult: number;
+  predatorSpeedMult: number;
+  scoreMult: number;
+  growthMult: number;
+  pearlBonusMult: number;
+  maxLivesOverride?: number;
+  level: LevelConfig;
+}
+
+export interface EndlessWaveConfig {
+  wave: number;
+  title: string;
+  mapId: number;
+  biomeTitle: string;
+  fishQuota: number;
+  maxPredators: number;
+  hasSharks: boolean;
+  whirlpoolInterval: number;
+  subInterval: number;
+  predatorSpeedMult: number;
+  predatorDetectMult: number;
+  predatorSpawnBias: number;
+  isBossWave: boolean;
+  boss?: BossConfig;
+  pearlBonus: number;
+}
+
+export interface DifficultyProfile {
+  predatorSpeedMult: number;
+  predatorDetectMult: number;
+  predatorTurnAgility: number;
+  predatorSpawnBias: number;
+  maxWhirlpools: number;
+  maxSubmarines: number;
+  maxSwoopers: number;
+  playerSpeedMult: number;
+  scoreMult: number;
+  growthMult: number;
+  pearlBonusMult: number;
+}
+
 export type DayPhase = 'day' | 'sunset' | 'night';
 
 export type FishKind =
@@ -24,7 +87,32 @@ export type PowerupType = 'frenzy' | 'shield' | 'megajaw' | 'starfish';
 
 export type ShopCategory = 'skin' | 'hat' | 'trail' | 'ability';
 
-export type TrailKind = 'bubbles' | 'rainbow' | 'sparkles' | 'pearls' | 'hearts';
+export type TrailKind = 'bubbles' | 'rainbow' | 'sparkles' | 'pearls' | 'hearts' | 'lightning' | 'fire';
+
+export type SkinPatternKind =
+  | 'cadet'
+  | 'tiger'
+  | 'koi'
+  | 'neon'
+  | 'royal'
+  | 'golden'
+  | 'coral'
+  | 'emerald'
+  | 'frost'
+  | 'volcanic'
+  | 'ruby';
+
+export type BossAttackStyle =
+  | 'laser_beam'
+  | 'shield_jaw_dash'
+  | 'starburst_spikes'
+  | 'zigzag_ambush'
+  | 'electric_ink_coils'
+  | 'shockwave_jaw_charge'
+  | 'ice_ram_shards'
+  | 'toxic_sludge_lob'
+  | 'tentacle_ink_sweep'
+  | 'razorfin_multiphase';
 
 export type FishBodyShape =
   | 'reef_oval'
@@ -87,7 +175,13 @@ export interface FishCatalogEntry {
   chaseSpeed: number;
   detectRadius: number;
   loseInterestRadius: number;
-  // Modular rig traits (used for all 1,104 procedural rigged fish & FishDex canvas rendering)
+  // Image-generated Vector Toon raster sprite metadata (used in-game and in FishDex)
+  spriteKey?: string;
+  iconFile?: string;
+  animKey?: string;
+  opaqueHeightPx?: number;
+  opaqueWidthPx?: number;
+  // Modular traits retained for catalog metadata & FishDex filtering
   bodyShape: FishBodyShape;
   tailStyle: FishTailStyle;
   finStyle: FishFinStyle;
@@ -103,7 +197,9 @@ export interface ShopItemConfig {
   description: string;
   price: number;
   tintHex?: number;
+  skinPattern?: SkinPatternKind;
   hatFrame?: number;
+  cosmeticKey?: string;
   trailKind?: TrailKind;
   previewColor: string;
 }
@@ -113,6 +209,7 @@ export interface BossConfig {
   name: string;
   subtitle: string;
   textureKey: string;
+  attackStyle?: BossAttackStyle;
   maxHp: number;
   targetHeightPx: number;
   opaqueHeightPx: number;
@@ -278,11 +375,25 @@ export interface SaveData {
   discoveredVariants: number[]; // dexNumber (15..1118) for procedural rigged species
   unlockedEvolutions: string[];
   activeEvolutionForm: string;
+  fishName: string;
+  dailyCompletedDate?: string;
+  dailyBestScore?: number;
+  endlessHighScore?: number;
+  endlessBestWave?: number;
+  leftHanded?: boolean;
+  joyScale?: number;
+  joyPosX?: number;
+  joyPosY?: number;
+  abScale?: number;
+  abPosX?: number;
+  abPosY?: number;
 }
 
 export interface GameStateSnapshot {
   screen: GameScreen;
+  gameMode: GameMode;
   victory: boolean;
+  fishName: string;
   levelId: number;
   mapId: number;
   levelName: string;
@@ -325,7 +436,16 @@ export interface GameStateSnapshot {
   shopOpen: boolean;
   fishDexOpen: boolean;
   evolutionOpen: boolean;
+  guideOpen: boolean;
+  dailyOpen: boolean;
   cutsceneOpen: boolean;
+  dailyDate: string;
+  dailyModifier: string;
+  endlessWave: number;
+  endlessWaveKills: number;
+  endlessWaveTarget: number;
+  endlessBestWave: number;
+  endlessHighScore: number;
   unlockedEvolutions: string[];
   activeEvolutionForm: string;
   discoveredCount: number;
@@ -350,6 +470,8 @@ export interface GameHandle {
   pause(): void;
   resume(): void;
   startGame(levelId?: number, skipCutscene?: boolean): void;
+  startDaily?: () => void;
+  startEndless?: () => void;
   skipCutscene?: () => void;
   selectMapChapter?: (mapId: number) => void;
   openMap(): void;
@@ -359,6 +481,11 @@ export interface GameHandle {
   closeFishDex(): void;
   openEvolution?: () => void;
   closeEvolution?: () => void;
+  openGuide?: () => void;
+  closeGuide?: () => void;
+  openDaily?: () => void;
+  closeDaily?: () => void;
+  setFishName?: (name: string) => void;
   unlockEvolutionTest?: (nodeId: string) => boolean;
   addGrowthPearlsTest?: (amount: number) => void;
   setTouchControlsVisible?: (visible: boolean) => void;

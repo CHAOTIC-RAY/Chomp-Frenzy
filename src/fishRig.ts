@@ -47,6 +47,8 @@ export function stepSwimKinematics(
   dorsalAngleDeg: number;
   pectoralAngleDeg: number;
   jawOpen: number;
+  swimPhase: number;
+  speedRatio: number;
 } {
   const baseFreq = options.baseFreq ?? 6.2;
   const maxSpeed = options.maxSpeed ?? 260;
@@ -111,6 +113,8 @@ export function stepSwimKinematics(
     dorsalAngleDeg,
     pectoralAngleDeg,
     jawOpen: state.chompAnim,
+    swimPhase: state.swimPhase,
+    speedRatio,
   };
 }
 
@@ -150,7 +154,7 @@ const MAX_SLOTS = ATLAS_COLS * ATLAS_ROWS; // 32 concurrent species per atlas
 const ATLAS_W = SLOT_W * ATLAS_COLS; // 2048
 const ATLAS_H = SLOT_H * ATLAS_ROWS; // 2048
 const SUPERSAMPLE = 2;
-const SHARED_ATLAS_KEY = 'rig_fish_shared_atlas_v5';
+const SHARED_ATLAS_KEY = 'rig_fish_shared_atlas_v7';
 
 interface AtlasSlot {
   speciesId: string;
@@ -446,7 +450,7 @@ export class RiggedFishVisual {
       this.pectoralPart,
     ]);
 
-    this.baseScale = entry.targetHeightPx / Math.max(24, this.ry * 2.2);
+    this.baseScale = entry.targetHeightPx / Math.max(24, this.ry * 2.45);
     this.container.setScale(this.baseScale);
   }
 
@@ -544,5 +548,217 @@ export class RiggedFishVisual {
       slot.refCount -= 1;
     }
     this.container.destroy();
+  }
+}
+
+export type SpriteSwimStyle =
+  | 'standard'
+  | 'serpentine'
+  | 'glide'
+  | 'puffer'
+  | 'seahorse'
+  | 'octopus';
+
+export function inferSpriteSwimStyle(textureKey: string): SpriteSwimStyle {
+  if (
+    textureKey.includes('moray') ||
+    textureKey.includes('barracuda') ||
+    textureKey.includes('swordfish') ||
+    textureKey.includes('marlin') ||
+    textureKey.includes('dartfish') ||
+    textureKey.includes('shark')
+  ) {
+    return 'serpentine';
+  }
+  if (textureKey.includes('ray') || textureKey.includes('manta')) {
+    return 'glide';
+  }
+  if (textureKey.includes('puffer') || textureKey.includes('boxfish') || textureKey.includes('sunfish')) {
+    return 'puffer';
+  }
+  if (textureKey.includes('seahorse')) {
+    return 'seahorse';
+  }
+  if (textureKey.includes('octopus') || textureKey.includes('nautilus')) {
+    return 'octopus';
+  }
+  return 'standard';
+}
+
+/**
+ * Multi-segment skeletal mesh rig for image-generated raster fish sprites using
+ * Phaser 4's native triangulated Rope strip (12 spine joints from tail tip to snout).
+ *
+ * Drives:
+ * - Traveling carangiform/anguilliform S-wave along the spine
+ * - Dynamic tail-fin whip with 3D lateral sweep foreshortening
+ * - Mid-body pectoral/dorsal secondary-motion bobbing & breathing flex
+ * - Snappy chomp jaw / head-tilt lunge (on predator chases & playful reef nibbles)
+ * - Hydrodynamic squash-and-stretch + turn-flip flex
+ */
+export class RiggedSpriteFish {
+  public readonly mesh: Phaser.GameObjects.Rope;
+  private readonly segCount = 12;
+  private readonly baseXs: number[] = [];
+  private readonly frameW: number;
+  private readonly frameH: number;
+  private readonly style: SpriteSwimStyle;
+
+  private nibbleCooldown: number;
+  private nibbleHold = 0;
+
+  constructor(
+    scene: Phaser.Scene,
+    x: number,
+    y: number,
+    textureKey: string,
+    depth: number,
+    scale: number,
+    dir: number
+  ) {
+    this.style = inferSpriteSwimStyle(textureKey);
+    this.mesh = scene.add.rope(x, y, textureKey, undefined, undefined, true);
+    this.mesh.setPoints(this.segCount);
+    this.mesh.setDepth(depth);
+
+    const frame = this.mesh.frame;
+    this.frameW = Math.max(64, frame?.width ?? 256);
+    this.frameH = Math.max(64, frame?.height ?? 256);
+
+    for (let i = 0; i < this.segCount; i++) {
+      const u = i / (this.segCount - 1); // 0 = tail tip (left), 1 = snout/mouth (right)
+      this.baseXs.push((u - 0.5) * this.frameW);
+    }
+
+    this.nibbleCooldown = Phaser.Math.FloatBetween(2.6, 6.8);
+    this.mesh.setScale(scale * (dir < 0 ? -1 : 1), scale);
+  }
+
+  public applyAnimation(
+    dir: number,
+    baseScale: number,
+    kin: {
+      angleDeg: number;
+      scaleMultX: number;
+      scaleMultY: number;
+      jawOpen: number;
+      swimPhase: number;
+      speedRatio: number;
+    },
+    dt: number,
+    isPredator: boolean
+  ): void {
+    const flipSign = dir < 0 ? -1 : 1;
+
+    // Periodic playful reef nibbles for non-predators so mouths/heads animate organically
+    if (!isPredator) {
+      if (this.nibbleHold > 0) {
+        this.nibbleHold = Math.max(0, this.nibbleHold - dt);
+      } else {
+        this.nibbleCooldown -= dt;
+        if (this.nibbleCooldown <= 0) {
+          this.nibbleCooldown = Phaser.Math.FloatBetween(3.8, 7.6);
+          this.nibbleHold = 0.36;
+        }
+      }
+    }
+    const nibbleAmt =
+      this.nibbleHold > 0 ? Math.sin((this.nibbleHold / 0.36) * Math.PI) * 0.72 : 0;
+    const jaw = Math.max(kin.jawOpen, nibbleAmt);
+
+    // Style-tuned wave parameters in local texture pixels
+    const speedBoost = 0.78 + Math.min(1.45, kin.speedRatio) * 0.65;
+    let waveAmp = this.frameH * 0.085 * speedBoost;
+    let waveNumber = 3.6;
+    let tailExp = 1.65;
+    let tailWhipX = this.frameW * 0.068 * speedBoost;
+    let finBobAmp = this.frameH * 0.022;
+
+    if (this.style === 'serpentine') {
+      waveAmp = this.frameH * 0.135 * speedBoost;
+      waveNumber = 5.0;
+      tailExp = 1.15;
+      tailWhipX = this.frameW * 0.055 * speedBoost;
+    } else if (this.style === 'glide') {
+      waveAmp = this.frameH * 0.105 * speedBoost;
+      waveNumber = 2.8;
+      tailExp = 0.95;
+      tailWhipX = this.frameW * 0.032 * speedBoost;
+      finBobAmp = this.frameH * 0.038;
+    } else if (this.style === 'puffer') {
+      waveAmp = this.frameH * 0.062 * speedBoost;
+      waveNumber = 3.2;
+      tailExp = 2.15;
+      tailWhipX = this.frameW * 0.052 * speedBoost;
+      finBobAmp = this.frameH * 0.028;
+    } else if (this.style === 'seahorse') {
+      waveAmp = this.frameH * 0.055 * speedBoost;
+      waveNumber = 2.4;
+      tailExp = 1.85;
+      tailWhipX = this.frameW * 0.03 * speedBoost;
+      finBobAmp = this.frameH * 0.034;
+    } else if (this.style === 'octopus') {
+      waveAmp = this.frameH * 0.125 * speedBoost;
+      waveNumber = 4.2;
+      tailExp = 1.3;
+      tailWhipX = this.frameW * 0.075 * speedBoost;
+    }
+
+    const pts = this.mesh.points;
+    const n = Math.min(pts.length, this.segCount);
+    const phase = kin.swimPhase;
+    const finBobWave = Math.sin(phase * 1.18 + 0.9) * finBobAmp;
+    const headLift = this.frameH * 0.095 * jaw;
+    const jawLungeX = this.frameW * 0.048 * jaw;
+
+    for (let i = 0; i < n; i++) {
+      const u = i / (n - 1); // 0 = tail tip, 1 = snout
+      const invU = 1 - u;
+      const tailWeight = Math.pow(invU, tailExp);
+
+      // 1. Traveling carangiform S-wave from head to tail
+      const waveSin = Math.sin(phase - invU * waveNumber);
+      let y = waveSin * waveAmp * tailWeight;
+
+      // 2. Mid-body dorsal/pectoral fin secondary bobbing (bell curve peaking around u=0.55)
+      const midBell = Math.sin(u * Math.PI);
+      y += finBobWave * midBell * 0.85;
+
+      // 3. Tail-fin whip 3D sweep foreshortening (rear vertices pull slightly inward at peak whip)
+      let x = this.baseXs[i];
+      if (u < 0.42) {
+        const tailFrac = (0.42 - u) / 0.42;
+        const whipSweep = Math.abs(Math.sin(phase - 2.35));
+        x += whipSweep * tailWhipX * tailFrac * tailFrac;
+        // Extra crisp tip flick on the very end of the caudal fin
+        y += Math.cos(phase - 2.7) * (this.frameH * 0.036 * speedBoost) * tailFrac * tailFrac;
+      }
+
+      // 4. Chomp jaw / head tilt & forward lunge on the front head/mouth region
+      if (u > 0.68 && jaw > 0.02) {
+        const headFrac = (u - 0.68) / 0.32;
+        y -= headLift * headFrac * headFrac;
+        x += jawLungeX * headFrac;
+      }
+
+      pts[i].x = x;
+      pts[i].y = y;
+    }
+
+    this.mesh.setDirty();
+
+    // Subtle body breathing & chomp jaw pop squash-and-stretch
+    const gillPulse = Math.sin(phase * 0.5) * 0.018;
+    const chompPopY = 1 + jaw * 0.13;
+    const chompPopX = 1 + jaw * 0.045;
+    this.mesh.setScale(
+      baseScale * kin.scaleMultX * chompPopX * flipSign,
+      baseScale * kin.scaleMultY * (1 + gillPulse) * chompPopY
+    );
+    this.mesh.setAngle(kin.angleDeg);
+  }
+
+  public destroy(): void {
+    this.mesh.destroy();
   }
 }

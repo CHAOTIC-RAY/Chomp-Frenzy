@@ -1,9 +1,16 @@
 import { getShopItem, SHOP_ITEMS } from '../config';
+import {
+  drawProceduralCosmetic,
+  getCosmeticAnchor,
+  paintIntegratedSkinFrame,
+} from '../playerSkinPainter';
+import { applyFishName, sanitizeFishName } from '../platform';
 import { SaveData, ShopCategory, ShopItemConfig } from '../types';
 
 export interface ShopCallbacks {
   onClose: () => void;
   onPurchaseOrEquip: (item: ShopItemConfig) => boolean;
+  onRenameFish?: (newName: string) => void;
 }
 
 export class ShopOverlay {
@@ -11,8 +18,10 @@ export class ShopOverlay {
   private styleEl: HTMLStyleElement;
   private pearlCountEl: HTMLSpanElement;
   private gridEl: HTMLDivElement;
+  private previewLabelEl: HTMLDivElement;
   private previewCanvas: HTMLCanvasElement;
   private previewCaptionEl: HTMLDivElement;
+  private nameInputEl: HTMLInputElement;
   private tabButtons = new Map<ShopCategory, HTMLButtonElement>();
   private activeCategory: ShopCategory = 'skin';
   private save: SaveData;
@@ -28,11 +37,17 @@ export class ShopOverlay {
 
     this.fishImg = new Image();
     this.fishImg.src = 'assets/sprites/player_fish.png';
-    this.fishImg.onload = () => this.renderPreview();
+    this.fishImg.onload = () => {
+      if (this.gridEl) this.refreshUI();
+      else this.renderPreview();
+    };
 
     this.hatsImg = new Image();
     this.hatsImg.src = 'assets/sprites/hats_4x1.png';
-    this.hatsImg.onload = () => this.renderPreview();
+    this.hatsImg.onload = () => {
+      if (this.gridEl) this.refreshUI();
+      else this.renderPreview();
+    };
 
     this.styleEl = document.createElement('style');
     this.styleEl.textContent = `
@@ -465,9 +480,9 @@ export class ShopOverlay {
     // Left: Live Finny Preview
     const previewBox = document.createElement('div');
     previewBox.className = 'chomp-preview-box';
-    const previewLabel = document.createElement('div');
-    previewLabel.className = 'chomp-preview-label';
-    previewLabel.textContent = 'CADET FINNY';
+    this.previewLabelEl = document.createElement('div');
+    this.previewLabelEl.className = 'chomp-preview-label';
+    this.previewLabelEl.textContent = `CADET ${sanitizeFishName(this.save.fishName).toUpperCase()}`;
 
     this.previewCanvas = document.createElement('canvas');
     this.previewCanvas.width = 220;
@@ -476,7 +491,51 @@ export class ShopOverlay {
 
     this.previewCaptionEl = document.createElement('div');
     this.previewCaptionEl.className = 'chomp-preview-caption';
-    previewBox.append(previewLabel, this.previewCanvas, this.previewCaptionEl);
+
+    const renameRow = document.createElement('div');
+    renameRow.style.cssText =
+      'display:flex;gap:5px;width:100%;margin-top:6px;align-items:center;justify-content:center;';
+
+    this.nameInputEl = document.createElement('input');
+    this.nameInputEl.type = 'text';
+    this.nameInputEl.maxLength = 16;
+    this.nameInputEl.placeholder = 'Fish name...';
+    this.nameInputEl.value = sanitizeFishName(this.save.fishName);
+    this.nameInputEl.setAttribute('aria-label', 'Fish name');
+    this.nameInputEl.style.cssText =
+      "flex:1;min-width:0;padding:5px 8px;border-radius:8px;border:2.5px solid #2e1608;background:#fff6e5;color:#2e1608;font-family:'VarelaRound',sans-serif;font-size:13px;font-weight:700;outline:none;";
+    this.nameInputEl.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') {
+        commitRename();
+      }
+    });
+
+    const renameBtn = document.createElement('button');
+    renameBtn.type = 'button';
+    renameBtn.textContent = 'SAVE';
+    renameBtn.style.cssText =
+      "font-family:'LilitaOne',sans-serif;font-size:12px;padding:5px 9px;border-radius:8px;border:2.5px solid #2e1608;background:linear-gradient(180deg,#52e078 0%,#249e48 100%);color:#fff;text-shadow:0 1.5px 0 #2e1608;cursor:pointer;box-shadow:0 2px 0 #2e1608;flex-shrink:0;";
+
+    const commitRename = () => {
+      const next = sanitizeFishName(this.nameInputEl.value);
+      this.nameInputEl.value = next;
+      this.save.fishName = next;
+      this.previewLabelEl.textContent = `CADET ${next.toUpperCase()}`;
+      this.callbacks.onRenameFish?.(next);
+      renameBtn.textContent = 'SAVED!';
+      setTimeout(() => {
+        renameBtn.textContent = 'SAVE';
+      }, 900);
+    };
+
+    renameBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      commitRename();
+    });
+
+    renameRow.append(this.nameInputEl, renameBtn);
+    previewBox.append(this.previewLabelEl, this.previewCanvas, this.previewCaptionEl, renameRow);
 
     // Right: Tabs + Item Grid
     const rightCol = document.createElement('div');
@@ -550,6 +609,11 @@ export class ShopOverlay {
 
   private refreshUI(): void {
     this.pearlCountEl.textContent = `${this.save.pearls}`;
+    const fishName = sanitizeFishName(this.save.fishName);
+    this.previewLabelEl.textContent = `CADET ${fishName.toUpperCase()}`;
+    if (document.activeElement !== this.nameInputEl) {
+      this.nameInputEl.value = fishName;
+    }
 
     this.tabButtons.forEach((btn, cat) => {
       btn.classList.toggle('active', cat === this.activeCategory);
@@ -574,14 +638,45 @@ export class ShopOverlay {
       const swatch = document.createElement('div');
       swatch.className = 'chomp-card-swatch';
       if (item.category === 'skin') {
-        const dot = document.createElement('div');
-        dot.style.width = '36px';
-        dot.style.height = '36px';
-        dot.style.borderRadius = '50%';
-        dot.style.background = item.previewColor;
-        dot.style.border = '3px solid #0B2340';
-        dot.style.boxShadow = 'inset 0 4px 0 rgba(255,255,255,0.45)';
-        swatch.appendChild(dot);
+        const skinCanvas = document.createElement('canvas');
+        skinCanvas.width = 56;
+        skinCanvas.height = 56;
+        const sctx = skinCanvas.getContext('2d');
+        if (sctx && this.fishImg.complete && this.fishImg.naturalWidth > 0) {
+          paintIntegratedSkinFrame(
+            sctx,
+            this.fishImg,
+            0,
+            0,
+            this.fishImg.naturalWidth,
+            this.fishImg.naturalHeight,
+            2,
+            2,
+            52,
+            52,
+            item.skinPattern ?? 'cadet'
+          );
+        } else {
+          const dot = document.createElement('div');
+          dot.style.width = '36px';
+          dot.style.height = '36px';
+          dot.style.borderRadius = '50%';
+          dot.style.background = item.previewColor;
+          dot.style.border = '3px solid #0B2340';
+          swatch.appendChild(dot);
+        }
+        if (this.fishImg.complete && this.fishImg.naturalWidth > 0) {
+          swatch.appendChild(skinCanvas);
+        }
+      } else if (item.category === 'hat' && item.cosmeticKey) {
+        const hatCanvas = document.createElement('canvas');
+        hatCanvas.width = 56;
+        hatCanvas.height = 56;
+        const hctx = hatCanvas.getContext('2d');
+        if (hctx) {
+          drawProceduralCosmetic(hctx, item.cosmeticKey, 28, 30, 48);
+        }
+        swatch.appendChild(hatCanvas);
       } else if (item.category === 'hat' && typeof item.hatFrame === 'number' && item.hatFrame >= 0) {
         const hatCanvas = document.createElement('canvas');
         hatCanvas.width = 56;
@@ -599,14 +694,20 @@ export class ShopOverlay {
         badge.style.textShadow = '0 2px 0 #0B2340';
         badge.textContent =
           item.category === 'ability'
-            ? '⚡'
+            ? item.id === 'ability_magnet'
+              ? '🧲'
+              : '⚡'
             : item.category === 'hat'
               ? '★'
               : item.trailKind === 'hearts'
                 ? '♥'
                 : item.trailKind === 'sparkles'
                   ? '✦'
-                  : '●';
+                  : item.trailKind === 'lightning'
+                    ? '⚡'
+                    : item.trailKind === 'fire'
+                      ? '🔥'
+                      : '●';
         swatch.appendChild(badge);
       }
 
@@ -666,13 +767,13 @@ export class ShopOverlay {
     const hat = getShopItem(this.save.equippedHat);
     const trail = getShopItem(this.save.equippedTrail);
 
-    // Draw subtle bubbles behind Finny
+    // Draw subtle trail bubbles behind Pip
     ctx.fillStyle = trail?.previewColor ?? '#9BF9FF';
     ctx.globalAlpha = 0.55;
     for (const [bx, by, br] of [
-      [34, 108, 10],
-      [52, 86, 6],
-      [24, 72, 5],
+      [34, 112, 10],
+      [52, 90, 6],
+      [24, 76, 5],
     ]) {
       ctx.beginPath();
       ctx.arc(bx, by, br, 0, Math.PI * 2);
@@ -680,35 +781,61 @@ export class ShopOverlay {
     }
     ctx.globalAlpha = 1;
 
-    // Draw tinted player_fish.png onto offscreen canvas
+    // Draw integrated patterned Pip onto preview canvas
+    const fishDrawX = 34;
+    const fishDrawY = 18;
+    const fishDrawSize = 152;
+    const fishCenterX = fishDrawX + fishDrawSize * 0.5;
+    const fishCenterY = fishDrawY + fishDrawSize * 0.5;
+    const previewBodyH = 88; // effective opaque height of Pip in the 152x152 preview box
+
     if (this.fishImg.complete && this.fishImg.naturalWidth > 0) {
-      const off = document.createElement('canvas');
-      off.width = 160;
-      off.height = 160;
-      const octx = off.getContext('2d');
-      if (octx) {
-        octx.drawImage(this.fishImg, 0, 0, 160, 160);
-        if (skin && skin.tintHex && skin.tintHex !== 0xffffff) {
-          octx.globalCompositeOperation = 'multiply';
-          octx.fillStyle = `#${skin.tintHex.toString(16).padStart(6, '0')}`;
-          octx.fillRect(0, 0, 160, 160);
-          octx.globalCompositeOperation = 'destination-in';
-          octx.drawImage(this.fishImg, 0, 0, 160, 160);
-        }
-        ctx.drawImage(off, 38, 14);
-      }
+      paintIntegratedSkinFrame(
+        ctx,
+        this.fishImg,
+        0,
+        0,
+        this.fishImg.naturalWidth,
+        this.fishImg.naturalHeight,
+        fishDrawX,
+        fishDrawY,
+        fishDrawSize,
+        fishDrawSize,
+        skin?.skinPattern ?? 'cadet'
+      );
     }
 
-    // Draw equipped hat above Finny's head
-    if (
-      hat &&
-      typeof hat.hatFrame === 'number' &&
-      hat.hatFrame >= 0 &&
-      this.hatsImg.complete &&
-      this.hatsImg.naturalWidth > 0
-    ) {
-      const yOffset = hat.hatFrame === 1 || hat.hatFrame === 3 ? 66 : 38;
-      ctx.drawImage(this.hatsImg, hat.hatFrame * 512, 0, 512, 512, 92, yOffset, 70, 70);
+    // Draw equipped hat / cosmetic using calibrated anchor & angle!
+    if (hat && hat.id !== 'hat_none') {
+      const anchor = getCosmeticAnchor(hat.id);
+      const cx = fishCenterX + anchor.anchorX * previewBodyH;
+      const cy = fishCenterY + anchor.anchorY * previewBodyH;
+      const drawSize = previewBodyH * anchor.scaleMult;
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate((anchor.angleOffsetDeg * Math.PI) / 180);
+      if (hat.cosmeticKey) {
+        drawProceduralCosmetic(ctx, hat.cosmeticKey, 0, 0, drawSize);
+      } else if (
+        typeof hat.hatFrame === 'number' &&
+        hat.hatFrame >= 0 &&
+        this.hatsImg.complete &&
+        this.hatsImg.naturalWidth > 0
+      ) {
+        ctx.drawImage(
+          this.hatsImg,
+          hat.hatFrame * 512,
+          0,
+          512,
+          512,
+          -drawSize * 0.5,
+          -drawSize * 0.5,
+          drawSize,
+          drawSize
+        );
+      }
+      ctx.restore();
     }
 
     this.previewCaptionEl.textContent = `${skin?.name ?? 'Cadet Teal'} • ${hat?.name ?? 'Star Crest'} • ${trail?.name ?? 'Classic Bubbles'}`;

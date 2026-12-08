@@ -3,14 +3,23 @@ import { AudioManager } from '../audio';
 import {
   ALL_FISH_KINDS,
   COMBO_WINDOW,
+  EXTRA_FISH_SPRITES,
   FISH_SPECIES,
   getComboTier,
   getLevelConfig,
+  getPathDotIndex,
+  getPathDotLevelId,
+  getPathDotParentLevelId,
+  getRelativeFishTargetHeight,
+  getScaledTierThreshold,
   getShopItem,
   HAZARD_CONFIG,
+  isBranchBonusLevelId,
+  isPathDotLevelId,
   LEVELS,
   MAIN_LEVEL_COUNT,
   MAX_LIVES,
+  PATH_DOTS_PER_SEGMENT,
   PLAYER_BASE_OPAQUE_H,
   PLAYER_BASE_SPEED,
   PLAYER_DASH_COOLDOWN,
@@ -35,12 +44,26 @@ import { pickProceduralFishForBiome, TOTAL_FISH_SPECIES } from '../fishCatalog';
 import {
   createSwimKinematics,
   RiggedFishVisual,
+  RiggedSpriteFish,
   stepSwimKinematics,
   SwimKinematicsState,
 } from '../fishRig';
 import { MermaidVisual } from '../mermaidPainter';
-import { PelicanVisual } from '../pelicanPainter';
-import { DEFAULT_SAVE, loadSaveData, persistSaveData, registerAutoSave } from '../platform';
+import { CoastalSwooperVisual } from '../coastalSwooper';
+import {
+  DEFAULT_SAVE,
+  loadSaveData,
+  persistSaveData,
+  registerAutoSave,
+  sanitizeFishName,
+} from '../platform';
+import {
+  COSMETICS_ATLAS_KEY,
+  ensureCosmeticsAtlas,
+  ensurePlayerSkinAssets,
+  getCosmeticAnchor,
+  PlayerSkinAssets,
+} from '../playerSkinPainter';
 import {
   buildSeabedFloraItems,
   drawSeabedFloraAndCaustics,
@@ -48,13 +71,22 @@ import {
   SeabedFloraItem,
 } from '../seabedPainter';
 import {
+  buildEndlessLevelConfig,
+  getDailyChallenge,
+  getDifficultyProfile,
+  getEndlessWaveConfig,
+} from '../gameModes';
+import {
   BossConfig,
+  DailyChallengeConfig,
   DayPhase,
+  DifficultyProfile,
   EvolutionBonuses,
   EvolutionNodeConfig,
   FishCatalogEntry,
   FishKind,
   FishSpeciesConfig,
+  GameMode,
   GameScreen,
   GameStateSnapshot,
   LevelConfig,
@@ -63,8 +95,10 @@ import {
   ShopItemConfig,
   TrailKind,
 } from '../types';
+import { DailyChallengeOverlay } from './DailyChallengeOverlay';
 import { EvolutionOverlay } from './EvolutionOverlay';
 import { FishDexOverlay } from './FishDexOverlay';
+import { GuideOverlay } from './GuideOverlay';
 import { HudOverlay } from './HudOverlay';
 import { ShopOverlay } from './ShopOverlay';
 import { StoryCutsceneOverlay } from './StoryCutsceneOverlay';
@@ -73,7 +107,8 @@ import { TouchControlsOverlay } from './TouchControlsOverlay';
 interface NpcFish {
   sprite: Phaser.GameObjects.Sprite | null;
   rig: RiggedFishVisual | null;
-  targetObj: Phaser.GameObjects.Sprite | Phaser.GameObjects.Container;
+  spriteRig: RiggedSpriteFish | null;
+  targetObj: Phaser.GameObjects.Sprite | Phaser.GameObjects.Container | Phaser.GameObjects.Rope;
   config: FishSpeciesConfig;
   catalogEntry: FishCatalogEntry | null;
   vx: number;
@@ -86,12 +121,19 @@ interface NpcFish {
   fleeing: boolean;
   alertIcon: Phaser.GameObjects.Text | null;
   baseScale: number;
+  currentHeightPx: number;
+  panicTimer: number;
   kinematics: SwimKinematicsState;
 }
 
 interface SpeechBubble {
   container: Phaser.GameObjects.Container;
-  target: Phaser.GameObjects.Sprite | Phaser.GameObjects.Image | Phaser.GameObjects.Container | null;
+  target:
+    | Phaser.GameObjects.Sprite
+    | Phaser.GameObjects.Image
+    | Phaser.GameObjects.Container
+    | Phaser.GameObjects.Rope
+    | null;
   offsetY: number;
   life: number;
   maxLife: number;
@@ -126,8 +168,8 @@ interface DepthCharge {
   blinkRing: Phaser.GameObjects.Arc;
 }
 
-interface PelicanHazard {
-  visual: PelicanVisual;
+interface CoastalSwooperHazard {
+  visual: CoastalSwooperVisual;
   x: number;
   y: number;
   baseY: number;
@@ -157,6 +199,7 @@ interface PearlPickup {
   scoreBonus: number;
   isBubbleBonus: boolean;
   isSkyPearl: boolean;
+  fromMermaid: boolean;
   vx: number;
   vy: number;
   baseY: number;
@@ -172,7 +215,24 @@ interface StunOrbPickup {
   life: number;
 }
 
-type BossPhase = 'enter' | 'patrol' | 'telegraph' | 'charge' | 'stunned';
+type BossPhase = 'enter' | 'patrol' | 'telegraph' | 'charge' | 'attack' | 'stunned';
+
+interface BossProjectile {
+  gfx: Phaser.GameObjects.Graphics;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  color: number;
+  outline: number;
+  kind: 'spike' | 'ice' | 'sludge' | 'ink' | 'electric' | 'laser_orb';
+  life: number;
+  maxLife: number;
+  gravity?: number;
+  splitDelay?: number;
+  hasSplit?: boolean;
+}
 
 interface ActiveBoss {
   config: BossConfig;
@@ -193,6 +253,13 @@ interface ActiveBoss {
   chargeTargetX: number;
   chargeTargetY: number;
   orbSpawnTimer: number;
+  attackCycle: number;
+  laserAngle: number;
+  laserSweepDir: number;
+  subTimer: number;
+  zigzagTargets: { x: number; y: number }[];
+  zigzagIdx: number;
+  jawOpenAnim: number;
 }
 
 interface SeabedClam {
@@ -257,6 +324,10 @@ export class ReefScene extends Phaser.Scene {
   private shipwreckProps: Phaser.GameObjects.Image[] = [];
   private sunRaysGfx!: Phaser.GameObjects.Graphics;
   private ambientBubbles: { img: Phaser.GameObjects.Image; vy: number; sway: number; phase: number }[] = [];
+  private isMobileDevice = false;
+  private envGfxAccum = 1;
+  private playerFxAccum = 1;
+  private activeBurstBubbles = 0;
 
   // Player state
   private player!: Phaser.GameObjects.Sprite;
@@ -273,6 +344,16 @@ export class ReefScene extends Phaser.Scene {
   private chompPopTimer = 0;
   private equippedSkinTint = 0xffffff;
   private equippedHatFrame = -1;
+  private equippedHatId = 'hat_none';
+  private equippedCosmeticKey: string | null = null;
+  private activeSkinAssets: PlayerSkinAssets = {
+    swimTexKey: 'player_swim',
+    swimAnimKey: 'player-swim',
+    chompTexKey: 'player_chomp',
+    chompAnimKey: 'player-chomp',
+    megaTexKey: 'player_megajaw',
+    frameScaleMult: 1,
+  };
   private equippedTrail: TrailKind = 'bubbles';
   private swimTrailTimer = 0;
 
@@ -337,6 +418,7 @@ export class ReefScene extends Phaser.Scene {
   private boss: ActiveBoss | null = null;
   private bossDefeated = false;
   private stunOrbs: StunOrbPickup[] = [];
+  private bossProjectiles: BossProjectile[] = [];
 
   // End-of-level Mermaid Bonus Sequence state
   private mermaidActive = false;
@@ -355,15 +437,23 @@ export class ReefScene extends Phaser.Scene {
   private whirlpools: WhirlpoolHazard[] = [];
   private submarines: SubmarineHazard[] = [];
   private depthCharges: DepthCharge[] = [];
-  private pelicans: PelicanHazard[] = [];
+  private swoopers: CoastalSwooperHazard[] = [];
   private powerups: PowerupPickup[] = [];
   private pearls: PearlPickup[] = [];
 
-  // Spawners
+  // Spawners & Mode State
+  private gameMode: GameMode = 'campaign';
+  private activeDaily: DailyChallengeConfig | null = null;
+  private endlessWave = 1;
+  private endlessWaveKills = 0;
+  private endlessWaveTarget = 13;
+  private difficultyProfile: DifficultyProfile = getDifficultyProfile(LEVELS[0], 'campaign', 1);
+  private megaJawSpawnCooldown = 0;
+  private stateSyncAccum = 0;
   private fishSpawnTimer = 0;
   private whirlpoolSpawnTimer = 7.5;
   private subSpawnTimer = 9.5;
-  private pelicanSpawnTimer = 2.5;
+  private swooperSpawnTimer = 2.5;
   private powerupSpawnTimer = 6.5;
 
   // Input
@@ -383,6 +473,8 @@ export class ReefScene extends Phaser.Scene {
   private shop!: ShopOverlay;
   private fishDex!: FishDexOverlay;
   private evolution!: EvolutionOverlay;
+  private guide!: GuideOverlay;
+  private dailyOverlay!: DailyChallengeOverlay;
   private cutscene!: StoryCutsceneOverlay;
   private pendingSkyDropAfterCutscene = false;
   private touchControls!: TouchControlsOverlay;
@@ -456,6 +548,8 @@ export class ReefScene extends Phaser.Scene {
     this.boss = null;
     this.bossDefeated = false;
     this.stunOrbs = [];
+    this.bossProjectiles = [];
+    ensureCosmeticsAtlas(this);
     this.mermaidActive = false;
     this.mermaidVisual = null;
     this.mermaidTimer = 0;
@@ -466,8 +560,8 @@ export class ReefScene extends Phaser.Scene {
     this.whirlpools = [];
     this.submarines = [];
     this.depthCharges = [];
-    this.pelicans = [];
-    this.pelicanSpawnTimer = 2.5;
+    this.swoopers = [];
+    this.swooperSpawnTimer = 2.5;
     this.powerups = [];
     this.pearls = [];
     this.saveData = {
@@ -531,6 +625,7 @@ export class ReefScene extends Phaser.Scene {
       this.shop?.updateSave(this.saveData);
       this.fishDex?.updateSave(this.saveData);
       this.evolution?.updateSave(this.saveData);
+      this.dailyOverlay?.updateSave(this.saveData);
       if (this.screen === 'title' || this.screen === 'map') {
         this.hud?.setScreen(this.screen, this.saveData);
       }
@@ -538,13 +633,13 @@ export class ReefScene extends Phaser.Scene {
 
     this.unsubAutoSave = registerAutoSave(() => ({
       ...this.saveData,
-      schemaVersion: 6,
+      schemaVersion: 8,
       highScore: Math.max(this.highScore, this.score),
       bestCombo: this.bestCombo,
       muted: this.audio.isMuted(),
     }));
 
-    // 4. HUD, Title Screen, Reef Adventure Map, Reef Shop, FishDex, Evolution Tree & Touch Joystick
+    // 4. HUD, Title Screen, Reef Adventure Map, Reef Shop, FishDex, Evolution Tree, Guide, Daily & Touch Joystick
     this.hud = new HudOverlay(
       this,
       {
@@ -552,23 +647,54 @@ export class ReefScene extends Phaser.Scene {
         onOpenShop: () => this.openShop(),
         onOpenFishDex: () => this.openFishDex(),
         onOpenEvolution: () => this.openEvolution(),
+        onOpenGuide: () => this.openGuide(),
+        onOpenDaily: () => this.openDaily(),
+        onStartEndless: () => this.startEndlessSurvival(),
         onStartLevel: (levelId: number) => this.startGame(levelId),
         onBackToTitle: () => this.openTitle(),
         onNextLevel: () => {
+          if (isPathDotLevelId(this.currentLevel.id)) {
+            const parentId = getPathDotParentLevelId(this.currentLevel.id);
+            const dotIdx = getPathDotIndex(this.currentLevel.id);
+            if (dotIdx < PATH_DOTS_PER_SEGMENT) {
+              this.startGame(getPathDotLevelId(parentId, dotIdx + 1), true);
+              return;
+            }
+            const nextMain = Math.min(MAIN_LEVEL_COUNT, parentId + 1);
+            if (nextMain <= this.saveData.unlockedLevel) {
+              this.startGame(nextMain);
+              return;
+            }
+            this.openMap();
+            return;
+          }
           const nextId = Math.min(MAIN_LEVEL_COUNT, this.currentLevel.id + 1);
           this.startGame(nextId);
         },
-        onReplayLevel: () => this.startGame(this.currentLevel.id, true),
+        onReplayLevel: () => {
+          if (this.gameMode === 'daily') {
+            this.startDailyChallenge(this.activeDaily ?? getDailyChallenge());
+          } else if (this.gameMode === 'endless') {
+            this.startEndlessSurvival();
+          } else {
+            this.startGame(this.currentLevel.id, true);
+          }
+        },
         onToggleMute: () => {
           const muted = this.audio.toggleMute();
           this.saveRecords();
           return muted;
+        },
+        onOpenTouchCustomizer: () => {
+          this.audio.playClick();
+          this.touchControls?.openCustomizer();
         },
       },
       this.audio.isMuted()
     );
     this.hud.setScreen('title', this.saveData);
     this.hud.preloadAllMapBackgrounds();
+    this.preloadExtraSpritesInBackground();
 
     this.shop = new ShopOverlay(this.saveData, {
       onClose: () => {
@@ -577,6 +703,10 @@ export class ReefScene extends Phaser.Scene {
         this.syncWindowState();
       },
       onPurchaseOrEquip: (item) => this.handleShopPurchaseOrEquip(item),
+      onRenameFish: (newName: string) => {
+        this.audio.playClick();
+        this.setFishName(newName);
+      },
     });
 
     this.fishDex = new FishDexOverlay(this.saveData, () => {
@@ -594,24 +724,55 @@ export class ReefScene extends Phaser.Scene {
       onSelectForm: (formId) => this.handleSelectEvolutionForm(formId),
     });
 
+    this.guide = new GuideOverlay(() => {
+      this.audio.playClick();
+      this.syncWindowState();
+    });
+
+    this.dailyOverlay = new DailyChallengeOverlay(this.saveData, {
+      onClose: () => {
+        this.audio.playClick();
+        this.syncWindowState();
+      },
+      onStartDaily: (daily) => this.startDailyChallenge(daily),
+    });
+
     this.cutscene = new StoryCutsceneOverlay({
       onComplete: () => this.beginActiveGameplay(this.pendingSkyDropAfterCutscene),
       onClickSfx: () => this.audio.playClick(),
     });
 
-    this.touchControls = new TouchControlsOverlay({
-      onDash: () => {
-        if (
-          this.screen === 'playing' &&
-          !this.cutscene.isOpen() &&
-          !this.shop.isOpen() &&
-          !this.fishDex.isOpen() &&
-          !this.evolution.isOpen()
-        ) {
-          this.triggerDash();
-        }
+    this.touchControls = new TouchControlsOverlay(
+      {
+        onDash: () => {
+          if (this.screen === 'playing' && !this.isAnyModalOpen()) {
+            this.triggerDash();
+          }
+        },
+        onPrefsChange: (prefs) => {
+          this.saveData = {
+            ...this.saveData,
+            leftHanded: prefs.leftHanded,
+            joyScale: prefs.joyScale,
+            joyPosX: prefs.joyPosX,
+            joyPosY: prefs.joyPosY,
+            abScale: prefs.abScale,
+            abPosX: prefs.abPosX,
+            abPosY: prefs.abPosY,
+          };
+          this.saveRecords();
+        },
       },
-    });
+      {
+        leftHanded: this.saveData.leftHanded,
+        joyScale: this.saveData.joyScale,
+        joyPosX: this.saveData.joyPosX,
+        joyPosY: this.saveData.joyPosY,
+        abScale: this.saveData.abScale,
+        abPosX: this.saveData.abPosX,
+        abPosY: this.saveData.abPosY,
+      }
+    );
 
     this.applyPlayerCustomization();
 
@@ -644,9 +805,51 @@ export class ReefScene extends Phaser.Scene {
       this.shop?.destroy();
       this.fishDex?.destroy();
       this.evolution?.destroy();
+      this.guide?.destroy();
+      this.dailyOverlay?.destroy();
       this.touchControls?.destroy();
       this.audio.destroy();
     });
+  }
+
+  private preloadExtraSpritesInBackground(): void {
+    let queued = false;
+    for (const meta of Object.values(EXTRA_FISH_SPRITES)) {
+      if (!this.textures.exists(meta.textureKey)) {
+        this.load.image(meta.textureKey, meta.iconFile);
+        queued = true;
+      }
+    }
+    const deferredSprites: [string, string][] = [
+      ['mermaid_majestic', 'assets/sprites/mermaid_majestic.png'],
+      ['coastal_swooper', 'assets/sprites/coastal_swooper.png'],
+      ['submarine', 'assets/sprites/submarine.png'],
+      ['depth_charge', 'assets/sprites/depth_charge.png'],
+      ['boss_sub', 'assets/sprites/boss_sub.png'],
+      ['boss_tyrant', 'assets/sprites/boss_tyrant.png'],
+      ['shipwreck_prop', 'assets/sprites/shipwreck_prop.png'],
+    ];
+    for (const [key, path] of deferredSprites) {
+      if (!this.textures.exists(key)) {
+        this.load.image(key, path);
+        queued = true;
+      }
+    }
+    if (queued) {
+      this.load.start();
+    }
+  }
+
+  public setFishName(rawName: string): void {
+    const clean = sanitizeFishName(rawName);
+    this.saveData.fishName = clean;
+    this.saveRecords();
+    this.shop?.updateSave(this.saveData);
+    this.hud?.applySkinPreview(this.saveData);
+    if (this.screen === 'map') {
+      this.hud?.refreshMapData(this.saveData);
+    }
+    this.syncWindowState();
   }
 
   private buildEnvironment(): void {
@@ -698,9 +901,15 @@ export class ReefScene extends Phaser.Scene {
     // Rising hydrothermal vent plumes (shown on Thermal Vent Canyon)
     this.thermalPlumeGfx = this.add.graphics().setDepth(24).setVisible(false);
 
+    this.isMobileDevice =
+      /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+      Boolean(window.matchMedia?.('(pointer: coarse)')?.matches) ||
+      this.scale.width <= 900;
+
     // Bioluminescent drifting plankton particles (glow during sunset & night)
+    const planktonCount = this.isMobileDevice ? 18 : 42;
     const planktonColors = [0x6bffea, 0x7cf2ff, 0xd18cff, 0x9effb0, 0xffe66b];
-    for (let i = 0; i < 42; i++) {
+    for (let i = 0; i < planktonCount; i++) {
       const dot = this.add
         .circle(
           Phaser.Math.Between(40, WORLD_WIDTH - 40),
@@ -709,7 +918,7 @@ export class ReefScene extends Phaser.Scene {
           planktonColors[i % planktonColors.length],
           0
         )
-        .setDepth(26);
+        .setDepth(130);
       this.planktonParticles.push({
         dot,
         vx: Phaser.Math.FloatBetween(-16, 16),
@@ -725,7 +934,8 @@ export class ReefScene extends Phaser.Scene {
       .setScrollFactor(0)
       .setDepth(280);
 
-    for (let i = 0; i < 28; i++) {
+    const bubbleCount = this.isMobileDevice ? 12 : 28;
+    for (let i = 0; i < bubbleCount; i++) {
       const b = this.add
         .image(
           Phaser.Math.Between(60, WORLD_WIDTH - 60),
@@ -882,7 +1092,7 @@ export class ReefScene extends Phaser.Scene {
   }
 
   private buildSeabedFlora(): void {
-    const clearXs = [340, 740, 930, 1120, 1520, 1705, 1890];
+    const clearXs = [580, 930, 1620, 1705];
     this.seabedFlora = buildSeabedFloraItems(
       WORLD_WIDTH,
       (x) => this.getSeabedY(x),
@@ -950,6 +1160,7 @@ export class ReefScene extends Phaser.Scene {
       allowBreach ? WORLD_HEIGHT - SKY_TOP_Y : WORLD_HEIGHT
     );
 
+    this.audio?.setBiomeSoundscape(level.mapId, this.gameMode, this.endlessWave);
     this.handleResize(this.scale.width, this.scale.height);
   }
 
@@ -969,6 +1180,17 @@ export class ReefScene extends Phaser.Scene {
     this.touchControls?.refreshVisibility();
   }
 
+  private isAnyModalOpen(): boolean {
+    return Boolean(
+      this.cutscene?.isOpen() ||
+        this.shop?.isOpen() ||
+        this.fishDex?.isOpen() ||
+        this.evolution?.isOpen() ||
+        this.guide?.isOpen() ||
+        this.dailyOverlay?.isOpen()
+    );
+  }
+
   private setupInput(): void {
     const kb = this.input.keyboard;
     if (kb) {
@@ -979,27 +1201,21 @@ export class ReefScene extends Phaser.Scene {
       this.keyD = kb.addKey(Phaser.Input.Keyboard.KeyCodes.D);
       this.keySpace = kb.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
       this.keySpace.on('down', () => {
-        if (
-          this.screen === 'playing' &&
-          !this.cutscene.isOpen() &&
-          !this.shop.isOpen() &&
-          !this.fishDex.isOpen() &&
-          !this.evolution.isOpen()
-        ) {
+        if (this.screen === 'playing' && !this.isAnyModalOpen()) {
           this.triggerDash();
         }
       });
     }
 
     this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
-      if (this.cutscene.isOpen() || this.shop.isOpen() || this.fishDex.isOpen() || this.evolution.isOpen()) return;
+      if (this.isAnyModalOpen()) return;
       this.pointerActive = true;
       this.pointerScreenX = pointer.x;
       this.pointerScreenY = pointer.y;
     });
 
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-      if (this.cutscene.isOpen() || this.shop.isOpen() || this.fishDex.isOpen() || this.evolution.isOpen()) return;
+      if (this.isAnyModalOpen()) return;
       this.audio.unlockAndStartMusic();
       this.pointerActive = true;
       this.pointerScreenX = pointer.x;
@@ -1022,7 +1238,11 @@ export class ReefScene extends Phaser.Scene {
   // --- CUTE CARTOON FISH SPEECH BUBBLES ---
   // ===========================================================================
   private spawnSpeechBubble(
-    target: Phaser.GameObjects.Sprite | Phaser.GameObjects.Image | Phaser.GameObjects.Container,
+    target:
+      | Phaser.GameObjects.Sprite
+      | Phaser.GameObjects.Image
+      | Phaser.GameObjects.Container
+      | Phaser.GameObjects.Rope,
     text: string,
     isPlayer: boolean,
     durationSec = 1.35
@@ -1145,6 +1365,8 @@ export class ReefScene extends Phaser.Scene {
     this.audio.playClick();
     this.fishDex.close();
     this.evolution.close();
+    this.guide.close();
+    this.dailyOverlay.close();
     this.shop.open(this.saveData);
     this.syncWindowState();
   }
@@ -1160,6 +1382,8 @@ export class ReefScene extends Phaser.Scene {
     this.audio.playClick();
     this.shop.close();
     this.evolution.close();
+    this.guide.close();
+    this.dailyOverlay.close();
     this.fishDex.open(this.saveData);
     this.syncWindowState();
   }
@@ -1174,6 +1398,8 @@ export class ReefScene extends Phaser.Scene {
     this.audio.playClick();
     this.shop.close();
     this.fishDex.close();
+    this.guide.close();
+    this.dailyOverlay.close();
     this.evolution.open(this.saveData);
     this.syncWindowState();
   }
@@ -1181,6 +1407,38 @@ export class ReefScene extends Phaser.Scene {
   public closeEvolution(): void {
     this.evolution.close();
     this.hud.setScreen(this.screen, this.saveData);
+    this.syncWindowState();
+  }
+
+  public openGuide(): void {
+    this.audio.unlockAndStartMusic();
+    this.audio.playClick();
+    this.shop.close();
+    this.fishDex.close();
+    this.evolution.close();
+    this.dailyOverlay.close();
+    this.guide.open();
+    this.syncWindowState();
+  }
+
+  public closeGuide(): void {
+    this.guide.close();
+    this.syncWindowState();
+  }
+
+  public openDaily(): void {
+    this.audio.unlockAndStartMusic();
+    this.audio.playClick();
+    this.shop.close();
+    this.fishDex.close();
+    this.evolution.close();
+    this.guide.close();
+    this.dailyOverlay.open(this.saveData);
+    this.syncWindowState();
+  }
+
+  public closeDaily(): void {
+    this.dailyOverlay.close();
     this.syncWindowState();
   }
 
@@ -1284,8 +1542,11 @@ export class ReefScene extends Phaser.Scene {
     const hat = getShopItem(this.saveData.equippedHat);
     const trail = getShopItem(this.saveData.equippedTrail);
 
-    let tint = skin?.tintHex ?? 0xffffff;
-    if (this.saveData.equippedSkin === 'skin_cadet') {
+    const skinPattern = skin?.skinPattern ?? 'cadet';
+    this.activeSkinAssets = ensurePlayerSkinAssets(this, skinPattern);
+
+    let tint = 0xffffff;
+    if (skinPattern === 'cadet') {
       const form = this.saveData.activeEvolutionForm;
       if (form === 'evo_form_zephyr') tint = 0x9ef8ff;
       else if (form === 'evo_form_titan') tint = 0xffd785;
@@ -1293,10 +1554,25 @@ export class ReefScene extends Phaser.Scene {
     }
 
     this.equippedSkinTint = tint;
+    this.equippedHatId = hat?.id ?? 'hat_none';
+    this.equippedCosmeticKey = hat?.cosmeticKey ?? null;
     this.equippedHatFrame = typeof hat?.hatFrame === 'number' ? hat.hatFrame : -1;
     this.equippedTrail = trail?.trailKind ?? 'bubbles';
 
     if (this.player?.active) {
+      if (this.megaJawTimer > 0) {
+        this.player.setTexture(this.activeSkinAssets.megaTexKey);
+      } else if (this.chompingTimer > 0) {
+        this.player.play(this.activeSkinAssets.chompAnimKey, true);
+      } else {
+        const curKey = this.player.anims.currentAnim?.key;
+        if (curKey !== this.activeSkinAssets.swimAnimKey) {
+          this.player.setTexture(this.activeSkinAssets.swimTexKey, skinPattern === 'cadet' ? 2 : 0);
+          this.player.play(this.activeSkinAssets.swimAnimKey);
+        }
+      }
+      this.updatePlayerScale();
+
       if (this.equippedSkinTint === 0xffffff) {
         this.player.clearTint().setTintMode(Phaser.TintModes.MULTIPLY);
       } else {
@@ -1305,8 +1581,12 @@ export class ReefScene extends Phaser.Scene {
     }
 
     if (this.playerHat?.active) {
-      if (this.equippedHatFrame >= 0) {
-        this.playerHat.setFrame(this.equippedHatFrame);
+      if (this.equippedCosmeticKey) {
+        ensureCosmeticsAtlas(this);
+        this.playerHat.setTexture(COSMETICS_ATLAS_KEY, this.equippedCosmeticKey);
+        this.playerHat.setVisible(true);
+      } else if (this.equippedHatFrame >= 0) {
+        this.playerHat.setTexture('hats', this.equippedHatFrame);
         this.playerHat.setVisible(true);
       } else {
         this.playerHat.setVisible(false);
@@ -1318,13 +1598,17 @@ export class ReefScene extends Phaser.Scene {
 
   private updatePlayerEvoVisuals(t: number): void {
     if (!this.playerEvoFx || !this.player?.active) return;
+    const form = this.saveData.activeEvolutionForm;
+    if (!form || form === EVOLUTION_ROOT_ID || !this.player.visible) {
+      this.playerEvoFx.clear();
+      return;
+    }
+    if (this.isMobileDevice && this.playerFxAccum < 0.04) return;
+    this.playerFxAccum = 0;
     const g = this.playerEvoFx;
     g.clear();
 
-    const form = this.saveData.activeEvolutionForm;
-    if (!form || form === EVOLUTION_ROOT_ID || !this.player.visible) return;
-
-    const tierH = SIZE_TIERS[this.tier]?.targetHeightPx ?? 64;
+    const tierH = SIZE_TIERS[this.tier]?.targetHeightPx ?? 54;
     const megaMult = this.megaJawTimer > 0 ? 1.18 : 1.0;
     const r = tierH * 0.56 * megaMult;
     const dir = this.facingRight ? 1 : -1;
@@ -1402,16 +1686,24 @@ export class ReefScene extends Phaser.Scene {
   }
 
   private updatePlayerHatTransform(): void {
-    if (!this.playerHat || this.equippedHatFrame < 0) {
+    if (!this.playerHat || (!this.equippedCosmeticKey && this.equippedHatFrame < 0)) {
       this.playerHat?.setVisible(false);
       return;
     }
     this.playerHat.setVisible(this.player.visible);
-    const tierH = SIZE_TIERS[this.tier]?.targetHeightPx ?? 64;
-    const megaMult = this.megaJawTimer > 0 ? 1.2 : 1.0;
-    const isEyeGear = this.equippedHatFrame === 1 || this.equippedHatFrame === 3;
-    const localX = (this.facingRight ? 1 : -1) * tierH * (isEyeGear ? 0.24 : 0.14) * megaMult;
-    const localY = -tierH * (isEyeGear ? 0.08 : 0.44) * megaMult;
+    const tierH = SIZE_TIERS[this.tier]?.targetHeightPx ?? 54;
+    const megaMult = this.megaJawTimer > 0 ? 1.18 : 1.0;
+    const anchor = getCosmeticAnchor(this.equippedHatId);
+    const dir = this.facingRight ? 1 : -1;
+
+    // Account for live hydrodynamic squash/stretch on Pip so hat stays locked to Pip's head
+    const stretchX = this.playerBaseScale > 0 ? this.player.scaleX / this.playerBaseScale : 1;
+    const stretchY = this.playerBaseScale > 0 ? this.player.scaleY / this.playerBaseScale : 1;
+    const t = this.time.now * 0.001;
+    const bob = anchor.bobAmp ? Math.sin(t * 5.2) * anchor.bobAmp : 0;
+
+    const localX = dir * tierH * anchor.anchorX * megaMult * stretchX;
+    const localY = tierH * anchor.anchorY * megaMult * stretchY + bob;
     const rad = Phaser.Math.DegToRad(this.player.angle);
     const cos = Math.cos(rad);
     const sin = Math.sin(rad);
@@ -1420,10 +1712,12 @@ export class ReefScene extends Phaser.Scene {
       this.player.x + localX * cos - localY * sin,
       this.player.y + localX * sin + localY * cos
     );
-    this.playerHat.setAngle(this.player.angle);
+    this.playerHat.setAngle(this.player.angle + anchor.angleOffsetDeg * dir);
     this.playerHat.setFlipX(!this.facingRight);
-    const hatScale = (tierH / 512) * (isEyeGear ? 0.68 : 0.72) * megaMult;
-    this.playerHat.setScale(hatScale);
+
+    const texBaseDim = this.equippedCosmeticKey ? 128 : 512;
+    const hatScale = (tierH / texBaseDim) * anchor.scaleMult * megaMult;
+    this.playerHat.setScale(hatScale * stretchX, hatScale * stretchY);
     this.playerHat.setAlpha(this.player.alpha);
   }
 
@@ -1460,25 +1754,116 @@ export class ReefScene extends Phaser.Scene {
     this.syncWindowState();
   }
 
+  public startDailyChallenge(daily?: DailyChallengeConfig): void {
+    const cfg = daily ?? getDailyChallenge();
+    this.gameMode = 'daily';
+    this.activeDaily = cfg;
+    this.endlessWave = 1;
+    this.endlessWaveKills = 0;
+    this.endlessWaveTarget = 13;
+    this.startModeRun(cfg.level, false, true);
+    this.audio.playDailyStart();
+  }
+
+  public startEndlessSurvival(): void {
+    this.gameMode = 'endless';
+    this.activeDaily = null;
+    this.endlessWave = 1;
+    this.endlessWaveKills = 0;
+    const waveCfg = getEndlessWaveConfig(1);
+    this.endlessWaveTarget = waveCfg.fishQuota;
+    this.startModeRun(buildEndlessLevelConfig(1), false, true);
+    this.audio.playWaveStart(1);
+  }
+
+  private advanceEndlessWave(): void {
+    const prevWaveCfg = getEndlessWaveConfig(this.endlessWave);
+    const pearlReward = prevWaveCfg.pearlBonus;
+    this.saveData.pearls += pearlReward;
+    this.levelPearlsEarned += pearlReward;
+
+    this.endlessWave += 1;
+    this.endlessWaveKills = 0;
+    const nextWaveCfg = getEndlessWaveConfig(this.endlessWave);
+    this.endlessWaveTarget = nextWaveCfg.fishQuota;
+
+    // Heal +1 heart every 3 waves (up to max)
+    const maxLives = MAX_LIVES + this.evoBonuses.bonusMaxLives;
+    if (this.endlessWave % 3 === 1 && this.lives < maxLives) {
+      this.lives = Math.min(maxLives, this.lives + 1);
+      this.spawnScorePopup(this.player.x, this.player.y - 64, '+1 HEART!', '#FF6B9D', 26);
+    }
+
+    this.currentLevel = buildEndlessLevelConfig(this.endlessWave);
+    this.difficultyProfile = getDifficultyProfile(this.currentLevel, 'endless', this.endlessWave);
+    this.applyBiomeTheme(this.currentLevel);
+
+    this.whirlpoolSpawnTimer =
+      this.currentLevel.whirlpoolInterval > 0 ? Math.min(this.whirlpoolSpawnTimer, 5.5) : 9999;
+    this.subSpawnTimer =
+      this.currentLevel.subInterval > 0 ? Math.min(this.subSpawnTimer, 6.5) : 9999;
+
+    this.audio.playWaveStart(this.endlessWave);
+    this.spawnBubbleBurst(this.player.x, this.player.y, 18, 0xffe047);
+    this.hud.showBanner(
+      `WAVE ${this.endlessWave}: ${nextWaveCfg.title.toUpperCase()}! (+${pearlReward} PEARLS)`,
+      nextWaveCfg.isBossWave ? '#FF5C8A' : '#FF9E3D'
+    );
+    this.spawnSpeechBubble(this.player, `Wave ${this.endlessWave}!`, true, 1.35);
+
+    if (nextWaveCfg.isBossWave && nextWaveCfg.boss) {
+      this.bossDefeated = false;
+      this.startBossFight(nextWaveCfg.boss);
+    }
+
+    // Save best wave immediately on milestone
+    if (this.endlessWave > (this.saveData.endlessBestWave ?? 0)) {
+      this.saveData.endlessBestWave = this.endlessWave;
+      this.saveRecords();
+    }
+    this.syncWindowState();
+  }
+
   public startGame(levelId?: number, withSkyDrop = false, skipCutscene = false): void {
+    this.gameMode = 'campaign';
+    this.activeDaily = null;
+    this.endlessWave = 1;
+    this.endlessWaveKills = 0;
+    this.endlessWaveTarget = 13;
+    const targetId = levelId ?? this.hud.getSelectedLevelId() ?? 1;
+    this.startModeRun(getLevelConfig(targetId), withSkyDrop, skipCutscene);
+  }
+
+  private startModeRun(levelConfig: LevelConfig, withSkyDrop: boolean, skipCutscene: boolean): void {
     this.audio.unlockAndStartMusic();
     this.audio.playClick();
     this.cutscene.close();
     this.shop.close();
     this.fishDex.close();
     this.evolution.close();
+    this.guide.close();
+    this.dailyOverlay.close();
 
     this.evoBonuses = computeEvolutionBonuses(this.saveData.unlockedEvolutions);
 
-    const targetId = levelId ?? this.hud.getSelectedLevelId() ?? 1;
-    this.currentLevel = getLevelConfig(targetId);
+    this.currentLevel = levelConfig;
+    this.difficultyProfile = getDifficultyProfile(
+      this.currentLevel,
+      this.gameMode,
+      this.endlessWave,
+      this.activeDaily
+    );
     this.applyBiomeTheme(this.currentLevel);
 
     this.screen = 'playing';
     this.victory = false;
     this.isPaused = false;
     this.score = 0;
-    this.lives = MAX_LIVES + this.evoBonuses.bonusMaxLives;
+    const baseLives =
+      this.gameMode === 'daily' && this.activeDaily?.maxLivesOverride
+        ? this.activeDaily.maxLivesOverride
+        : MAX_LIVES + this.evoBonuses.bonusMaxLives;
+    this.lives = baseLives;
     this.tier = this.currentLevel.isBonus ? 1 : 0;
     this.growth = 0;
     this.combo = 0;
@@ -1490,6 +1875,7 @@ export class ReefScene extends Phaser.Scene {
     this.bonusTimer = this.currentLevel.bonusDuration ?? 0;
     this.bonusPearlSpawnTimer = 0.5;
     this.skyPearlTimer = 0.8;
+    this.megaJawSpawnCooldown = 14.0;
 
     this.tutorialActive = false;
     this.tutorialStep = 4;
@@ -1524,7 +1910,7 @@ export class ReefScene extends Phaser.Scene {
 
     this.whirlpoolSpawnTimer = this.currentLevel.whirlpoolInterval > 0 ? 7.0 : 9999;
     this.subSpawnTimer = this.currentLevel.subInterval > 0 ? 8.0 : 9999;
-    this.powerupSpawnTimer = this.currentLevel.isBonus ? 3.5 : 6.0;
+    this.powerupSpawnTimer = this.currentLevel.isBonus ? 3.5 : 7.0;
     this.fishSpawnTimer = 0;
 
     this.clearDynamicEntities();
@@ -1533,16 +1919,19 @@ export class ReefScene extends Phaser.Scene {
     const startY = this.currentLevel.bonusKind === 'sky_breach' ? WATER_SURFACE_Y + 140 : WORLD_HEIGHT * 0.48;
     this.player.setPosition(WORLD_WIDTH * 0.5, startY);
     this.player.setOrigin(0.5, 0.5);
-    this.player.setTexture('player_swim', 2);
-    this.player.play('player-swim');
     this.player.setAlpha(1);
     this.player.setAngle(0);
     this.playerVx = 0;
     this.playerVy = 0;
     this.facingRight = true;
     this.player.setFlipX(false);
-    this.updatePlayerScale();
     this.applyPlayerCustomization();
+    this.player.setTexture(
+      this.activeSkinAssets.swimTexKey,
+      this.activeSkinAssets.frameScaleMult === 1 ? 2 : 0
+    );
+    this.player.play(this.activeSkinAssets.swimAnimKey);
+    this.updatePlayerScale();
     this.updatePlayerHatTransform();
 
     this.shieldBubble.setVisible(false);
@@ -1557,10 +1946,10 @@ export class ReefScene extends Phaser.Scene {
       this.spawnSkyPearlArc(this.player.x + 120);
       this.spawnSkyPearlArc(this.player.x - 380);
       this.spawnSkyPearlArc(this.player.x + 520);
-      this.pelicanSpawnTimer = this.currentLevel.id === 1 ? 10.0 : 3.5;
-      const initialPelicans = this.currentLevel.id === 1 ? 0 : 2;
-      for (let i = 0; i < initialPelicans; i++) {
-        this.spawnPelican(true);
+      this.swooperSpawnTimer = this.currentLevel.id === 1 ? 10.0 : 3.5;
+      const initialSwoopers = this.currentLevel.id === 1 ? 0 : 2;
+      for (let i = 0; i < initialSwoopers; i++) {
+        this.spawnSwooper(true);
       }
     }
 
@@ -1568,13 +1957,14 @@ export class ReefScene extends Phaser.Scene {
 
     const hasStoryCutscene =
       !skipCutscene &&
+      this.gameMode === 'campaign' &&
       this.currentLevel.cutsceneBeats &&
       this.currentLevel.cutsceneBeats.length > 0;
 
     if (hasStoryCutscene) {
       this.pendingSkyDropAfterCutscene = withSkyDrop;
       this.touchControls.setPlaying(false);
-      this.cutscene.open(this.currentLevel);
+      this.cutscene.open(this.currentLevel, this.saveData.fishName);
       this.syncWindowState();
     } else {
       this.beginActiveGameplay(withSkyDrop);
@@ -1586,15 +1976,42 @@ export class ReefScene extends Phaser.Scene {
     if (this.screen !== 'playing') return;
     this.touchControls.setPlaying(true);
 
-    const titlePrefix = this.currentLevel.isBonus
-      ? 'BONUS ROUND'
-      : `MAP ${this.currentLevel.mapId} • LVL ${this.currentLevel.id}`;
-    this.hud.showBanner(
-      `${titlePrefix}: ${this.currentLevel.name.toUpperCase()}!`,
-      this.currentLevel.badgeColor
-    );
+    // Smooth underwater dive-in camera settle (1.14 -> 1.0) so entering a level feels fluid
+    this.tweens.killTweensOf(this.cameras.main);
+    this.cameras.main.setZoom(1.14);
+    this.tweens.add({
+      targets: this.cameras.main,
+      zoom: 1,
+      duration: 540,
+      ease: 'Cubic.easeOut',
+    });
 
-    if (this.currentLevel.id === 1) {
+    if (this.gameMode === 'endless') {
+      const waveCfg = getEndlessWaveConfig(this.endlessWave);
+      this.hud.showBanner(
+        `ENDLESS WAVE ${this.endlessWave}: ${waveCfg.title.toUpperCase()}!`,
+        '#FF9E3D'
+      );
+    } else if (this.gameMode === 'daily' && this.activeDaily) {
+      this.hud.showBanner(
+        `DAILY: ${this.activeDaily.title.toUpperCase()} • ${this.activeDaily.modifierName}!`,
+        this.activeDaily.badgeColor
+      );
+    } else {
+      const titlePrefix = isBranchBonusLevelId(this.currentLevel.id)
+        ? 'SIDE BONUS'
+        : isPathDotLevelId(this.currentLevel.id)
+          ? 'PATH STAGE'
+          : this.currentLevel.isBonus
+            ? 'BONUS ROUND'
+            : `MAP ${this.currentLevel.mapId} • LVL ${this.currentLevel.id}`;
+      this.hud.showBanner(
+        `${titlePrefix}: ${this.currentLevel.name.toUpperCase()}!`,
+        this.currentLevel.badgeColor
+      );
+    }
+
+    if (this.gameMode === 'campaign' && this.currentLevel.id === 1) {
       this.tutorialActive = true;
       this.tutorialStep = 0;
       this.tutorialStepTimer = 0;
@@ -1621,7 +2038,13 @@ export class ReefScene extends Phaser.Scene {
     } else {
       this.spawnSpeechBubble(
         this.player,
-        this.currentLevel.bonusKind === 'sky_breach' ? 'Dash up to jump!' : "Let's CHOMP!",
+        this.gameMode === 'endless'
+          ? 'Bring on Wave 1!'
+          : this.gameMode === 'daily'
+            ? 'Daily Challenge!'
+            : this.currentLevel.bonusKind === 'sky_breach'
+              ? 'Dash up to jump!'
+              : "Let's CHOMP!",
         true,
         1.6
       );
@@ -1725,6 +2148,7 @@ export class ReefScene extends Phaser.Scene {
     for (const f of this.fishes) {
       f.alertIcon?.destroy();
       if (f.rig) f.rig.destroy();
+      else if (f.spriteRig) f.spriteRig.destroy();
       else f.sprite?.destroy();
     }
     this.fishes = [];
@@ -1760,8 +2184,11 @@ export class ReefScene extends Phaser.Scene {
     }
     this.depthCharges = [];
 
-    for (const pel of this.pelicans) pel.visual.destroy();
-    this.pelicans = [];
+    for (const sw of this.swoopers) sw.visual.destroy();
+    this.swoopers = [];
+
+    for (const bp of this.bossProjectiles) bp.gfx.destroy();
+    this.bossProjectiles = [];
 
     for (const p of this.powerups) {
       p.glow.destroy();
@@ -1836,18 +2263,15 @@ export class ReefScene extends Phaser.Scene {
     const isTutorialLevel = this.screen === 'playing' && this.currentLevel.id === 1;
     const tier0Count = isTutorialLevel ? 10 : 8;
     for (let i = 0; i < tier0Count; i++) {
-      if (i % 2 === 0) this.spawnFish(this.pickFishByTier(0, false), true);
-      else this.spawnProceduralFish(0, false, true);
+      this.spawnProceduralFish(0, false, true);
     }
     for (let i = 0; i < 4; i++) {
-      if (i % 2 === 0) this.spawnFish(this.pickFishByTier(1, false), true);
-      else this.spawnProceduralFish(1, false, true);
+      this.spawnProceduralFish(1, false, true);
     }
     if (!this.currentLevel.isBonus) {
       const tier2Count = isTutorialLevel ? 1 : 2;
       for (let i = 0; i < tier2Count; i++) {
-        if (i % 2 === 0) this.spawnFish(this.pickFishByTier(2, false), true);
-        else this.spawnProceduralFish(2, false, true);
+        this.spawnProceduralFish(2, false, true);
       }
       if (!isTutorialLevel) {
         const predPool = this.currentLevel.biomeFish.filter(
@@ -1855,8 +2279,12 @@ export class ReefScene extends Phaser.Scene {
         );
         const predCount = Math.max(0, Math.min(2, this.currentLevel.maxPredators));
         for (let i = 0; i < predCount; i++) {
-          const kind = predPool.length > 0 ? predPool[i % predPool.length] : 'barracuda';
-          this.spawnFish(kind, true);
+          if (i % 2 === 0) {
+            const kind = predPool.length > 0 ? predPool[i % predPool.length] : 'barracuda';
+            this.spawnFish(kind, true);
+          } else {
+            this.spawnProceduralFish(2, true, true);
+          }
         }
         if (this.currentLevel.hasSharks) {
           this.spawnFish('shark', true);
@@ -1875,12 +2303,8 @@ export class ReefScene extends Phaser.Scene {
         WATER_SURFACE_Y + 60,
         WORLD_HEIGHT - SEABED_MARGIN - 60
       );
-      if (i % 2 === 0) {
-        this.spawnFishAt(this.pickFishByTier(0, false), x, y, i % 4 === 0 ? 1 : -1);
-      } else {
-        const entry = pickProceduralFishForBiome(this.currentLevel.id, 0, false);
-        this.spawnProceduralFishAt(entry, x, y, i % 4 === 1 ? 1 : -1);
-      }
+      const entry = pickProceduralFishForBiome(this.currentLevel.id, 0, false);
+      this.spawnProceduralFishAt(entry, x, y, i % 2 === 0 ? 1 : -1);
     }
   }
 
@@ -1933,22 +2357,32 @@ export class ReefScene extends Phaser.Scene {
 
   private spawnFishAt(kind: FishKind, x: number, y: number, dir: number): void {
     const cfg = FISH_SPECIES[kind];
-    const sprite = this.add
-      .sprite(x, y, cfg.textureKey, cfg.animKey ? 2 : undefined)
-      .setOrigin(0.5, 0.5);
+    const currentHeightPx = getRelativeFishTargetHeight(cfg.tier, this.tier, cfg.targetHeightPx);
+    const scale = currentHeightPx / cfg.opaqueHeightPx;
+    const depth = cfg.predator ? 115 : 95;
+
+    let sprite: Phaser.GameObjects.Sprite | null = null;
+    let spriteRig: RiggedSpriteFish | null = null;
+    let targetObj: Phaser.GameObjects.Sprite | Phaser.GameObjects.Container | Phaser.GameObjects.Rope;
+
     if (cfg.animKey) {
+      sprite = this.add.sprite(x, y, cfg.textureKey, 2).setOrigin(0.5, 0.5);
       sprite.play(cfg.animKey);
+      sprite.setScale(scale);
+      sprite.setFlipX(dir < 0);
+      sprite.setDepth(depth);
+      targetObj = sprite;
+    } else {
+      spriteRig = new RiggedSpriteFish(this, x, y, cfg.textureKey, depth, scale, dir);
+      targetObj = spriteRig.mesh;
     }
-    const scale = cfg.targetHeightPx / cfg.opaqueHeightPx;
-    sprite.setScale(scale);
-    sprite.setFlipX(dir < 0);
-    sprite.setDepth(cfg.predator ? 115 : 95);
 
     const speed = Phaser.Math.FloatBetween(cfg.speedMin, cfg.speedMax);
     this.fishes.push({
       sprite,
       rig: null,
-      targetObj: sprite,
+      spriteRig,
+      targetObj,
       config: cfg,
       catalogEntry: null,
       vx: dir * speed,
@@ -1961,29 +2395,54 @@ export class ReefScene extends Phaser.Scene {
       fleeing: false,
       alertIcon: null,
       baseScale: scale,
+      currentHeightPx,
+      panicTimer: 0,
       kinematics: createSwimKinematics(Phaser.Math.FloatBetween(0, Math.PI * 2)),
     });
   }
 
   private spawnProceduralFishAt(entry: FishCatalogEntry, x: number, y: number, dir: number): void {
     const depth = entry.predator ? 115 : 95;
-    const rig = new RiggedFishVisual(this, entry, x, y, depth);
+    const texKey =
+      entry.spriteKey && this.textures.exists(entry.spriteKey) ? entry.spriteKey : 'fish_chromis';
+    const opaqueH = Math.max(64, entry.opaqueHeightPx ?? 256);
+    const opaqueW = Math.max(64, entry.opaqueWidthPx ?? 320);
+    const currentHeightPx = getRelativeFishTargetHeight(entry.tier, this.tier, entry.targetHeightPx);
+    const scale = currentHeightPx / opaqueH;
+
+    let sprite: Phaser.GameObjects.Sprite | null = null;
+    let spriteRig: RiggedSpriteFish | null = null;
+    let targetObj: Phaser.GameObjects.Sprite | Phaser.GameObjects.Container | Phaser.GameObjects.Rope;
+
+    if (entry.animKey && this.anims.exists(entry.animKey)) {
+      sprite = this.add.sprite(x, y, texKey, 2).setOrigin(0.5, 0.5);
+      sprite.play(entry.animKey);
+      sprite.setScale(scale);
+      sprite.setFlipX(dir < 0);
+      sprite.setDepth(depth);
+      targetObj = sprite;
+    } else {
+      spriteRig = new RiggedSpriteFish(this, x, y, texKey, depth, scale, dir);
+      targetObj = spriteRig.mesh;
+    }
+
     const speed = Phaser.Math.FloatBetween(entry.speedMin, entry.speedMax);
 
     const synthConfig: FishSpeciesConfig = {
       kind: 'minnow',
       label: entry.label,
       bio: entry.bio,
-      iconFile: '',
-      textureKey: '',
+      iconFile: entry.iconFile ?? 'assets/sprites/fish_chromis.png',
+      textureKey: texKey,
+      animKey: entry.animKey,
       tier: entry.tier,
       predator: entry.predator,
       statusEffect: entry.statusEffect,
       score: entry.score,
       growth: entry.growth,
       targetHeightPx: entry.targetHeightPx,
-      opaqueHeightPx: entry.targetHeightPx,
-      opaqueWidthPx: entry.targetHeightPx * 1.4,
+      opaqueHeightPx: opaqueH,
+      opaqueWidthPx: opaqueW,
       speedMin: entry.speedMin,
       speedMax: entry.speedMax,
       chaseSpeed: entry.chaseSpeed,
@@ -1992,9 +2451,10 @@ export class ReefScene extends Phaser.Scene {
     };
 
     this.fishes.push({
-      sprite: null,
-      rig,
-      targetObj: rig.container,
+      sprite,
+      rig: null,
+      spriteRig,
+      targetObj,
       config: synthConfig,
       catalogEntry: entry,
       vx: dir * speed,
@@ -2006,7 +2466,9 @@ export class ReefScene extends Phaser.Scene {
       chasing: false,
       fleeing: false,
       alertIcon: null,
-      baseScale: rig.getBaseScale(),
+      baseScale: scale,
+      currentHeightPx,
+      panicTimer: 0,
       kinematics: createSwimKinematics(Phaser.Math.FloatBetween(0, Math.PI * 2)),
     });
   }
@@ -2014,7 +2476,10 @@ export class ReefScene extends Phaser.Scene {
   private updatePlayerScale(): void {
     const tierCfg = SIZE_TIERS[this.tier] ?? SIZE_TIERS[0];
     const megaBoost = this.megaJawTimer > 0 ? 1.24 * PLAYER_MEGAJAW_SCALE_RATIO : 1.0;
-    this.playerBaseScale = (tierCfg.targetHeightPx / PLAYER_BASE_OPAQUE_H) * megaBoost;
+    this.playerBaseScale =
+      (tierCfg.targetHeightPx / PLAYER_BASE_OPAQUE_H) *
+      megaBoost *
+      this.activeSkinAssets.frameScaleMult;
     this.player.setScale(this.playerBaseScale);
   }
 
@@ -2044,6 +2509,7 @@ export class ReefScene extends Phaser.Scene {
 
   public stepSimulation(dt: number): void {
     const t = this.time.now * 0.001;
+    this.playerFxAccum += dt;
 
     this.updateEnvironment(dt, t);
     this.updateSpeechBubbles(dt);
@@ -2074,14 +2540,17 @@ export class ReefScene extends Phaser.Scene {
       this.updatePlayerEvoVisuals(t);
       this.updatePlayerHatTransform();
       this.updateNpcFish(dt, t, false);
-      this.syncWindowState();
+      this.stateSyncAccum += dt;
+      if (this.stateSyncAccum >= 0.1) {
+        this.stateSyncAccum = 0;
+        this.syncWindowState();
+      }
       return;
     }
 
     if (this.screen !== 'playing' || this.cutscene?.isOpen()) {
       this.updatePlayerEvoVisuals(t);
       this.updateNpcFish(dt, t, false);
-      this.syncWindowState();
       return;
     }
 
@@ -2093,6 +2562,7 @@ export class ReefScene extends Phaser.Scene {
     if (this.flipSquashTimer > 0) this.flipSquashTimer = Math.max(0, this.flipSquashTimer - dt);
     if (this.chompPopTimer > 0) this.chompPopTimer = Math.max(0, this.chompPopTimer - dt);
     if (this.breachHintCooldown > 0) this.breachHintCooldown = Math.max(0, this.breachHintCooldown - dt);
+    if (this.megaJawSpawnCooldown > 0) this.megaJawSpawnCooldown = Math.max(0, this.megaJawSpawnCooldown - dt);
 
     if (this.comboTimer > 0) {
       this.comboTimer -= dt;
@@ -2118,12 +2588,15 @@ export class ReefScene extends Phaser.Scene {
     if (this.chompingTimer > 0) {
       this.chompingTimer -= dt;
       if (this.chompingTimer <= 0 && this.megaJawTimer <= 0) {
-        this.player.setTexture('player_swim', 2);
-        this.player.play('player-swim');
+        this.player.setTexture(
+          this.activeSkinAssets.swimTexKey,
+          this.activeSkinAssets.frameScaleMult === 1 ? 2 : 0
+        );
+        this.player.play(this.activeSkinAssets.swimAnimKey);
       }
     }
 
-    // Bonus Level Countdown & Special Spawns
+    // Bonus Level Countdown & Special Spawns (also Pearl Storm daily spawns bonus pearls!)
     if (this.currentLevel.isBonus && !this.mermaidActive) {
       this.bonusTimer = Math.max(0, this.bonusTimer - dt);
       this.bonusPearlSpawnTimer -= dt;
@@ -2141,14 +2614,34 @@ export class ReefScene extends Phaser.Scene {
       if (this.bonusTimer <= 0) {
         this.startMermaidSequence();
       }
+    } else if (
+      this.gameMode === 'daily' &&
+      this.activeDaily?.modifierId === 'pearl_storm' &&
+      !this.mermaidActive
+    ) {
+      this.bonusPearlSpawnTimer -= dt;
+      if (this.bonusPearlSpawnTimer <= 0) {
+        this.bonusPearlSpawnTimer = 2.4;
+        const cam = this.cameras.main;
+        const px = Phaser.Math.Clamp(
+          cam.scrollX + Phaser.Math.Between(140, Math.max(240, cam.width - 140)),
+          140,
+          WORLD_WIDTH - 140
+        );
+        const py = Phaser.Math.Between(WATER_SURFACE_Y + 90, WORLD_HEIGHT - SEABED_MARGIN - 120);
+        this.spawnPearlPickup(px, py, Math.random() < 0.35 ? 2 : 1, false, 0, 16);
+      }
     }
 
-    // Sky Pearl Arcs & Patrolling Pelicans on Breachable Levels
+    // Sky Pearl Arcs & Patrolling Coastal Swoopers on Breachable Levels
     if (this.currentLevel.allowBreach && !this.mermaidActive) {
       this.skyPearlTimer -= dt;
       if (this.skyPearlTimer <= 0) {
         this.skyPearlTimer = this.currentLevel.bonusKind === 'sky_breach' ? 3.5 : 8.5;
-        const skyCount = this.pearls.filter((p) => p.isSkyPearl).length;
+        let skyCount = 0;
+        for (let i = 0; i < this.pearls.length; i++) {
+          if (this.pearls[i].isSkyPearl) skyCount++;
+        }
         if (skyCount < 10) {
           this.spawnSkyPearlArc(
             Phaser.Math.Clamp(this.player.x + Phaser.Math.Between(-360, 360), 240, WORLD_WIDTH - 240)
@@ -2156,12 +2649,16 @@ export class ReefScene extends Phaser.Scene {
         }
       }
 
-      const maxPelicans =
-        this.currentLevel.id === 1 ? (this.tutorialActive ? 0 : 1) : 2;
-      this.pelicanSpawnTimer -= dt;
-      if (this.pelicanSpawnTimer <= 0 && this.pelicans.length < maxPelicans) {
-        this.pelicanSpawnTimer = Phaser.Math.FloatBetween(4.5, 7.0);
-        this.spawnPelican(false);
+      const maxSwoopers =
+        this.currentLevel.id === 1 && this.gameMode === 'campaign'
+          ? this.tutorialActive
+            ? 0
+            : 1
+          : this.difficultyProfile.maxSwoopers;
+      this.swooperSpawnTimer -= dt;
+      if (this.swooperSpawnTimer <= 0 && this.swoopers.length < maxSwoopers) {
+        this.swooperSpawnTimer = Phaser.Math.FloatBetween(4.2, 6.8);
+        this.spawnSwooper(false);
       }
     }
 
@@ -2178,7 +2675,7 @@ export class ReefScene extends Phaser.Scene {
     this.updateWhirlpools(dt);
     this.updateSubmarines(dt);
     this.updateDepthCharges(dt);
-    this.updatePelicans(dt, t);
+    this.updateSwoopers(dt, t);
     this.updatePowerups(dt, t);
     this.updatePearls(dt, t);
     this.updateStunOrbs(dt, t);
@@ -2186,6 +2683,9 @@ export class ReefScene extends Phaser.Scene {
 
     if (this.boss) {
       this.updateBoss(dt, t);
+    }
+    if (this.bossProjectiles.length > 0) {
+      this.updateBossProjectiles(dt, t);
     }
 
     if (this.mermaidActive) {
@@ -2209,14 +2709,24 @@ export class ReefScene extends Phaser.Scene {
         ? 1
         : 1 - Phaser.Math.Clamp(this.dashCooldown / effectiveDashCd, 0, 1);
 
+    const maxLives =
+      this.gameMode === 'daily' && this.activeDaily?.maxLivesOverride
+        ? this.activeDaily.maxLivesOverride
+        : MAX_LIVES + this.evoBonuses.bonusMaxLives;
+
     this.hud.updateHud({
       level: this.currentLevel,
+      gameMode: this.gameMode,
+      endlessWave: this.endlessWave,
+      endlessWaveKills: this.endlessWaveKills,
+      endlessWaveTarget: this.endlessWaveTarget,
+      dailyModifierName: this.activeDaily?.modifierName,
       score: this.score,
       pearls: this.saveData.pearls,
       combo: this.combo,
       frenzyMeter: this.frenzyMeter,
       lives: this.lives,
-      maxLives: MAX_LIVES + this.evoBonuses.bonusMaxLives,
+      maxLives,
       tier: this.tier,
       growth: this.growth,
       goalGrowth: this.currentLevel.goalGrowth,
@@ -2235,7 +2745,11 @@ export class ReefScene extends Phaser.Scene {
       dayPhase: this.dayPhase,
     });
 
-    this.syncWindowState();
+    this.stateSyncAccum += dt;
+    if (this.stateSyncAccum >= 0.1) {
+      this.stateSyncAccum = 0;
+      this.syncWindowState();
+    }
   }
 
   private updateEnvironment(dt: number, t: number): void {
@@ -2284,91 +2798,107 @@ export class ReefScene extends Phaser.Scene {
       this.dayNightTintRect.setFillStyle(tintHex, tintAlpha);
     }
 
-    // Shimmering seabed caustics + animated swaying corals & sea plants with light/shadow shimmer
-    this.updateSeabedCausticsAndFlora(t, beamMult, nightFactor);
+    // Throttle heavy Graphics-based environment redraws (20fps mobile / 30fps desktop)
+    this.envGfxAccum += dt;
+    const envRedrawInterval = this.isMobileDevice ? 0.05 : 0.033;
+    if (this.envGfxAccum >= envRedrawInterval) {
+      this.envGfxAccum = 0;
 
-    // Glowing bioluminescent coral accents along the seabed during sunset/night
-    if (this.biolumeCoralsGfx) {
-      this.biolumeCoralsGfx.setDepth(58);
-      this.biolumeCoralsGfx.clear();
-      if (nightFactor > 0.08) {
-        const glowPalette = [0x59f8ff, 0xd17aff, 0x6bff9a, 0xff7ad9];
-        for (let i = 0; i < 12; i++) {
-          const cx = 130 + i * 182;
-          const cy = this.getSeabedY(cx) + 4 - (i % 3) * 10;
-          const pulse = 0.8 + Math.sin(t * 2.6 + i * 1.1) * 0.2;
-          const col = glowPalette[i % glowPalette.length];
-          this.biolumeCoralsGfx.fillStyle(col, 0.26 * nightFactor * pulse);
-          this.biolumeCoralsGfx.fillCircle(cx, cy, 48 * pulse);
-          this.biolumeCoralsGfx.fillStyle(col, 0.62 * nightFactor * pulse);
-          this.biolumeCoralsGfx.fillCircle(cx, cy, 14 * pulse);
+      // Shimmering seabed caustics + animated swaying corals & sea plants with light/shadow shimmer
+      this.updateSeabedCausticsAndFlora(t, beamMult, nightFactor);
+
+      // Glowing bioluminescent coral accents along the seabed during sunset/night (culled to camera)
+      if (this.biolumeCoralsGfx) {
+        this.biolumeCoralsGfx.clear();
+        if (nightFactor > 0.08) {
+          const glowPalette = [0x59f8ff, 0xd17aff, 0x6bff9a, 0xff7ad9];
+          const minVisX = cam.scrollX - 80;
+          const maxVisX = cam.scrollX + cam.width + 80;
+          for (let i = 0; i < 12; i++) {
+            const cx = 130 + i * 182;
+            if (cx < minVisX || cx > maxVisX) continue;
+            const cy = this.getSeabedY(cx) + 4 - (i % 3) * 10;
+            const pulse = 0.8 + Math.sin(t * 2.6 + i * 1.1) * 0.2;
+            const col = glowPalette[i % glowPalette.length];
+            this.biolumeCoralsGfx.fillStyle(col, 0.26 * nightFactor * pulse);
+            this.biolumeCoralsGfx.fillCircle(cx, cy, 48 * pulse);
+            this.biolumeCoralsGfx.fillStyle(col, 0.62 * nightFactor * pulse);
+            this.biolumeCoralsGfx.fillCircle(cx, cy, 14 * pulse);
+          }
         }
       }
-    }
 
-    // Drifting bioluminescent plankton particles
-    for (const p of this.planktonParticles) {
-      p.dot.setDepth(130);
-      p.dot.x += (p.vx + Math.sin(t * 1.6 + p.phase) * 14) * dt;
-      p.dot.y += p.vy * dt;
-      if (p.dot.y < WATER_SURFACE_Y + 25) {
-        p.dot.y = WORLD_HEIGHT - 40;
-        p.dot.x = Phaser.Math.Between(50, WORLD_WIDTH - 50);
+      // Rising hydrothermal vent plumes on Thermal Vent Canyon
+      if (this.thermalPlumeGfx && this.thermalPlumeGfx.visible) {
+        this.thermalPlumeGfx.clear();
+        const ventXs = [360, 920, 1460, 1940];
+        for (let i = 0; i < ventXs.length; i++) {
+          const vx = ventXs[i];
+          const baseY = WORLD_HEIGHT - 28;
+          const sway = Math.sin(t * 2.4 + i) * 18;
+          this.thermalPlumeGfx.fillStyle(0xff8438, 0.22);
+          this.thermalPlumeGfx.fillEllipse(vx, baseY, 74, 24);
+          this.thermalPlumeGfx.fillStyle(0x5ef2ff, 0.14);
+          this.thermalPlumeGfx.beginPath();
+          this.thermalPlumeGfx.moveTo(vx - 24, baseY);
+          this.thermalPlumeGfx.lineTo(vx - 46 + sway, baseY - 340);
+          this.thermalPlumeGfx.lineTo(vx + 46 + sway, baseY - 340);
+          this.thermalPlumeGfx.lineTo(vx + 24, baseY);
+          this.thermalPlumeGfx.closePath();
+          this.thermalPlumeGfx.fillPath();
+        }
       }
-      if (p.dot.x < 30) p.dot.x = WORLD_WIDTH - 30;
-      if (p.dot.x > WORLD_WIDTH - 30) p.dot.x = 30;
-      const twinkle = 0.6 + Math.sin(t * 4.2 + p.phase) * 0.4;
-      p.dot.setAlpha(nightFactor * 0.95 * twinkle);
-      p.dot.setScale(0.95 + twinkle * 0.55);
-    }
 
-    // Rising hydrothermal vent plumes on Thermal Vent Canyon
-    if (this.thermalPlumeGfx && this.thermalPlumeGfx.visible) {
-      this.thermalPlumeGfx.clear();
-      const ventXs = [360, 920, 1460, 1940];
-      for (let i = 0; i < ventXs.length; i++) {
-        const vx = ventXs[i];
-        const baseY = WORLD_HEIGHT - 28;
-        const sway = Math.sin(t * 2.4 + i) * 18;
-        this.thermalPlumeGfx.fillStyle(0xff8438, 0.22);
-        this.thermalPlumeGfx.fillEllipse(vx, baseY, 74, 24);
-        this.thermalPlumeGfx.fillStyle(0x5ef2ff, 0.14);
-        this.thermalPlumeGfx.beginPath();
-        this.thermalPlumeGfx.moveTo(vx - 24, baseY);
-        this.thermalPlumeGfx.lineTo(vx - 46 + sway, baseY - 340);
-        this.thermalPlumeGfx.lineTo(vx + 46 + sway, baseY - 340);
-        this.thermalPlumeGfx.lineTo(vx + 24, baseY);
-        this.thermalPlumeGfx.closePath();
-        this.thermalPlumeGfx.fillPath();
+      if (this.waveLineGfx.visible) {
+        this.waveLineGfx.clear();
+        this.waveLineGfx.lineStyle(6, 0xe6fbff, 0.85);
+        this.waveLineGfx.beginPath();
+        const startX = Math.max(0, Math.floor(cam.scrollX / 32) * 32 - 32);
+        const endX = Math.min(WORLD_WIDTH, cam.scrollX + cam.width + 64);
+        for (let x = startX; x <= endX; x += 32) {
+          const wy = WATER_SURFACE_Y + Math.sin(x * 0.025 + t * 4.5) * 6;
+          if (x === startX) this.waveLineGfx.moveTo(x, wy);
+          else this.waveLineGfx.lineTo(x, wy);
+        }
+        this.waveLineGfx.strokePath();
+      }
+
+      if (this.sunRaysGfx) {
+        drawVolumetricSunRays(
+          this.sunRaysGfx,
+          cam.scrollX,
+          this.scale.width,
+          this.scale.height,
+          t,
+          this.dayPhase,
+          beamMult,
+          nightFactor,
+          this.currentLevel.beamColor,
+          this.isMobileDevice
+        );
       }
     }
 
-    if (this.waveLineGfx.visible) {
-      this.waveLineGfx.clear();
-      this.waveLineGfx.lineStyle(6, 0xe6fbff, 0.85);
-      this.waveLineGfx.beginPath();
-      const startX = Math.max(0, Math.floor(cam.scrollX / 32) * 32 - 32);
-      const endX = Math.min(WORLD_WIDTH, cam.scrollX + cam.width + 64);
-      for (let x = startX; x <= endX; x += 32) {
-        const wy = WATER_SURFACE_Y + Math.sin(x * 0.025 + t * 4.5) * 6;
-        if (x === startX) this.waveLineGfx.moveTo(x, wy);
-        else this.waveLineGfx.lineTo(x, wy);
+    // Drifting bioluminescent plankton particles (skip work during full daylight!)
+    if (nightFactor > 0.04) {
+      for (let i = 0; i < this.planktonParticles.length; i++) {
+        const p = this.planktonParticles[i];
+        p.dot.x += (p.vx + Math.sin(t * 1.6 + p.phase) * 14) * dt;
+        p.dot.y += p.vy * dt;
+        if (p.dot.y < WATER_SURFACE_Y + 25) {
+          p.dot.y = WORLD_HEIGHT - 40;
+          p.dot.x = Phaser.Math.Between(50, WORLD_WIDTH - 50);
+        }
+        if (p.dot.x < 30) p.dot.x = WORLD_WIDTH - 30;
+        else if (p.dot.x > WORLD_WIDTH - 30) p.dot.x = 30;
+        const twinkle = 0.6 + Math.sin(t * 4.2 + p.phase) * 0.4;
+        p.dot.setAlpha(nightFactor * 0.95 * twinkle);
+        p.dot.setScale(0.95 + twinkle * 0.55);
       }
-      this.waveLineGfx.strokePath();
-    }
-
-    if (this.sunRaysGfx) {
-      drawVolumetricSunRays(
-        this.sunRaysGfx,
-        cam.scrollX,
-        this.scale.width,
-        this.scale.height,
-        t,
-        this.dayPhase,
-        beamMult,
-        nightFactor,
-        this.currentLevel.beamColor
-      );
+    } else if (this.planktonParticles.length > 0 && this.planktonParticles[0].dot.alpha > 0) {
+      for (let i = 0; i < this.planktonParticles.length; i++) {
+        this.planktonParticles[i].dot.setAlpha(0);
+      }
     }
 
     for (const b of this.ambientBubbles) {
@@ -2395,7 +2925,8 @@ export class ReefScene extends Phaser.Scene {
       t,
       this.dayPhase,
       beamMult,
-      nightFactor
+      nightFactor,
+      this.isMobileDevice
     );
   }
 
@@ -2421,6 +2952,7 @@ export class ReefScene extends Phaser.Scene {
         scoreBonus: isCenterGold ? 300 : 140,
         isBubbleBonus: false,
         isSkyPearl: true,
+        fromMermaid: false,
         vx: 0,
         vy: 0,
         baseY: y,
@@ -2438,7 +2970,12 @@ export class ReefScene extends Phaser.Scene {
       this.dashTimer > 0
         ? PLAYER_DASH_SPEED * this.evoBonuses.dashSpeedMult
         : PLAYER_BASE_SPEED * this.evoBonuses.swimSpeedMult;
-    const maxSpeed = baseSpeed * tierCfg.speedMultiplier * frenzyBoost * poisonSlow;
+    const maxSpeed =
+      baseSpeed *
+      tierCfg.speedMultiplier *
+      frenzyBoost *
+      poisonSlow *
+      this.difficultyProfile.playerSpeedMult;
 
     let desiredVx = 0;
     let desiredVy = 0;
@@ -2736,6 +3273,14 @@ export class ReefScene extends Phaser.Scene {
       key = 'fx_spark';
       tint = this.frenzyTimer > 0 ? 0xffe65c : 0xfff08a;
       scale = intense ? 0.38 : 0.28;
+    } else if (this.equippedTrail === 'lightning') {
+      key = 'fx_spark';
+      tint = Phaser.Utils.Array.GetRandom([0x4ee1ff, 0x9bf9ff, 0xffe65c]);
+      scale = intense ? 0.42 : 0.3;
+    } else if (this.equippedTrail === 'fire') {
+      key = 'fx_spark';
+      tint = Phaser.Utils.Array.GetRandom([0xff5226, 0xff9424, 0xffe047]);
+      scale = intense ? 0.44 : 0.32;
     } else if (this.equippedTrail === 'rainbow') {
       key = 'fx_bubble';
       tint = Phaser.Utils.Array.GetRandom([0xff6b9d, 0xffe047, 0x6bff8a, 0x4ee1ff, 0xc58cff]);
@@ -2961,17 +3506,27 @@ export class ReefScene extends Phaser.Scene {
         }
       }
 
-      if (Math.random() < 0.56) {
-        this.spawnProceduralFish(targetTier, isPredSpawn, false);
-      } else {
-        const kind = forceShark ? 'shark' : this.pickFishByTier(targetTier, isPredSpawn);
+      const predBias = this.difficultyProfile.predatorSpawnBias;
+      if (forceShark) {
+        this.spawnFish('shark', false);
+      } else if (isPredSpawn && Math.random() < Math.min(0.75, 0.45 + predBias)) {
+        const kind = this.pickFishByTier(targetTier, true);
         this.spawnFish(kind, false);
+      } else if (allowPred && !isPredSpawn && predBias > 0.06 && Math.random() < predBias * 0.45) {
+        const predTier = this.currentLevel.hasSharks && this.tier >= 1 && Math.random() < 0.35 ? 3 : 2;
+        const kind = this.pickFishByTier(predTier, true);
+        this.spawnFish(kind, false);
+      } else {
+        this.spawnProceduralFish(targetTier, isPredSpawn, false);
       }
     }
 
     if (!this.boss && this.currentLevel.whirlpoolInterval > 0) {
       this.whirlpoolSpawnTimer -= dt;
-      if (this.whirlpoolSpawnTimer <= 0 && this.whirlpools.length < 2) {
+      if (
+        this.whirlpoolSpawnTimer <= 0 &&
+        this.whirlpools.length < this.difficultyProfile.maxWhirlpools
+      ) {
         this.whirlpoolSpawnTimer = this.currentLevel.whirlpoolInterval;
         this.spawnWhirlpool();
       }
@@ -2979,7 +3534,10 @@ export class ReefScene extends Phaser.Scene {
 
     if (!this.boss && this.currentLevel.subInterval > 0) {
       this.subSpawnTimer -= dt;
-      if (this.subSpawnTimer <= 0 && this.submarines.length < 1) {
+      if (
+        this.subSpawnTimer <= 0 &&
+        this.submarines.length < this.difficultyProfile.maxSubmarines
+      ) {
         this.subSpawnTimer = this.currentLevel.subInterval;
         this.spawnSubmarine();
       }
@@ -3003,8 +3561,8 @@ export class ReefScene extends Phaser.Scene {
     }
     this.clams = [];
 
-    // Anchored directly on the warm sandy seabed floor (never floating in bubbles!)
-    const positions = [340, 740, 1120, 1520, 1890];
+    // Reduced to 2 well-spaced clams on the sandy seabed floor so clams feel rarer and special
+    const positions = [580, 1620];
     for (let i = 0; i < positions.length; i++) {
       const x = positions[i];
       const y = Math.min(WORLD_HEIGHT - 22, this.getSeabedY(x) + 32);
@@ -3013,9 +3571,8 @@ export class ReefScene extends Phaser.Scene {
       const shadow = this.add.ellipse(x, y + 5, 98, 22, 0x2e1a08, 0.36).setDepth(62);
 
       // 3-state giant reef clam spritesheet (0: closed, 1: cracked, 2: wide open)
-      const startOpen = i === 2;
       const sprite = this.add
-        .sprite(x, y, 'seabed_clam', startOpen ? 2 : 0)
+        .sprite(x, y, 'seabed_clam', 0)
         .setOrigin(0.5, 0.96)
         .setScale(0.28)
         .setDepth(64);
@@ -3029,11 +3586,11 @@ export class ReefScene extends Phaser.Scene {
         shadow,
         sprite,
         pearlGfx,
-        state: startOpen ? 'open' : 'growing',
-        growthProgress: startOpen ? 1 : (i * 0.24) % 0.82,
-        growthDuration: Phaser.Math.FloatBetween(5.0, 6.8),
-        openTimer: startOpen ? 8.5 : 0,
-        hasPearl: startOpen,
+        state: 'growing',
+        growthProgress: i === 0 ? 0.28 : 0.1,
+        growthDuration: Phaser.Math.FloatBetween(26.0, 36.0),
+        openTimer: 0,
+        hasPearl: false,
       };
       this.drawSeabedClam(clam, 0);
       this.clams.push(clam);
@@ -3105,17 +3662,22 @@ export class ReefScene extends Phaser.Scene {
   }
 
   private updateSeabedClams(dt: number, t: number): void {
-    const playerRad = (SIZE_TIERS[this.tier]?.targetHeightPx ?? 64) * 0.58;
+    const playerRad = (SIZE_TIERS[this.tier]?.targetHeightPx ?? 54) * 0.58;
     const cam = this.cameras.main;
+    const minVisX = cam.scrollX - 120;
+    const maxVisX = cam.scrollX + cam.width + 120;
 
-    for (const c of this.clams) {
+    for (let i = 0; i < this.clams.length; i++) {
+      const c = this.clams[i];
+      const onScreen = c.x >= minVisX && c.x <= maxVisX;
+
       if (c.state === 'growing') {
         c.growthProgress += dt / c.growthDuration;
         if (c.growthProgress >= 1) {
           c.growthProgress = 1;
           c.state = 'open';
           c.hasPearl = true;
-          c.openTimer = 9.5;
+          c.openTimer = 6.2;
           c.sprite.setFrame(2);
           // Joyful pop-open tween!
           this.tweens.killTweensOf(c.sprite);
@@ -3127,7 +3689,7 @@ export class ReefScene extends Phaser.Scene {
             duration: 240,
             ease: 'Back.easeOut',
           });
-          if (c.x >= cam.scrollX - 80 && c.x <= cam.scrollX + cam.width + 80) {
+          if (onScreen) {
             this.audio.playClamOpen();
           }
         }
@@ -3137,21 +3699,24 @@ export class ReefScene extends Phaser.Scene {
           c.state = 'growing';
           c.hasPearl = false;
           c.growthProgress = 0;
-          c.growthDuration = Phaser.Math.FloatBetween(5.2, 6.8);
+          c.growthDuration = Phaser.Math.FloatBetween(26.0, 36.0);
           c.sprite.setFrame(0);
         }
       }
 
-      this.drawSeabedClam(c, t);
+      if (onScreen) {
+        this.drawSeabedClam(c, t);
+      }
 
       if (c.state === 'open' && c.hasPearl && !this.mermaidActive) {
-        const dist = Phaser.Math.Distance.Between(this.player.x, this.player.y, c.x, c.y - 22);
+        const dx = this.player.x - c.x;
+        const dy = this.player.y - (c.y - 22);
         const clamReach = playerRad + 44 + this.evoBonuses.pearlMagnetBonusPx * 0.55;
-        if (dist < clamReach) {
+        if (dx * dx + dy * dy < clamReach * clamReach) {
           c.hasPearl = false;
           c.state = 'growing';
           c.growthProgress = 0;
-          c.growthDuration = Phaser.Math.FloatBetween(5.2, 6.8);
+          c.growthDuration = Phaser.Math.FloatBetween(26.0, 36.0);
           c.sprite.setFrame(0);
           this.drawSeabedClam(c, t);
 
@@ -3162,8 +3727,8 @@ export class ReefScene extends Phaser.Scene {
           this.evolution?.updateSave(this.saveData);
           this.hud.applySkinPreview(this.saveData);
 
-          this.score += 120;
-          this.growth += Math.round(22 * this.evoBonuses.growthGainMult);
+          this.score += Math.round(120 * this.difficultyProfile.scoreMult);
+          this.growth += Math.round(6 * this.evoBonuses.growthGainMult * this.difficultyProfile.growthMult);
           this.audio.playPearlChime(true);
           this.spawnBubbleBurst(c.x, c.y - 24, 12, 0xffffff);
           this.spawnScorePopup(
@@ -3200,17 +3765,17 @@ export class ReefScene extends Phaser.Scene {
     for (let i = 0; i < positions.length; i++) {
       const x = positions[i];
       const y = Math.min(WORLD_HEIGHT - 18, this.getSeabedY(x) + 34);
-      const startOpen = i === 0;
 
       const shadow = this.add.ellipse(x, y + 4, 114, 24, 0x241306, 0.42).setDepth(62);
       const glowGfx = this.add.graphics().setDepth(63);
       const sprite = this.add
-        .sprite(x, y, 'pearl_chest', startOpen ? 2 : 0)
+        .sprite(x, y, 'pearl_chest', 0)
         .setOrigin(0.5, 0.96)
         .setScale(baseScale)
         .setDepth(64);
       const pearlGfx = this.add.graphics().setDepth(65);
 
+      // Chests start closed with long load times so players must hunt fish to grow
       const chest: SeabedPearlChest = {
         x,
         y,
@@ -3218,9 +3783,9 @@ export class ReefScene extends Phaser.Scene {
         glowGfx,
         sprite,
         pearlGfx,
-        state: startOpen ? 'open' : 'closed',
-        timer: startOpen ? 5.2 : 4.2,
-        hasPearl: startOpen,
+        state: 'closed',
+        timer: i === 0 ? 14.0 : 22.0,
+        hasPearl: false,
         snapGraceTimer: 0,
         rattleTickTimer: 0,
         baseScale,
@@ -3453,7 +4018,7 @@ export class ReefScene extends Phaser.Scene {
       } else if (ch.state === 'snapping') {
         if (ch.timer <= 0) {
           ch.state = 'closed';
-          ch.timer = Phaser.Math.FloatBetween(7.0, 9.0);
+          ch.timer = Phaser.Math.FloatBetween(22.0, 28.0);
         }
       }
 
@@ -3479,7 +4044,7 @@ export class ReefScene extends Phaser.Scene {
   private handleChestBonusChomp(ch: SeabedPearlChest, t: number): void {
     ch.hasPearl = false;
     ch.state = 'closed';
-    ch.timer = Phaser.Math.FloatBetween(8.2, 10.4);
+    ch.timer = Phaser.Math.FloatBetween(26.0, 34.0);
     ch.snapGraceTimer = 1.8;
     ch.sprite.setFrame(0);
     this.tweens.killTweensOf(ch.sprite);
@@ -3493,15 +4058,15 @@ export class ReefScene extends Phaser.Scene {
     });
     this.drawPearlChest(ch, t);
 
-    // Combo, score, frenzy & big bonus growth points!
+    // Combo, score, frenzy & modest bonus growth points
     const prevTier = getComboTier(this.combo);
     this.combo = Math.min(this.combo + 1, 15);
     this.comboTimer = COMBO_WINDOW * this.evoBonuses.comboWindowMult;
-    this.frenzyMeter = Math.min(100, this.frenzyMeter + 28);
+    this.frenzyMeter = Math.min(100, this.frenzyMeter + 22);
     this.bestCombo = Math.max(this.bestCombo, this.combo);
 
     const comboTier = getComboTier(this.combo);
-    const growthBonus = Math.round(38 * this.evoBonuses.growthGainMult);
+    const growthBonus = Math.round(10 * this.evoBonuses.growthGainMult);
     const scoreBonus = 250 * comboTier.multiplier;
     this.growth += growthBonus;
     this.score += scoreBonus;
@@ -3512,7 +4077,7 @@ export class ReefScene extends Phaser.Scene {
     this.chompPopTimer = 0.22;
     if (this.megaJawTimer <= 0) {
       this.chompingTimer = 0.28;
-      this.player.play('player-chomp', true);
+      this.player.play(this.activeSkinAssets.chompAnimKey, true);
     }
     this.audio.playChestBonus();
 
@@ -3743,7 +4308,8 @@ export class ReefScene extends Phaser.Scene {
     value = 1,
     isBubbleBonus = false,
     vx = 0,
-    vy = 35
+    vy = 35,
+    fromMermaid = false
   ): void {
     const isBigPink = !isBubbleBonus && value >= 3;
     const glowHex = isBubbleBonus ? 0x6bffea : isBigPink ? 0xff5ce6 : 0xff8ce0;
@@ -3767,6 +4333,7 @@ export class ReefScene extends Phaser.Scene {
       scoreBonus: isBubbleBonus ? 65 : value * 120,
       isBubbleBonus,
       isSkyPearl: false,
+      fromMermaid,
       vx,
       vy,
       baseY: y,
@@ -3783,6 +4350,18 @@ export class ReefScene extends Phaser.Scene {
 
       if (p.isSkyPearl) {
         p.sprite.y = p.baseY + Math.sin(t * 3.5 + p.phase) * 10;
+      } else if (p.fromMermaid) {
+        // Mermaid bonus pearls & bubbles cascade downward briskly for snappy collection!
+        p.vx *= Math.max(0, 1 - 2.2 * dt);
+        const targetFallVy = p.isBubbleBonus ? 205 : 185;
+        p.vy = Phaser.Math.Linear(p.vy, targetFallVy, Math.min(1, 4.2 * dt));
+        const swayX = Math.sin(t * 4.5 + p.phase) * (p.isBubbleBonus ? 38 : 16);
+        p.sprite.x = Phaser.Math.Clamp(p.sprite.x + (p.vx + swayX) * dt, 70, WORLD_WIDTH - 70);
+        p.sprite.y = Phaser.Math.Clamp(
+          p.sprite.y + p.vy * dt,
+          WATER_SURFACE_Y + 30,
+          WORLD_HEIGHT - SEABED_MARGIN - 24
+        );
       } else if (p.isBubbleBonus) {
         p.sprite.y -= 28 * dt;
         p.sprite.x += Math.sin(t * 3.6 + p.phase) * 34 * dt;
@@ -3800,13 +4379,15 @@ export class ReefScene extends Phaser.Scene {
       const pulse = 1 + Math.sin(t * 6 + p.phase) * 0.1;
       p.glow.setPosition(p.sprite.x, p.sprite.y).setScale(pulse);
 
+      const shopMagnetBonus = this.saveData.ownedItems.includes('ability_magnet') ? 110 : 0;
+      const totalMagnet = this.evoBonuses.pearlMagnetBonusPx + shopMagnetBonus;
       const canInteractSky = !p.isSkyPearl || this.airborne;
       const dist = Phaser.Math.Distance.Between(p.sprite.x, p.sprite.y, this.player.x, this.player.y);
       const magnetRange = p.isSkyPearl
-        ? playerRad + 72 + this.evoBonuses.pearlMagnetBonusPx * 0.5
-        : playerRad + 95 + this.evoBonuses.pearlMagnetBonusPx;
+        ? playerRad + 72 + totalMagnet * 0.5
+        : playerRad + 95 + totalMagnet;
       if (canInteractSky && dist < magnetRange && dist > 1) {
-        const pull = (380 + (this.evoBonuses.pearlMagnetBonusPx > 0 ? 110 : 0)) * dt;
+        const pull = (380 + (totalMagnet > 0 ? 120 : 0)) * dt;
         p.sprite.x += ((this.player.x - p.sprite.x) / dist) * pull;
         if (p.isSkyPearl) {
           p.baseY += ((this.player.y - p.sprite.y) / dist) * pull;
@@ -3916,6 +4497,13 @@ export class ReefScene extends Phaser.Scene {
       chargeTargetX: this.player.x,
       chargeTargetY: this.player.y,
       orbSpawnTimer: 2.2,
+      attackCycle: 0,
+      laserAngle: Math.PI,
+      laserSweepDir: 1,
+      subTimer: 0,
+      zigzagTargets: [],
+      zigzagIdx: 0,
+      jawOpenAnim: 0,
     };
 
     this.cameras.main.shake(320, 0.01);
@@ -3939,7 +4527,7 @@ export class ReefScene extends Phaser.Scene {
   }
 
   private updateStunOrbs(dt: number, t: number): void {
-    const playerRad = (SIZE_TIERS[this.tier]?.targetHeightPx ?? 64) * 0.58;
+    const playerRad = (SIZE_TIERS[this.tier]?.targetHeightPx ?? 54) * 0.58;
     for (let i = this.stunOrbs.length - 1; i >= 0; i--) {
       const orb = this.stunOrbs[i];
       orb.life -= dt;
@@ -3973,6 +4561,7 @@ export class ReefScene extends Phaser.Scene {
     this.boss.phase = 'stunned';
     this.boss.phaseTimer = duration;
     this.boss.shielded = false;
+    this.boss.jawOpenAnim = 0;
     this.boss.vx *= 0.2;
     this.boss.vy *= 0.2;
     this.boss.telegraphGfx.clear();
@@ -3980,6 +4569,238 @@ export class ReefScene extends Phaser.Scene {
     if (bannerMsg) {
       this.hud.showBanner(bannerMsg, '#6BFF8A');
     }
+  }
+
+  private spawnBossProjectile(opts: {
+    x: number;
+    y: number;
+    vx: number;
+    vy: number;
+    radius: number;
+    color: number;
+    outline?: number;
+    kind: BossProjectile['kind'];
+    life: number;
+    gravity?: number;
+    splitDelay?: number;
+  }): void {
+    const gfx = this.add.graphics().setDepth(121);
+    this.bossProjectiles.push({
+      gfx,
+      x: opts.x,
+      y: opts.y,
+      vx: opts.vx,
+      vy: opts.vy,
+      radius: opts.radius,
+      color: opts.color,
+      outline: opts.outline ?? 0x101c3a,
+      kind: opts.kind,
+      life: opts.life,
+      maxLife: opts.life,
+      gravity: opts.gravity ?? 0,
+      splitDelay: opts.splitDelay,
+      hasSplit: false,
+    });
+  }
+
+  private updateBossProjectiles(dt: number, t: number): void {
+    const playerRad = (SIZE_TIERS[this.tier]?.targetHeightPx ?? 54) * 0.46;
+
+    for (let i = this.bossProjectiles.length - 1; i >= 0; i--) {
+      const p = this.bossProjectiles[i];
+      p.life -= dt;
+      if (p.gravity) p.vy += p.gravity * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+
+      // Ice shard delayed split into 3 faster frost splinters!
+      if (p.kind === 'ice' && p.splitDelay !== undefined && !p.hasSplit) {
+        p.splitDelay -= dt;
+        if (p.splitDelay <= 0) {
+          p.hasSplit = true;
+          const baseAng = Math.atan2(this.player.y - p.y, this.player.x - p.x);
+          for (const offset of [-0.32, 0, 0.32]) {
+            this.spawnBossProjectile({
+              x: p.x,
+              y: p.y,
+              vx: Math.cos(baseAng + offset) * 340,
+              vy: Math.sin(baseAng + offset) * 340,
+              radius: 10,
+              color: 0x9bf9ff,
+              kind: 'spike',
+              life: 2.2,
+            });
+          }
+          p.life = 0;
+        }
+      }
+
+      // Draw crisp Vector Toon projectile
+      const g = p.gfx;
+      g.clear();
+      const pulse = 1 + Math.sin(t * 14 + i) * 0.12;
+      const r = p.radius * pulse;
+
+      if (p.kind === 'spike') {
+        const ang = Math.atan2(p.vy, p.vx);
+        const cos = Math.cos(ang);
+        const sin = Math.sin(ang);
+        g.fillStyle(p.color, 1);
+        g.lineStyle(3, p.outline, 1);
+        g.beginPath();
+        g.moveTo(p.x + cos * r * 1.6, p.y + sin * r * 1.6);
+        g.lineTo(p.x - cos * r * 0.8 - sin * r * 0.7, p.y - sin * r * 0.8 + cos * r * 0.7);
+        g.lineTo(p.x - cos * r * 0.8 + sin * r * 0.7, p.y - sin * r * 0.8 - cos * r * 0.7);
+        g.closePath();
+        g.fillPath();
+        g.strokePath();
+      } else if (p.kind === 'ice') {
+        g.fillStyle(0xd8fbff, 0.95);
+        g.lineStyle(3, 0x101c3a, 1);
+        g.beginPath();
+        g.moveTo(p.x, p.y - r * 1.3);
+        g.lineTo(p.x + r, p.y);
+        g.lineTo(p.x, p.y + r * 1.3);
+        g.lineTo(p.x - r, p.y);
+        g.closePath();
+        g.fillPath();
+        g.strokePath();
+      } else if (p.kind === 'sludge') {
+        g.fillStyle(0x9eff3b, 0.35);
+        g.fillCircle(p.x, p.y, r * 1.45);
+        g.fillStyle(0x7be82e, 0.96);
+        g.lineStyle(3, 0x1a2e08, 1);
+        g.fillCircle(p.x, p.y, r);
+        g.strokeCircle(p.x, p.y, r);
+        g.fillStyle(0xdfff99, 0.8);
+        g.fillCircle(p.x - r * 0.3, p.y - r * 0.3, r * 0.3);
+      } else if (p.kind === 'ink') {
+        g.fillStyle(0x2e124d, 0.85);
+        g.lineStyle(3, 0xc58cff, 0.95);
+        g.fillCircle(p.x, p.y, r);
+        g.strokeCircle(p.x, p.y, r);
+      } else if (p.kind === 'electric') {
+        g.fillStyle(0x4ee1ff, 0.35);
+        g.fillCircle(p.x, p.y, r * 1.5);
+        g.fillStyle(0xffe65c, 0.95);
+        g.lineStyle(3, 0x101c3a, 1);
+        g.fillCircle(p.x, p.y, r);
+        g.strokeCircle(p.x, p.y, r);
+      } else {
+        g.fillStyle(p.color, 0.95);
+        g.lineStyle(3, p.outline, 1);
+        g.fillCircle(p.x, p.y, r);
+        g.strokeCircle(p.x, p.y, r);
+      }
+
+      // Collision with Pip
+      if (!this.mermaidActive && !this.skyDropping && this.screen === 'playing') {
+        const dist = Phaser.Math.Distance.Between(p.x, p.y, this.player.x, this.player.y);
+        if (dist < playerRad + p.radius * 0.85) {
+          if (p.kind === 'ink') {
+            this.triggerInkBlind();
+          } else if (p.kind === 'sludge') {
+            this.triggerPoison();
+          } else if (p.kind === 'electric') {
+            this.triggerShock(p.x, p.y);
+          }
+          this.damagePlayer(p.x, p.y);
+          p.life = 0;
+        }
+      }
+
+      if (
+        p.life <= 0 ||
+        p.x < -80 ||
+        p.x > WORLD_WIDTH + 80 ||
+        p.y < WATER_SURFACE_Y - 80 ||
+        p.y > WORLD_HEIGHT + 80
+      ) {
+        p.gfx.destroy();
+        this.bossProjectiles.splice(i, 1);
+      }
+    }
+  }
+
+  private drawBossGiantJaws(
+    g: Phaser.GameObjects.Graphics,
+    sp: Phaser.GameObjects.Image,
+    dir: number,
+    rad: number,
+    openAmt: number,
+    t: number
+  ): void {
+    const snap = 0.5 + 0.5 * Math.sin(t * 28);
+    const mouthX = sp.x + dir * rad * 0.78;
+    const mouthY = sp.y + 6;
+    const jawSpread = (16 + snap * 24) * openAmt;
+
+    // Armored energy shield arc guarding front of snout
+    g.lineStyle(7, 0x59f8ff, 0.9);
+    g.beginPath();
+    g.arc(
+      sp.x + dir * rad * 0.35,
+      sp.y,
+      rad * 0.82,
+      dir > 0 ? -1.15 : Math.PI - 1.15,
+      dir > 0 ? 1.15 : Math.PI + 1.15
+    );
+    g.strokePath();
+
+    // Giant upper & lower snapping Vector Toon teeth!
+    g.fillStyle(0xffffff, 1);
+    g.lineStyle(3, 0x101c3a, 1);
+    for (let ti = 0; ti < 4; ti++) {
+      const tx = mouthX + dir * (ti * 14 - 8);
+      // Upper fang pointing down
+      g.beginPath();
+      g.moveTo(tx - 6, mouthY - jawSpread);
+      g.lineTo(tx, mouthY - jawSpread + 15);
+      g.lineTo(tx + 6, mouthY - jawSpread);
+      g.closePath();
+      g.fillPath();
+      g.strokePath();
+      // Lower fang pointing up
+      g.beginPath();
+      g.moveTo(tx - 6, mouthY + jawSpread);
+      g.lineTo(tx, mouthY + jawSpread - 15);
+      g.lineTo(tx + 6, mouthY + jawSpread);
+      g.closePath();
+      g.fillPath();
+      g.strokePath();
+    }
+  }
+
+  private checkLaserHitPlayer(
+    x1: number,
+    y1: number,
+    angle: number,
+    length: number,
+    halfWidth: number
+  ): boolean {
+    const dx = this.player.x - x1;
+    const dy = this.player.y - y1;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const proj = dx * cos + dy * sin;
+    if (proj < 0 || proj > length) return false;
+    const perp = Math.abs(-dx * sin + dy * cos);
+    const playerRad = (SIZE_TIERS[this.tier]?.targetHeightPx ?? 54) * 0.42;
+    return perp < halfWidth + playerRad;
+  }
+
+  private resolveEffectiveBossStyle(b: ActiveBoss): NonNullable<BossConfig['attackStyle']> {
+    const style = b.config.attackStyle ?? 'shield_jaw_dash';
+    if (style !== 'razorfin_multiphase') return style;
+    // Lord Razorfin escalates across 3 distinct phases!
+    if (b.hp > Math.ceil(b.maxHp * 0.68)) {
+      return 'shockwave_jaw_charge';
+    }
+    if (b.hp > Math.ceil(b.maxHp * 0.34)) {
+      return b.attackCycle % 2 === 0 ? 'laser_beam' : 'starburst_spikes';
+    }
+    // Enraged final phase: alternates Tide-Pearl laser beams & shielded mega-jaw charges!
+    return b.attackCycle % 2 === 0 ? 'laser_beam' : 'shield_jaw_dash';
   }
 
   private updateBoss(dt: number, t: number): void {
@@ -3992,7 +4813,7 @@ export class ReefScene extends Phaser.Scene {
     if (b.phase !== 'stunned') {
       b.orbSpawnTimer -= dt;
       if (b.orbSpawnTimer <= 0) {
-        b.orbSpawnTimer = 5.2;
+        b.orbSpawnTimer = 5.4;
         this.spawnStunOrb();
       }
     }
@@ -4000,16 +4821,18 @@ export class ReefScene extends Phaser.Scene {
     b.telegraphGfx.clear();
     b.shieldGfx.clear();
 
+    const style = this.resolveEffectiveBossStyle(b);
+
     if (b.phase === 'enter') {
       sp.x += b.vx * dt;
       if (b.phaseTimer <= 0) {
         b.phase = 'patrol';
-        b.phaseTimer = 3.2;
+        b.phaseTimer = 2.6;
         b.shielded = true;
       }
     } else if (b.phase === 'patrol') {
       const dx = this.player.x - sp.x;
-      const desiredX = this.player.x + (dx < 0 ? 340 : -340);
+      const desiredX = this.player.x + (dx < 0 ? 350 : -350);
       const desiredY = Phaser.Math.Clamp(this.player.y, WATER_SURFACE_Y + 130, WORLD_HEIGHT - 190);
       const toX = desiredX - sp.x;
       const toY = desiredY - sp.y;
@@ -4023,37 +4846,342 @@ export class ReefScene extends Phaser.Scene {
 
       if (b.phaseTimer <= 0) {
         b.phase = 'telegraph';
-        b.phaseTimer = 1.05;
+        b.phaseTimer = 1.15;
         b.shielded = true;
+        b.subTimer = 0;
         b.chargeTargetX = this.player.x;
         b.chargeTargetY = this.player.y;
         b.dir = b.chargeTargetX >= sp.x ? 1 : -1;
         sp.setFlipX(b.dir < 0);
+        b.laserAngle = Math.atan2(this.player.y - sp.y, this.player.x - sp.x);
+        b.laserSweepDir = this.player.y >= sp.y ? 1 : -1;
+
+        if (style === 'zigzag_ambush') {
+          const midX = Phaser.Math.Clamp((sp.x + this.player.x) * 0.5, 180, WORLD_WIDTH - 180);
+          const midY = Phaser.Math.Clamp(
+            this.player.y + (this.player.y > WORLD_HEIGHT * 0.5 ? -160 : 160),
+            WATER_SURFACE_Y + 120,
+            WORLD_HEIGHT - 160
+          );
+          b.zigzagTargets = [
+            { x: midX, y: midY },
+            { x: this.player.x, y: this.player.y },
+            {
+              x: Phaser.Math.Clamp(this.player.x + b.dir * 220, 180, WORLD_WIDTH - 180),
+              y: Phaser.Math.Clamp(this.player.y - 80, WATER_SURFACE_Y + 120, WORLD_HEIGHT - 160),
+            },
+          ];
+          b.zigzagIdx = 0;
+        }
       }
     } else if (b.phase === 'telegraph') {
-      sp.x -= b.dir * 38 * dt;
       const flash = Math.sin(t * 28) > 0;
-      b.telegraphGfx.lineStyle(8, flash ? 0xff4b7d : 0xffe047, 0.72);
-      b.telegraphGfx.beginPath();
-      b.telegraphGfx.moveTo(sp.x, sp.y);
-      b.telegraphGfx.lineTo(b.chargeTargetX, b.chargeTargetY);
-      b.telegraphGfx.strokePath();
-      b.telegraphGfx.fillStyle(0xff4b7d, 0.35);
-      b.telegraphGfx.fillCircle(b.chargeTargetX, b.chargeTargetY, 44);
+      const g = b.telegraphGfx;
+
+      if (style === 'laser_beam' || style === 'tentacle_ink_sweep') {
+        // Aiming laser / ink-sweep warning sightline!
+        sp.x -= b.dir * 18 * dt;
+        const beamLen = 960;
+        const beamCol = style === 'laser_beam' ? (flash ? 0xff385c : 0xffe047) : 0xc58cff;
+        g.lineStyle(5, beamCol, 0.85);
+        g.beginPath();
+        g.moveTo(sp.x, sp.y);
+        g.lineTo(sp.x + Math.cos(b.laserAngle) * beamLen, sp.y + Math.sin(b.laserAngle) * beamLen);
+        g.strokePath();
+        if (style === 'tentacle_ink_sweep') {
+          g.beginPath();
+          g.moveTo(sp.x, sp.y);
+          g.lineTo(
+            sp.x + Math.cos(b.laserAngle + 0.35) * beamLen,
+            sp.y + Math.sin(b.laserAngle + 0.35) * beamLen
+          );
+          g.strokePath();
+        }
+        g.fillStyle(beamCol, 0.55);
+        g.fillCircle(sp.x + b.dir * 52, sp.y, 18 + (flash ? 8 : 0));
+      } else if (style === 'starburst_spikes' || style === 'electric_ink_coils') {
+        // Spinning radial charge-up ring
+        sp.setAngle(Math.sin(t * 24) * 14);
+        const col = style === 'starburst_spikes' ? 0xff5c8a : 0x4ee1ff;
+        g.lineStyle(6, col, 0.8);
+        g.strokeCircle(sp.x, sp.y, 110 + Math.sin(t * 20) * 18);
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * Math.PI * 2 + t * 2.5;
+          g.lineStyle(4, 0xffe047, 0.7);
+          g.beginPath();
+          g.moveTo(sp.x + Math.cos(a) * 60, sp.y + Math.sin(a) * 60);
+          g.lineTo(sp.x + Math.cos(a) * 145, sp.y + Math.sin(a) * 145);
+          g.strokePath();
+        }
+      } else if (style === 'zigzag_ambush') {
+        // 3-point zig-zag ambush preview path
+        g.lineStyle(6, flash ? 0x6bff8a : 0xffe047, 0.8);
+        g.beginPath();
+        g.moveTo(sp.x, sp.y);
+        for (const pt of b.zigzagTargets) {
+          g.lineTo(pt.x, pt.y);
+        }
+        g.strokePath();
+        for (const pt of b.zigzagTargets) {
+          g.fillStyle(0xff9e3d, 0.4);
+          g.fillCircle(pt.x, pt.y, 28);
+        }
+      } else if (style === 'toxic_sludge_lob') {
+        // Target reticles around player for toxic barrage
+        sp.setAngle(Math.sin(t * 18) * 10);
+        g.fillStyle(0x9eff3b, 0.25);
+        g.lineStyle(4, 0x9eff3b, 0.85);
+        for (let k = -1; k <= 1; k++) {
+          const tx = Phaser.Math.Clamp(this.player.x + k * 140, 140, WORLD_WIDTH - 140);
+          const ty = this.player.y;
+          g.fillCircle(tx, ty, 38);
+          g.strokeCircle(tx, ty, 38);
+        }
+      } else {
+        // Shielded jaw-dash / shockwave-jaw-charge / ice-ram telegraph
+        sp.x -= b.dir * 38 * dt;
+        b.jawOpenAnim = Math.min(1, b.jawOpenAnim + dt * 2.2);
+        const lineCol = style === 'ice_ram_shards' ? 0x9bf9ff : flash ? 0xff4b7d : 0xffe047;
+        g.lineStyle(8, lineCol, 0.78);
+        g.beginPath();
+        g.moveTo(sp.x, sp.y);
+        g.lineTo(b.chargeTargetX, b.chargeTargetY);
+        g.strokePath();
+        g.fillStyle(lineCol, 0.35);
+        g.fillCircle(b.chargeTargetX, b.chargeTargetY, 48);
+      }
 
       if (b.phaseTimer <= 0) {
-        b.phase = 'charge';
-        b.phaseTimer = 1.05;
-        b.shielded = false;
-        const ang = Math.atan2(b.chargeTargetY - sp.y, b.chargeTargetX - sp.x);
-        b.vx = Math.cos(ang) * b.config.chargeSpeed;
-        b.vy = Math.sin(ang) * b.config.chargeSpeed;
-        this.audio.playDash();
+        sp.setAngle(0);
+        b.attackCycle += 1;
+        b.subTimer = 0;
+
+        if (
+          style === 'laser_beam' ||
+          style === 'starburst_spikes' ||
+          style === 'electric_ink_coils' ||
+          style === 'toxic_sludge_lob' ||
+          style === 'tentacle_ink_sweep'
+        ) {
+          b.phase = 'attack';
+          b.phaseTimer = style === 'laser_beam' || style === 'tentacle_ink_sweep' ? 1.55 : 1.15;
+          b.shielded = style === 'laser_beam'; // laser sub stays shielded during beam, stunned right after
+          this.audio.playBoom();
+        } else {
+          // Shielded jaw dash / shockwave jaw charge / ice ram / zigzag ambush
+          b.phase = 'charge';
+          b.phaseTimer = style === 'zigzag_ambush' ? 1.45 : 1.1;
+          // Shark & Barracuda bosses KEEP their front shield up during the jaw dash!
+          b.shielded = style === 'shield_jaw_dash' || style === 'shockwave_jaw_charge';
+          const target =
+            style === 'zigzag_ambush' && b.zigzagTargets.length > 0
+              ? b.zigzagTargets[0]
+              : { x: b.chargeTargetX, y: b.chargeTargetY };
+          const ang = Math.atan2(target.y - sp.y, target.x - sp.x);
+          const spd =
+            style === 'zigzag_ambush' ? b.config.chargeSpeed * 1.18 : b.config.chargeSpeed * 1.06;
+          b.vx = Math.cos(ang) * spd;
+          b.vy = Math.sin(ang) * spd;
+          this.audio.playDash();
+        }
+      }
+    } else if (b.phase === 'attack') {
+      const g = b.telegraphGfx;
+      b.subTimer += dt;
+
+      if (style === 'laser_beam') {
+        // Sweeping blazing mechanical laser beam!
+        b.laserAngle += b.laserSweepDir * 0.52 * dt;
+        const beamLen = 1050;
+        const ex = sp.x + Math.cos(b.laserAngle) * beamLen;
+        const ey = sp.y + Math.sin(b.laserAngle) * beamLen;
+        const pulseW = 24 + Math.sin(t * 45) * 6;
+        g.lineStyle(pulseW + 14, 0xff385c, 0.35);
+        g.beginPath();
+        g.moveTo(sp.x, sp.y);
+        g.lineTo(ex, ey);
+        g.strokePath();
+        g.lineStyle(pulseW, 0xff6b4a, 0.9);
+        g.beginPath();
+        g.moveTo(sp.x, sp.y);
+        g.lineTo(ex, ey);
+        g.strokePath();
+        g.lineStyle(10, 0xfff8c8, 1);
+        g.beginPath();
+        g.moveTo(sp.x, sp.y);
+        g.lineTo(ex, ey);
+        g.strokePath();
+        g.fillStyle(0xffffff, 0.95);
+        g.fillCircle(sp.x, sp.y, 22);
+
+        if (this.checkLaserHitPlayer(sp.x, sp.y, b.laserAngle, beamLen, 16)) {
+          this.damagePlayer(sp.x, sp.y);
+        }
+      } else if (style === 'tentacle_ink_sweep') {
+        // Dual sweeping violet abyssal ink-beams + ink bolts
+        b.laserAngle += b.laserSweepDir * 0.45 * dt;
+        const beamLen = 960;
+        for (const offset of [-0.26, 0.26]) {
+          const a = b.laserAngle + offset;
+          const ex = sp.x + Math.cos(a) * beamLen;
+          const ey = sp.y + Math.sin(a) * beamLen;
+          g.lineStyle(26, 0x4b1d7a, 0.72);
+          g.beginPath();
+          g.moveTo(sp.x, sp.y);
+          g.lineTo(ex, ey);
+          g.strokePath();
+          g.lineStyle(10, 0xc58cff, 0.95);
+          g.beginPath();
+          g.moveTo(sp.x, sp.y);
+          g.lineTo(ex, ey);
+          g.strokePath();
+          if (this.checkLaserHitPlayer(sp.x, sp.y, a, beamLen, 15)) {
+            this.triggerInkBlind();
+            this.damagePlayer(sp.x, sp.y);
+          }
+        }
+      } else if (style === 'starburst_spikes') {
+        // Two staggered 8-way radial spike volleys
+        sp.setAngle(t * 280);
+        if (b.subTimer >= 0.08 && b.subTimer < 0.14) {
+          b.subTimer = 0.2;
+          for (let k = 0; k < 8; k++) {
+            const a = (k / 8) * Math.PI * 2;
+            this.spawnBossProjectile({
+              x: sp.x,
+              y: sp.y,
+              vx: Math.cos(a) * 320,
+              vy: Math.sin(a) * 320,
+              radius: 13,
+              color: 0xff5c8a,
+              kind: 'spike',
+              life: 3.2,
+            });
+          }
+        } else if (b.subTimer >= 0.7 && b.subTimer < 0.76) {
+          b.subTimer = 0.82;
+          for (let k = 0; k < 8; k++) {
+            const a = (k / 8) * Math.PI * 2 + Math.PI / 8;
+            this.spawnBossProjectile({
+              x: sp.x,
+              y: sp.y,
+              vx: Math.cos(a) * 340,
+              vy: Math.sin(a) * 340,
+              radius: 13,
+              color: 0xffe047,
+              kind: 'spike',
+              life: 3.2,
+            });
+          }
+        }
+      } else if (style === 'electric_ink_coils') {
+        // Expanding bio-electric shock ring + 5 aimed electric/ink orbs
+        const ringR = 70 + b.subTimer * 240;
+        g.lineStyle(8, 0x4ee1ff, Math.max(0, 1 - b.subTimer * 0.75));
+        g.strokeCircle(sp.x, sp.y, ringR);
+        if (b.subTimer >= 0.1 && b.subTimer < 0.16) {
+          b.subTimer = 0.22;
+          const baseAng = Math.atan2(this.player.y - sp.y, this.player.x - sp.x);
+          for (let k = -2; k <= 2; k++) {
+            const a = baseAng + k * 0.26;
+            this.spawnBossProjectile({
+              x: sp.x,
+              y: sp.y,
+              vx: Math.cos(a) * 290,
+              vy: Math.sin(a) * 290,
+              radius: 15,
+              color: k % 2 === 0 ? 0xffe65c : 0x5c2c8a,
+              kind: k % 2 === 0 ? 'electric' : 'ink',
+              life: 3.4,
+            });
+          }
+        }
+      } else if (style === 'toxic_sludge_lob') {
+        // Lobs 4 arcing toxic sludge globs with gravity
+        if (b.subTimer >= 0.1 && b.subTimer < 0.16) {
+          b.subTimer = 0.22;
+          for (let k = 0; k < 4; k++) {
+            const tx = this.player.x + (k - 1.5) * 115;
+            const dx = tx - sp.x;
+            this.spawnBossProjectile({
+              x: sp.x,
+              y: sp.y - 20,
+              vx: Phaser.Math.Clamp(dx * 0.85, -360, 360),
+              vy: -320 - (k % 2) * 70,
+              radius: 18,
+              color: 0x7be82e,
+              kind: 'sludge',
+              life: 3.8,
+              gravity: 420,
+            });
+          }
+        }
+      }
+
+      if (b.phaseTimer <= 0) {
+        sp.setAngle(0);
+        this.stunBoss(3.2);
       }
     } else if (b.phase === 'charge') {
       sp.x = Phaser.Math.Clamp(sp.x + b.vx * dt, 130, WORLD_WIDTH - 130);
       sp.y = Phaser.Math.Clamp(sp.y + b.vy * dt, WATER_SURFACE_Y + 100, WORLD_HEIGHT - 150);
+      b.dir = b.vx >= 0 ? 1 : -1;
+      sp.setFlipX(b.dir < 0);
+
+      // Zig-zag ambush hops across waypoints
+      if (style === 'zigzag_ambush' && b.zigzagTargets.length > 0) {
+        const curTarget = b.zigzagTargets[b.zigzagIdx];
+        if (curTarget && Phaser.Math.Distance.Between(sp.x, sp.y, curTarget.x, curTarget.y) < 58) {
+          b.zigzagIdx += 1;
+          if (b.zigzagIdx < b.zigzagTargets.length) {
+            const nextT = b.zigzagTargets[b.zigzagIdx];
+            const ang = Math.atan2(nextT.y - sp.y, nextT.x - sp.x);
+            b.vx = Math.cos(ang) * b.config.chargeSpeed * 1.18;
+            b.vy = Math.sin(ang) * b.config.chargeSpeed * 1.18;
+            this.audio.playDash();
+            this.spawnBubbleBurst(sp.x, sp.y, 10, 0x6bff8a);
+          }
+        }
+      }
+
+      // Orca Matriarch drops crystalline ice shards behind its ram!
+      if (style === 'ice_ram_shards') {
+        b.subTimer += dt;
+        if (b.subTimer >= 0.22) {
+          b.subTimer = 0;
+          this.spawnBossProjectile({
+            x: sp.x,
+            y: sp.y,
+            vx: -b.vx * 0.12,
+            vy: -b.vy * 0.12,
+            radius: 14,
+            color: 0x9bf9ff,
+            kind: 'ice',
+            life: 2.0,
+            splitDelay: 0.75,
+          });
+        }
+      }
+
       if (b.phaseTimer <= 0) {
+        // Hammerhead Hunter unleashes a radial shockwave ring on arrival!
+        if (style === 'shockwave_jaw_charge') {
+          this.cameras.main.shake(180, 0.008);
+          this.audio.playBoom();
+          for (let k = 0; k < 6; k++) {
+            const a = (k / 6) * Math.PI * 2;
+            this.spawnBossProjectile({
+              x: sp.x,
+              y: sp.y,
+              vx: Math.cos(a) * 290,
+              vy: Math.sin(a) * 290,
+              radius: 14,
+              color: 0x4ba3ff,
+              kind: 'laser_orb',
+              life: 2.6,
+            });
+          }
+        }
         this.stunBoss(3.4);
       }
     } else if (b.phase === 'stunned') {
@@ -4065,13 +5193,19 @@ export class ReefScene extends Phaser.Scene {
       if (b.phaseTimer <= 0) {
         sp.setAngle(0);
         b.phase = 'patrol';
-        b.phaseTimer = 3.2;
+        b.phaseTimer = 2.6;
         b.shielded = true;
       }
     }
 
     const rad = b.config.targetHeightPx * 0.68;
-    if (b.shielded) {
+    const isJawBoss =
+      (style === 'shield_jaw_dash' || style === 'shockwave_jaw_charge') &&
+      (b.phase === 'telegraph' || b.phase === 'charge');
+
+    if (isJawBoss) {
+      this.drawBossGiantJaws(b.shieldGfx, sp, b.dir, rad, Math.max(0.75, b.jawOpenAnim), t);
+    } else if (b.shielded) {
       b.shieldGfx.fillStyle(0x4ee1ff, 0.14);
       b.shieldGfx.fillCircle(sp.x, sp.y, rad);
       b.shieldGfx.lineStyle(6, 0x59f8ff, 0.85);
@@ -4093,7 +5227,7 @@ export class ReefScene extends Phaser.Scene {
     const wob = Math.sin(t * 7.5) * 0.04;
     sp.setScale(b.baseScale * (1 + wob), b.baseScale * (1 - wob));
 
-    const playerRad = (SIZE_TIERS[this.tier]?.targetHeightPx ?? 64) * 0.55;
+    const playerRad = (SIZE_TIERS[this.tier]?.targetHeightPx ?? 54) * 0.55;
     const dist = Phaser.Math.Distance.Between(this.player.x, this.player.y, sp.x, sp.y);
     const tailX = sp.x - b.dir * (b.config.targetHeightPx * 0.52);
     const distToTail = Phaser.Math.Distance.Between(this.player.x, this.player.y, tailX, sp.y);
@@ -4147,8 +5281,9 @@ export class ReefScene extends Phaser.Scene {
       this.defeatBoss();
     } else {
       b.phase = 'patrol';
-      b.phaseTimer = 2.6;
+      b.phaseTimer = 2.4;
       b.shielded = true;
+      b.jawOpenAnim = 0;
       b.sprite.setAngle(0);
     }
   }
@@ -4174,6 +5309,11 @@ export class ReefScene extends Phaser.Scene {
     }
     this.stunOrbs = [];
 
+    for (const bp of this.bossProjectiles) {
+      bp.gfx.destroy();
+    }
+    this.bossProjectiles = [];
+
     this.score += 1200;
     this.saveData.pearls += reward;
     this.levelPearlsEarned += reward;
@@ -4190,7 +5330,11 @@ export class ReefScene extends Phaser.Scene {
       this.spawnPearlPickup(bx, by, i % 2 === 0 ? 3 : 1, false, Math.cos(a) * 180, Math.sin(a) * 140);
     }
 
-    this.startMermaidSequence();
+    if (this.gameMode === 'endless') {
+      this.advanceEndlessWave();
+    } else {
+      this.startMermaidSequence();
+    }
   }
 
   // ===========================================================================
@@ -4222,16 +5366,16 @@ export class ReefScene extends Phaser.Scene {
     }
     this.depthCharges = [];
 
-    for (const pel of this.pelicans) pel.visual.destroy();
-    this.pelicans = [];
+    for (const sw of this.swoopers) sw.visual.destroy();
+    this.swoopers = [];
 
     const cam = this.cameras.main;
-    this.mermaidStartX = Math.max(40, cam.scrollX - 110);
-    this.mermaidEndX = Math.min(WORLD_WIDTH - 40, cam.scrollX + cam.width + 180);
+    this.mermaidStartX = Math.max(40, cam.scrollX - 130);
+    this.mermaidEndX = Math.min(WORLD_WIDTH - 40, cam.scrollX + cam.width + 200);
     this.mermaidBaseY = Phaser.Math.Clamp(
-      cam.scrollY + cam.height * 0.45,
-      WATER_SURFACE_Y + 130,
-      WORLD_HEIGHT - SEABED_MARGIN - 180
+      cam.scrollY + cam.height * 0.43,
+      WATER_SURFACE_Y + 165,
+      WORLD_HEIGHT - SEABED_MARGIN - 200
     );
     this.mermaidPrevY = this.mermaidBaseY;
 
@@ -4240,7 +5384,7 @@ export class ReefScene extends Phaser.Scene {
       this.mermaidStartX,
       this.mermaidBaseY,
       119,
-      1.38
+      1.0
     );
 
     this.audio.playPowerup();
@@ -4257,7 +5401,7 @@ export class ReefScene extends Phaser.Scene {
       const frac = Phaser.Math.Clamp(elapsed / totalSwimTime, 0, 1);
 
       const mx = Phaser.Math.Linear(this.mermaidStartX, this.mermaidEndX, frac);
-      const my = this.mermaidBaseY + Math.sin(t * 2.8) * 65 + Math.cos(t * 5.6) * 8;
+      const my = this.mermaidBaseY + Math.sin(t * 2.6) * 52 + Math.cos(t * 5.2) * 6;
       const vy = (my - this.mermaidPrevY) / Math.max(0.008, dt);
       this.mermaidPrevY = my;
 
@@ -4267,7 +5411,7 @@ export class ReefScene extends Phaser.Scene {
       if (frac > 0.06 && frac < 0.94) {
         this.mermaidDropTimer -= dt;
         if (this.mermaidDropTimer <= 0) {
-          this.mermaidDropTimer = 0.34;
+          this.mermaidDropTimer = 0.32;
           this.mermaidVisual.triggerTossGesture();
           const hand = this.mermaidVisual.getHandWorldPos();
           const isGoldenPearl = Math.random() < 0.28;
@@ -4276,10 +5420,19 @@ export class ReefScene extends Phaser.Scene {
             hand.y,
             isGoldenPearl ? 3 : 1,
             false,
-            Phaser.Math.Between(15, 75),
-            Phaser.Math.Between(-35, 25)
+            Phaser.Math.Between(12, 60),
+            Phaser.Math.Between(115, 165),
+            true
           );
-          this.spawnPearlPickup(mx - 28, my + Phaser.Math.Between(-24, 24), 0, true, 0, -35);
+          this.spawnPearlPickup(
+            mx - 24,
+            my + Phaser.Math.Between(8, 34),
+            0,
+            true,
+            Phaser.Math.Between(-22, 22),
+            Phaser.Math.Between(135, 190),
+            true
+          );
 
           const spk = this.add
             .image(hand.x, hand.y, 'fx_spark')
@@ -4488,7 +5641,7 @@ export class ReefScene extends Phaser.Scene {
     }
   }
 
-  private spawnPelican(anywhere = false): void {
+  private spawnSwooper(anywhere = false): void {
     const dir = Math.random() < 0.5 ? 1 : -1;
     const cam = this.cameras.main;
     let x: number;
@@ -4506,11 +5659,11 @@ export class ReefScene extends Phaser.Scene {
     }
     const baseY = Phaser.Math.Between(WATER_SURFACE_Y - 235, WATER_SURFACE_Y - 125);
     const speed = Phaser.Math.FloatBetween(140, 195);
-    const visual = new PelicanVisual(this, x, baseY, 119, 1.08);
+    const visual = new CoastalSwooperVisual(this, x, baseY, 119, 1.0);
     const wingPhase = Phaser.Math.FloatBetween(0, Math.PI * 2);
     visual.updateFlight(dir, wingPhase, 0);
 
-    this.pelicans.push({
+    this.swoopers.push({
       visual,
       x,
       y: baseY,
@@ -4525,36 +5678,36 @@ export class ReefScene extends Phaser.Scene {
     });
   }
 
-  private updatePelicans(dt: number, t: number): void {
-    if (this.pelicans.length === 0) return;
+  private updateSwoopers(dt: number, t: number): void {
+    if (this.swoopers.length === 0) return;
 
     const playerRad = (SIZE_TIERS[this.tier]?.targetHeightPx ?? 64) * 0.46;
-    const pelicanRad = 36;
+    const swooperRad = 40;
 
-    for (let i = this.pelicans.length - 1; i >= 0; i--) {
-      const pel = this.pelicans[i];
-      if (pel.hitCooldown > 0) pel.hitCooldown = Math.max(0, pel.hitCooldown - dt);
-      if (pel.squawkCooldown > 0) pel.squawkCooldown = Math.max(0, pel.squawkCooldown - dt);
+    for (let i = this.swoopers.length - 1; i >= 0; i--) {
+      const sw = this.swoopers[i];
+      if (sw.hitCooldown > 0) sw.hitCooldown = Math.max(0, sw.hitCooldown - dt);
+      if (sw.squawkCooldown > 0) sw.squawkCooldown = Math.max(0, sw.squawkCooldown - dt);
 
-      pel.x += pel.vx * dt;
-      pel.wingPhase += 9.5 * dt;
-      const prevY = pel.y;
-      pel.y = pel.baseY + Math.sin(t * 2.4 + pel.bobPhase) * pel.bobAmp;
-      const vy = (pel.y - prevY) / Math.max(0.008, dt);
+      sw.x += sw.vx * dt;
+      sw.wingPhase += 9.5 * dt;
+      const prevY = sw.y;
+      sw.y = sw.baseY + Math.sin(t * 2.4 + sw.bobPhase) * sw.bobAmp;
+      const vy = (sw.y - prevY) / Math.max(0.008, dt);
 
-      pel.visual.container.setPosition(pel.x, pel.y);
-      pel.visual.updateFlight(pel.dir, pel.wingPhase, vy);
+      sw.visual.container.setPosition(sw.x, sw.y);
+      sw.visual.updateFlight(sw.dir, sw.wingPhase, vy);
 
-      // Playful warning squawk when player breaches near a pelican
+      // Fierce warning shriek when player breaches near a coastal swooper
       if (
         this.airborne &&
-        pel.squawkCooldown <= 0 &&
-        Phaser.Math.Distance.Between(pel.x, pel.y, this.player.x, this.player.y) < 280
+        sw.squawkCooldown <= 0 &&
+        Phaser.Math.Distance.Between(sw.x, sw.y, this.player.x, this.player.y) < 280
       ) {
-        pel.squawkCooldown = 5.5;
+        sw.squawkCooldown = 5.5;
         this.spawnSpeechBubble(
-          pel.visual.container,
-          Phaser.Utils.Array.GetRandom(['Squawk!', 'My pearls!', 'Shoo!']),
+          sw.visual.container,
+          Phaser.Utils.Array.GetRandom(['SKREEE!', 'DINNER!', 'MINE!']),
           false,
           1.1
         );
@@ -4565,31 +5718,31 @@ export class ReefScene extends Phaser.Scene {
         this.screen === 'playing' &&
         !this.mermaidActive &&
         (this.airborne || this.player.y < WATER_SURFACE_Y - 12) &&
-        pel.hitCooldown <= 0
+        sw.hitCooldown <= 0
       ) {
-        const dist = Phaser.Math.Distance.Between(pel.x, pel.y, this.player.x, this.player.y);
-        if (dist < playerRad + pelicanRad) {
-          pel.hitCooldown = 0.85;
-          this.spawnFeatherBurst(pel.x, pel.y);
-          this.spawnSpeechBubble(pel.visual.container, 'SQUAWK!', false, 1.0);
-          this.damagePlayer(pel.x, pel.y, true);
+        const dist = Phaser.Math.Distance.Between(sw.x, sw.y, this.player.x, this.player.y);
+        if (dist < playerRad + swooperRad) {
+          sw.hitCooldown = 0.85;
+          this.spawnFeatherBurst(sw.x, sw.y);
+          this.spawnSpeechBubble(sw.visual.container, 'SKREEE!', false, 1.0);
+          this.damagePlayer(sw.x, sw.y, true);
           // Knock player downward back toward the waves after aerial bonk
           this.playerVy = Math.max(this.playerVy, 260);
-          // Pelican hops slightly upward in reaction
-          pel.baseY = Math.max(SKY_TOP_Y + 95, pel.baseY - 22);
+          // Swooper hops slightly upward in reaction
+          sw.baseY = Math.max(SKY_TOP_Y + 95, sw.baseY - 22);
         }
       }
 
-      // Remove pelican once it glides well past the world bounds
-      if (pel.x < -220 || pel.x > WORLD_WIDTH + 220) {
-        pel.visual.destroy();
-        this.pelicans.splice(i, 1);
+      // Remove swooper once it glides well past the world bounds
+      if (sw.x < -220 || sw.x > WORLD_WIDTH + 220) {
+        sw.visual.destroy();
+        this.swoopers.splice(i, 1);
       }
     }
   }
 
   private spawnFeatherBurst(x: number, y: number): void {
-    const colors = [0xffffff, 0xf2f9ff, 0xffe07a, 0xc9e1f5];
+    const colors = [0x9baac0, 0x53647d, 0xd97b24, 0x2b3648];
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2 + Phaser.Math.FloatBetween(-0.3, 0.3);
       const dist = Phaser.Math.Between(34, 78);
@@ -4612,10 +5765,25 @@ export class ReefScene extends Phaser.Scene {
   }
 
   private spawnPowerup(): void {
-    const types: PowerupType[] = this.currentLevel.isBonus
-      ? ['frenzy', 'starfish', 'starfish']
-      : ['frenzy', 'shield', 'megajaw', 'starfish'];
-    const type = Phaser.Utils.Array.GetRandom(types);
+    let type: PowerupType;
+    if (this.currentLevel.isBonus) {
+      type = Math.random() < 0.34 ? 'frenzy' : 'starfish';
+    } else {
+      const megaOnScreen = this.powerups.some((p) => p.type === 'megajaw');
+      const allowMega =
+        this.megaJawSpawnCooldown <= 0 && this.megaJawTimer <= 0 && !megaOnScreen;
+      const roll = Math.random();
+      if (allowMega && roll < 0.08) {
+        type = 'megajaw';
+        this.megaJawSpawnCooldown = 38.0;
+      } else if (roll < 0.42) {
+        type = 'frenzy';
+      } else if (roll < 0.71) {
+        type = 'shield';
+      } else {
+        type = 'starfish';
+      }
+    }
     const cam = this.cameras.main;
     const x = Phaser.Math.Clamp(
       cam.scrollX + Phaser.Math.Between(140, Math.max(220, cam.width - 140)),
@@ -4708,7 +5876,7 @@ export class ReefScene extends Phaser.Scene {
     } else if (type === 'megajaw') {
       this.megaJawTimer = info.duration * this.evoBonuses.frenzyDurationMult;
       this.player.anims.stop();
-      this.player.setTexture('player_megajaw');
+      this.player.setTexture(this.activeSkinAssets.megaTexKey);
       this.player.setOrigin(0.5, 0.56);
       this.updatePlayerScale();
       this.hud.showBanner('MEGA JAW!', info.color);
@@ -4721,7 +5889,7 @@ export class ReefScene extends Phaser.Scene {
       const comboTier = getComboTier(this.combo);
       const bonus = 150 * comboTier.multiplier;
       this.score += bonus;
-      this.growth += Math.round(12 * this.evoBonuses.growthGainMult);
+      this.growth += Math.round(10 * this.evoBonuses.growthGainMult);
       this.spawnScorePopup(px, py, `+${bonus} ★`, info.color, 30);
       this.hud.showBanner('STARFISH BOOST!', info.color);
       this.checkGrowthProgress();
@@ -4730,8 +5898,11 @@ export class ReefScene extends Phaser.Scene {
 
   private exitMegaJawVisual(): void {
     this.player.setOrigin(0.5, 0.5);
-    this.player.setTexture('player_swim', 2);
-    this.player.play('player-swim');
+    this.player.setTexture(
+      this.activeSkinAssets.swimTexKey,
+      this.activeSkinAssets.frameScaleMult === 1 ? 2 : 0
+    );
+    this.player.play(this.activeSkinAssets.swimAnimKey);
     this.updatePlayerScale();
     this.applyPlayerCustomization();
   }
@@ -4779,6 +5950,8 @@ export class ReefScene extends Phaser.Scene {
             this.nightFactor,
             dt
           );
+        } else if (f.spriteRig) {
+          f.spriteRig.applyAnimation(f.dir, f.baseScale, kin, dt, cfg.predator);
         } else if (f.sprite) {
           f.sprite.setFlipX(f.dir < 0);
           f.sprite.setAngle(kin.angleDeg);
@@ -4790,6 +5963,7 @@ export class ReefScene extends Phaser.Scene {
         ) {
           f.alertIcon?.destroy();
           if (f.rig) f.rig.destroy();
+          else if (f.spriteRig) f.spriteRig.destroy();
           else f.sprite?.destroy();
           this.fishes.splice(i, 1);
         }
@@ -4801,12 +5975,29 @@ export class ReefScene extends Phaser.Scene {
 
       const dx = this.player.x - obj.x;
       const dy = this.player.y - obj.y;
-      const dist = Math.hypot(dx, dy);
+      const distSq = dx * dx + dy * dy;
+      const dist = Math.sqrt(distSq);
 
-      const isGentleLvl1 = this.currentLevel.id === 1;
-      const effDetect = isGentleLvl1 ? cfg.detectRadius * 0.75 : cfg.detectRadius;
-      const effLose = isGentleLvl1 ? cfg.loseInterestRadius * 0.78 : cfg.loseInterestRadius;
-      const effChaseSpeed = isGentleLvl1 ? cfg.chaseSpeed * 0.82 : cfg.chaseSpeed;
+      const diff = this.difficultyProfile;
+      const growthFrac =
+        this.gameMode === 'endless'
+          ? Phaser.Math.Clamp(this.endlessWaveKills / Math.max(1, this.endlessWaveTarget), 0, 1)
+          : Phaser.Math.Clamp(this.growth / Math.max(1, this.currentLevel.goalGrowth), 0, 1);
+
+      // Distinct tier & growth-stage speed multipliers scaled by progressive difficulty
+      const tierCruiseMult =
+        cfg.tier === 0 ? 1.12 : cfg.tier === 1 ? 1.02 : cfg.tier === 2 ? 0.92 : 0.84;
+      const predatorTierMult = cfg.tier >= 3 ? 1.2 : cfg.tier === 2 ? 1.08 : 1.0;
+      const growthChaseMult = 1 + playerTier * 0.06 + growthFrac * 0.1;
+
+      const effDetect = cfg.detectRadius * diff.predatorDetectMult;
+      const effLose = cfg.loseInterestRadius * diff.predatorDetectMult;
+      const effChaseSpeed =
+        cfg.chaseSpeed * predatorTierMult * growthChaseMult * diff.predatorSpeedMult;
+
+      if (f.panicTimer > 0) {
+        f.panicTimer = Math.max(0, f.panicTimer - dt);
+      }
 
       const shouldStartChase =
         interactive &&
@@ -4830,11 +6021,12 @@ export class ReefScene extends Phaser.Scene {
         const ang = Math.atan2(dy, dx);
         const targetVx = Math.cos(ang) * effChaseSpeed;
         const targetVy = Math.sin(ang) * effChaseSpeed;
-        f.vx = Phaser.Math.Linear(f.vx, targetVx, Math.min(1, 3.6 * dt));
-        f.vy = Phaser.Math.Linear(f.vy, targetVy, Math.min(1, 3.6 * dt));
+        const turnLerp = Math.min(1, diff.predatorTurnAgility * dt);
+        f.vx = Phaser.Math.Linear(f.vx, targetVx, turnLerp);
+        f.vy = Phaser.Math.Linear(f.vy, targetVy, turnLerp);
         if (!f.alertIcon) {
           f.alertIcon = this.add
-            .text(obj.x, obj.y - cfg.targetHeightPx * 0.72, '!', {
+            .text(obj.x, obj.y - f.currentHeightPx * 0.72, '!', {
               fontFamily: 'LilitaOne, sans-serif',
               fontSize: '34px',
               color: '#FF5A72',
@@ -4858,12 +6050,31 @@ export class ReefScene extends Phaser.Scene {
             f.alertIcon = null;
           }
         }
-        if (interactive && canBeEaten && dist < 155 && dist > 1) {
-          const fleeSpeed = cfg.speedMax * 1.08;
-          f.vx = Phaser.Math.Linear(f.vx, (-dx / dist) * fleeSpeed, Math.min(1, 3.0 * dt));
-          f.vy = Phaser.Math.Linear(f.vy, (-dy / dist) * fleeSpeed * 0.7, Math.min(1, 3.0 * dt));
+        const panicDetectDist = 125 + playerTier * 14;
+        if (interactive && canBeEaten && (dist < panicDetectDist || f.panicTimer > 0) && dist > 1) {
+          if (dist < panicDetectDist) {
+            if (f.panicTimer <= 0.05 && Math.random() < 0.3) {
+              this.spawnBubbleBurst(obj.x, obj.y, 2, 0xc8fbff);
+            }
+            f.panicTimer = 0.36;
+          }
+          // Smaller edible fish try to dart away, but at a catchable speed & gentle acceleration
+          const panicBurstMult = Math.max(0.86, 1.04 - cfg.tier * 0.06);
+          const fleeSpeed = Math.min(cfg.speedMax * panicBurstMult, 190);
+          const zigZag = Math.sin(t * 10 + f.bobPhase) * 24;
+          f.vx = Phaser.Math.Linear(f.vx, (-dx / dist) * fleeSpeed, Math.min(1, 3.4 * dt));
+          f.vy = Phaser.Math.Linear(
+            f.vy,
+            (-dy / dist) * fleeSpeed * 0.72 + zigZag,
+            Math.min(1, 3.0 * dt)
+          );
         } else {
-          const cruiseSpeed = (cfg.speedMin + cfg.speedMax) * 0.5;
+          const cruiseSpeed =
+            (cfg.speedMin + cfg.speedMax) *
+            0.5 *
+            tierCruiseMult *
+            (1 + growthFrac * 0.14) *
+            (cfg.predator ? Math.min(1.28, diff.predatorSpeedMult) : 1);
           const targetVx = f.dir * cruiseSpeed;
           // Gentle natural drift rather than bouncy vertical bobbing
           const targetVy = Math.cos(t * 1.7 + f.bobPhase) * f.bobAmp;
@@ -4872,11 +6083,13 @@ export class ReefScene extends Phaser.Scene {
         }
       }
 
-      for (const wp of this.whirlpools) {
+      for (let w = 0; w < this.whirlpools.length; w++) {
+        const wp = this.whirlpools[w];
         const wx = wp.x - obj.x;
         const wy = wp.y - obj.y;
-        const wDist = Math.hypot(wx, wy);
-        if (wDist < wp.radius && wDist > 12) {
+        const wDistSq = wx * wx + wy * wy;
+        if (wDistSq < wp.radius * wp.radius && wDistSq > 144) {
+          const wDist = Math.sqrt(wDistSq);
           const pull = (1 - wDist / wp.radius) * 240;
           f.vx += (wx / wDist) * pull * dt * 2;
           f.vy += (wy / wDist) * pull * dt * 2;
@@ -4898,9 +6111,20 @@ export class ReefScene extends Phaser.Scene {
       const kin = stepSwimKinematics(f.kinematics, f.vx, f.vy, f.dir > 0, dt, {
         baseFreq: cfg.predator ? 5.6 : 7.0,
         maxSpeed: cfg.speedMax,
-        dashing: f.chasing || (interactive && canBeEaten && dist < 155),
+        dashing: f.chasing || f.panicTimer > 0,
         chomping: f.chasing && dist < 120,
       });
+
+      // Smoothly maintain unmistakable relative visual scale as player grows across tiers
+      const desiredHeightPx = getRelativeFishTargetHeight(cfg.tier, playerTier, cfg.targetHeightPx);
+      if (Math.abs(f.currentHeightPx - desiredHeightPx) > 0.25) {
+        f.currentHeightPx = Phaser.Math.Linear(
+          f.currentHeightPx,
+          desiredHeightPx,
+          1 - Math.exp(-7.5 * dt)
+        );
+        f.baseScale = f.currentHeightPx / Math.max(64, cfg.opaqueHeightPx);
+      }
 
       if (f.rig) {
         f.rig.applyAnimation(
@@ -4917,6 +6141,8 @@ export class ReefScene extends Phaser.Scene {
           this.nightFactor,
           dt
         );
+      } else if (f.spriteRig) {
+        f.spriteRig.applyAnimation(f.dir, f.baseScale, kin, dt, cfg.predator);
       } else if (f.sprite) {
         f.sprite.setFlipX(f.dir < 0);
         f.sprite.setAngle(kin.angleDeg);
@@ -4927,12 +6153,13 @@ export class ReefScene extends Phaser.Scene {
       }
 
       if (f.alertIcon) {
-        f.alertIcon.setPosition(obj.x, obj.y - cfg.targetHeightPx * 0.68);
+        f.alertIcon.setPosition(obj.x, obj.y - f.currentHeightPx * 0.68);
       }
 
       if (obj.x < -220 || obj.x > WORLD_WIDTH + 220) {
         f.alertIcon?.destroy();
         if (f.rig) f.rig.destroy();
+        else if (f.spriteRig) f.spriteRig.destroy();
         else f.sprite?.destroy();
         this.fishes.splice(i, 1);
         continue;
@@ -4943,7 +6170,7 @@ export class ReefScene extends Phaser.Scene {
           if (f.catalogEntry) this.markVariantDiscovered(f.catalogEntry, false);
           else this.markFishDiscovered(cfg.kind, false);
         }
-        const fishRad = cfg.targetHeightPx * 0.44;
+        const fishRad = f.currentHeightPx * 0.43;
         if (dist < playerRad + fishRad) {
           if (f.catalogEntry) this.markVariantDiscovered(f.catalogEntry, true);
           else this.markFishDiscovered(cfg.kind, true);
@@ -4969,6 +6196,7 @@ export class ReefScene extends Phaser.Scene {
 
     f.alertIcon?.destroy();
     if (f.rig) f.rig.destroy();
+    else if (f.spriteRig) f.spriteRig.destroy();
     else f.sprite?.destroy();
     this.fishes.splice(index, 1);
 
@@ -4992,16 +6220,18 @@ export class ReefScene extends Phaser.Scene {
     this.fishEaten += 1;
 
     const comboTier = getComboTier(this.combo);
-    const gained = cfg.score * comboTier.multiplier;
+    const gained = Math.round(cfg.score * comboTier.multiplier * this.difficultyProfile.scoreMult);
     this.score += gained;
-    this.growth += Math.round(cfg.growth * this.evoBonuses.growthGainMult);
+    this.growth += Math.round(
+      cfg.growth * this.evoBonuses.growthGainMult * this.difficultyProfile.growthMult
+    );
 
     this.audio.playChomp(this.combo);
 
     this.chompPopTimer = 0.18;
     if (this.megaJawTimer <= 0) {
       this.chompingTimer = 0.28;
-      this.player.play('player-chomp', true);
+      this.player.play(this.activeSkinAssets.chompAnimKey, true);
     }
 
     if (this.combo >= 3 && Math.random() < 0.45) {
@@ -5019,16 +6249,30 @@ export class ReefScene extends Phaser.Scene {
     }
 
     if (cfg.predator || this.fishEaten % 7 === 0) {
-      this.spawnPearlPickup(x, y, cfg.predator ? 2 : 1, false, Phaser.Math.Between(-40, 40), -50);
+      const basePearlVal = cfg.predator ? 2 : 1;
+      const pearlVal = Math.max(1, Math.round(basePearlVal * this.difficultyProfile.pearlBonusMult));
+      this.spawnPearlPickup(x, y, pearlVal, false, Phaser.Math.Between(-40, 40), -50);
     }
 
     this.spawnBiteVfx(x, y, gained, comboTier.multiplier, comboTier.color);
     this.checkGrowthProgress();
+
+    if (this.gameMode === 'endless' && !this.boss) {
+      this.endlessWaveKills += 1;
+      if (this.endlessWaveKills >= this.endlessWaveTarget) {
+        this.advanceEndlessWave();
+      }
+    }
   }
 
   private checkGrowthProgress(): void {
     const nextTier = SIZE_TIERS[this.tier + 1];
-    if (nextTier && this.growth >= nextTier.threshold) {
+    const scaledThreshold = nextTier
+      ? this.gameMode === 'endless'
+        ? nextTier.threshold
+        : getScaledTierThreshold(this.tier + 1, this.currentLevel.id)
+      : Infinity;
+    if (nextTier && this.growth >= scaledThreshold) {
       this.tier += 1;
       this.updatePlayerScale();
       this.audio.playGrow();
@@ -5039,7 +6283,12 @@ export class ReefScene extends Phaser.Scene {
       this.saveRecords();
     }
 
-    if (!this.currentLevel.isBonus && this.growth >= this.currentLevel.goalGrowth && !this.mermaidActive) {
+    if (
+      this.gameMode !== 'endless' &&
+      !this.currentLevel.isBonus &&
+      this.growth >= this.currentLevel.goalGrowth &&
+      !this.mermaidActive
+    ) {
       if (this.currentLevel.boss && !this.bossDefeated) {
         if (!this.boss) {
           this.startBossFight(this.currentLevel.boss);
@@ -5104,15 +6353,53 @@ export class ReefScene extends Phaser.Scene {
     this.touchControls.setPlaying(false);
     this.inkOverlayGfx.setVisible(false);
     this.victory = victory;
-    const isNewBest = this.score > this.highScore;
+    let isNewBest = this.score > this.highScore;
     if (isNewBest) {
       this.highScore = this.score;
     }
 
     let starsEarned = 0;
-    if (victory) {
-      this.saveData.pearls += 5;
-      this.levelPearlsEarned += 5;
+    const isDotLevel = isPathDotLevelId(this.currentLevel.id);
+    const isBranchBonus = isBranchBonusLevelId(this.currentLevel.id);
+
+    if (this.gameMode === 'endless') {
+      const prevEndlessScore = this.saveData.endlessHighScore ?? 0;
+      const prevEndlessWave = this.saveData.endlessBestWave ?? 0;
+      isNewBest = this.score > prevEndlessScore || this.endlessWave > prevEndlessWave;
+      this.saveData.endlessHighScore = Math.max(prevEndlessScore, this.score);
+      this.saveData.endlessBestWave = Math.max(prevEndlessWave, this.endlessWave);
+    } else if (this.gameMode === 'daily' && this.activeDaily) {
+      const prevDailyBest = this.saveData.dailyBestScore ?? 0;
+      if (this.score > prevDailyBest) {
+        this.saveData.dailyBestScore = this.score;
+        isNewBest = true;
+      }
+      if (victory) {
+        const firstClearToday = this.saveData.dailyCompletedDate !== this.activeDaily.dateKey;
+        const pearlBonus = firstClearToday ? this.activeDaily.pearlReward : 5;
+        this.saveData.pearls += pearlBonus;
+        this.levelPearlsEarned += pearlBonus;
+        if (firstClearToday) {
+          this.saveData.dailyCompletedDate = this.activeDaily.dateKey;
+          this.saveData.growthPearls =
+            (this.saveData.growthPearls ?? 0) + this.activeDaily.growthPearlReward;
+          this.levelGrowthPearlsEarned += this.activeDaily.growthPearlReward;
+        }
+        const [s1, s2, s3] = this.currentLevel.starThresholds;
+        starsEarned = this.score >= s3 ? 3 : this.score >= s2 ? 2 : this.score >= s1 ? 1 : 1;
+        this.audio.playGrow();
+        this.spawnBubbleBurst(this.player.x, this.player.y, 26, 0xffe047);
+      }
+    } else if (victory) {
+      const clearPearlBonus = isBranchBonus
+        ? 8
+        : isDotLevel
+          ? getPathDotIndex(this.currentLevel.id) >= PATH_DOTS_PER_SEGMENT
+            ? 6
+            : 4
+          : 5;
+      this.saveData.pearls += clearPearlBonus;
+      this.levelPearlsEarned += clearPearlBonus;
 
       const [s1, s2, s3] = this.currentLevel.starThresholds;
       starsEarned = this.score >= s3 ? 3 : this.score >= s2 ? 2 : this.score >= s1 ? 1 : 1;
@@ -5122,6 +6409,8 @@ export class ReefScene extends Phaser.Scene {
       this.saveData.levelBestScores[this.currentLevel.id] = Math.max(prevBest, this.score);
       if (
         !this.currentLevel.isBonus &&
+        !isDotLevel &&
+        !isBranchBonus &&
         this.currentLevel.id >= this.saveData.unlockedLevel &&
         this.currentLevel.id < MAIN_LEVEL_COUNT
       ) {
@@ -5135,22 +6424,41 @@ export class ReefScene extends Phaser.Scene {
     this.shop.updateSave(this.saveData);
     this.fishDex.updateSave(this.saveData);
     this.evolution.updateSave(this.saveData);
+    this.dailyOverlay.updateSave(this.saveData);
+
+    const hasNextForDot =
+      isDotLevel &&
+      (getPathDotIndex(this.currentLevel.id) < PATH_DOTS_PER_SEGMENT ||
+        getPathDotParentLevelId(this.currentLevel.id) + 1 <= this.saveData.unlockedLevel);
 
     this.hud.setScreen('gameover', this.saveData);
     this.hud.showEndSummary({
       victory,
+      gameMode: this.gameMode,
       levelId: this.currentLevel.id,
       levelName: this.currentLevel.name,
-      hasNextLevel: !this.currentLevel.isBonus && this.currentLevel.id < MAIN_LEVEL_COUNT,
+      hasNextLevel:
+        this.gameMode === 'campaign' &&
+        (hasNextForDot ||
+          (!this.currentLevel.isBonus &&
+            !isDotLevel &&
+            !isBranchBonus &&
+            this.currentLevel.id < MAIN_LEVEL_COUNT)),
       starsEarned,
       score: this.score,
-      highScore: this.highScore,
+      highScore:
+        this.gameMode === 'endless'
+          ? Math.max(this.saveData.endlessHighScore ?? 0, this.score)
+          : this.highScore,
       isNewBest,
       fishEaten: this.fishEaten,
       bestCombo: this.bestCombo,
       pearlsEarned: this.levelPearlsEarned,
       totalPearls: this.saveData.pearls,
       growthPearlsEarned: this.levelGrowthPearlsEarned,
+      endlessWave: this.endlessWave,
+      endlessBestWave: this.saveData.endlessBestWave ?? this.endlessWave,
+      dailyModifierName: this.activeDaily?.modifierName,
     });
     this.syncWindowState();
   }
@@ -5203,9 +6511,14 @@ export class ReefScene extends Phaser.Scene {
   }
 
   private spawnBubbleBurst(x: number, y: number, count: number, tintHex: number): void {
-    for (let i = 0; i < count; i++) {
+    const maxActive = this.isMobileDevice ? 24 : 64;
+    if (this.activeBurstBubbles >= maxActive) return;
+    const actualCount = this.isMobileDevice ? Math.max(2, Math.ceil(count * 0.45)) : count;
+    const toSpawn = Math.min(actualCount, maxActive - this.activeBurstBubbles);
+    for (let i = 0; i < toSpawn; i++) {
       const a = Math.random() * Math.PI * 2;
       const dist = Phaser.Math.Between(28, 92);
+      this.activeBurstBubbles++;
       const b = this.add
         .image(x, y, 'fx_bubble')
         .setScale(Phaser.Math.FloatBetween(0.28, 0.58))
@@ -5219,7 +6532,10 @@ export class ReefScene extends Phaser.Scene {
         scale: 0.1,
         duration: Phaser.Math.Between(360, 620),
         ease: 'Quad.easeOut',
-        onComplete: () => b.destroy(),
+        onComplete: () => {
+          this.activeBurstBubbles = Math.max(0, this.activeBurstBubbles - 1);
+          b.destroy();
+        },
       });
     }
   }
@@ -5227,7 +6543,7 @@ export class ReefScene extends Phaser.Scene {
   private saveRecords(): void {
     this.saveData = {
       ...this.saveData,
-      schemaVersion: 6,
+      schemaVersion: 8,
       highScore: Math.max(this.highScore, this.score),
       bestCombo: this.bestCombo,
       muted: this.audio.isMuted(),
@@ -5243,9 +6559,20 @@ export class ReefScene extends Phaser.Scene {
       this.megaJawTimer > 0 ? 'megajaw' : this.frenzyTimer > 0 ? 'frenzy' : null;
     const discoveredTotal =
       this.saveData.discoveredFish.length + (this.saveData.discoveredVariants?.length ?? 0);
+    let clamsOpen = 0;
+    for (let i = 0; i < this.clams.length; i++) {
+      if (this.clams[i].state === 'open' && this.clams[i].hasPearl) clamsOpen++;
+    }
+    let chestsOpen = 0;
+    for (let i = 0; i < this.pearlChests.length; i++) {
+      const st = this.pearlChests[i].state;
+      if ((st === 'open' || st === 'telegraph') && this.pearlChests[i].hasPearl) chestsOpen++;
+    }
     return {
       screen: this.screen,
+      gameMode: this.gameMode,
       victory: this.victory,
+      fishName: sanitizeFishName(this.saveData.fishName),
       levelId: this.currentLevel.id,
       mapId: this.currentLevel.mapId,
       levelName: this.currentLevel.name,
@@ -5260,7 +6587,9 @@ export class ReefScene extends Phaser.Scene {
       tier: this.tier,
       tierName: tierCfg.name,
       growth: this.growth,
-      nextGrowth: nextCfg ? nextCfg.threshold : this.currentLevel.goalGrowth,
+      nextGrowth: nextCfg
+        ? getScaledTierThreshold(this.tier + 1, this.currentLevel.id)
+        : this.currentLevel.goalGrowth,
       goalGrowth: this.currentLevel.goalGrowth,
       combo: this.combo,
       comboMultiplier: comboTier.multiplier,
@@ -5277,8 +6606,8 @@ export class ReefScene extends Phaser.Scene {
       inkTimer: Math.round(this.inkTimer * 10) / 10,
       dayPhase: this.dayPhase,
       timeOfDay: Math.round(this.timeOfDay * 100) / 100,
-      clamsOpen: this.clams.filter((c) => c.state === 'open' && c.hasPearl).length,
-      chestsOpen: this.pearlChests.filter((c) => (c.state === 'open' || c.state === 'telegraph') && c.hasPearl).length,
+      clamsOpen,
+      chestsOpen,
       chestsCount: this.pearlChests.length,
       mermaidActive: this.mermaidActive,
       bossActive: Boolean(this.boss),
@@ -5288,7 +6617,16 @@ export class ReefScene extends Phaser.Scene {
       shopOpen: this.shop?.isOpen() ?? false,
       fishDexOpen: this.fishDex?.isOpen() ?? false,
       evolutionOpen: this.evolution?.isOpen() ?? false,
+      guideOpen: this.guide?.isOpen() ?? false,
+      dailyOpen: this.dailyOverlay?.isOpen() ?? false,
       cutsceneOpen: this.cutscene?.isOpen() ?? false,
+      dailyDate: this.activeDaily?.dateKey ?? getDailyChallenge().dateKey,
+      dailyModifier: this.activeDaily?.modifierName ?? '',
+      endlessWave: this.endlessWave,
+      endlessWaveKills: this.endlessWaveKills,
+      endlessWaveTarget: this.endlessWaveTarget,
+      endlessBestWave: this.saveData.endlessBestWave ?? 0,
+      endlessHighScore: this.saveData.endlessHighScore ?? 0,
       unlockedEvolutions: [...(this.saveData.unlockedEvolutions ?? [EVOLUTION_ROOT_ID])],
       activeEvolutionForm: this.saveData.activeEvolutionForm ?? EVOLUTION_ROOT_ID,
       discoveredCount: discoveredTotal,
@@ -5323,6 +6661,7 @@ export class ReefScene extends Phaser.Scene {
         for (let i = 0; i < steps; i++) {
           this.stepSimulation(dt);
         }
+        this.syncWindowState();
       },
       pause: () => {
         this.isPaused = true;
@@ -5332,6 +6671,12 @@ export class ReefScene extends Phaser.Scene {
       },
       startGame: (levelId?: number, skipCutscene = false) => {
         this.startGame(levelId, false, skipCutscene);
+      },
+      startDaily: () => {
+        this.startDailyChallenge();
+      },
+      startEndless: () => {
+        this.startEndlessSurvival();
       },
       skipCutscene: () => {
         this.cutscene?.finish();
@@ -5359,6 +6704,21 @@ export class ReefScene extends Phaser.Scene {
       },
       closeEvolution: () => {
         this.closeEvolution();
+      },
+      openGuide: () => {
+        this.openGuide();
+      },
+      closeGuide: () => {
+        this.closeGuide();
+      },
+      openDaily: () => {
+        this.openDaily();
+      },
+      closeDaily: () => {
+        this.closeDaily();
+      },
+      setFishName: (name: string) => {
+        this.setFishName(name);
       },
       unlockEvolutionTest: (nodeId: string) => {
         const node = getEvolutionNode(nodeId);

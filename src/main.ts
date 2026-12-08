@@ -50,6 +50,10 @@ async function boot(): Promise<void> {
   const container = document.getElementById('game-container') ?? document.body;
   const width = Math.max(320, container.clientWidth || window.innerWidth || 1280);
   const height = Math.max(240, container.clientHeight || window.innerHeight || 720);
+  const isMobile =
+    /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+    Boolean(window.matchMedia?.('(pointer: coarse)')?.matches) ||
+    width <= 900;
 
   const game = new Phaser.Game({
     type: Phaser.AUTO,
@@ -62,8 +66,10 @@ async function boot(): Promise<void> {
       autoCenter: Phaser.Scale.NO_CENTER,
     },
     render: {
-      antialias: true,
-      mipmapFilter: 'LINEAR_MIPMAP_LINEAR',
+      antialias: !isMobile,
+      mipmapFilter: isMobile ? 'LINEAR' : 'LINEAR_MIPMAP_LINEAR',
+      powerPreference: 'high-performance',
+      roundPixels: isMobile,
     },
     callbacks: {
       postBoot: (bootedGame) => {

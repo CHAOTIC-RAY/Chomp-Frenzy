@@ -14,8 +14,24 @@ const BASE_OWNED_ITEMS = ['skin_cadet', 'hat_none', 'trail_bubbles'];
 const BASE_DISCOVERED_FISH: FishKind[] = ['minnow', 'clownfish'];
 const BASE_UNLOCKED_EVOLUTIONS: string[] = [EVOLUTION_ROOT_ID];
 
+export const DEFAULT_FISH_NAME = 'Pip';
+
+export function sanitizeFishName(raw: unknown): string {
+  if (typeof raw !== 'string') return DEFAULT_FISH_NAME;
+  const cleaned = raw.replace(/[^a-zA-Z0-9 '\-!]/g, '').trim().slice(0, 16);
+  return cleaned.length > 0 ? cleaned : DEFAULT_FISH_NAME;
+}
+
+export function applyFishName(text: string, fishName: string): string {
+  const name = sanitizeFishName(fishName);
+  if (name === DEFAULT_FISH_NAME) return text;
+  return text
+    .replace(/\bPIP\b/g, name.toUpperCase())
+    .replace(/\bPip\b/g, name);
+}
+
 export const DEFAULT_SAVE: SaveData = {
-  schemaVersion: 6,
+  schemaVersion: 7,
   highScore: 0,
   bestCombo: 1,
   muted: false,
@@ -32,6 +48,14 @@ export const DEFAULT_SAVE: SaveData = {
   discoveredVariants: [],
   unlockedEvolutions: [...BASE_UNLOCKED_EVOLUTIONS],
   activeEvolutionForm: EVOLUTION_ROOT_ID,
+  fishName: DEFAULT_FISH_NAME,
+  leftHanded: false,
+  joyScale: 1.0,
+  joyPosX: 0,
+  joyPosY: 0,
+  abScale: 1.0,
+  abPosX: 0,
+  abPosY: 0,
 };
 
 function readLocalFallback(key: string): unknown | null {
@@ -60,8 +84,7 @@ function sanitizeNumberRecord(input: unknown): Record<number, number> {
     const id = Number(k);
     if (
       Number.isInteger(id) &&
-      id >= 1 &&
-      id <= LEVELS.length &&
+      ((id >= 1 && id <= LEVELS.length) || (id >= 1000 && id <= 2500)) &&
       typeof v === 'number' &&
       Number.isFinite(v)
     ) {
@@ -184,7 +207,7 @@ export async function loadSaveData(): Promise<SaveData> {
       : EVOLUTION_ROOT_ID;
 
   return {
-    schemaVersion: 6,
+    schemaVersion: 8,
     highScore:
       typeof obj.highScore === 'number' && Number.isFinite(obj.highScore)
         ? Math.max(0, Math.floor(obj.highScore))
@@ -213,6 +236,48 @@ export async function loadSaveData(): Promise<SaveData> {
     discoveredVariants: sanitizeDiscoveredVariants(obj.discoveredVariants),
     unlockedEvolutions,
     activeEvolutionForm,
+    fishName: sanitizeFishName(obj.fishName),
+    dailyCompletedDate:
+      typeof obj.dailyCompletedDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(obj.dailyCompletedDate)
+        ? obj.dailyCompletedDate
+        : '',
+    dailyBestScore:
+      typeof obj.dailyBestScore === 'number' && Number.isFinite(obj.dailyBestScore)
+        ? Math.max(0, Math.floor(obj.dailyBestScore))
+        : 0,
+    endlessHighScore:
+      typeof obj.endlessHighScore === 'number' && Number.isFinite(obj.endlessHighScore)
+        ? Math.max(0, Math.floor(obj.endlessHighScore))
+        : 0,
+    endlessBestWave:
+      typeof obj.endlessBestWave === 'number' && Number.isFinite(obj.endlessBestWave)
+        ? Math.max(0, Math.floor(obj.endlessBestWave))
+        : 0,
+    leftHanded: typeof obj.leftHanded === 'boolean' ? obj.leftHanded : false,
+    joyScale:
+      typeof obj.joyScale === 'number' && Number.isFinite(obj.joyScale)
+        ? Math.max(0.7, Math.min(1.5, obj.joyScale))
+        : 1.0,
+    joyPosX:
+      typeof obj.joyPosX === 'number' && Number.isFinite(obj.joyPosX)
+        ? Math.max(-180, Math.min(180, Math.round(obj.joyPosX)))
+        : 0,
+    joyPosY:
+      typeof obj.joyPosY === 'number' && Number.isFinite(obj.joyPosY)
+        ? Math.max(-180, Math.min(180, Math.round(obj.joyPosY)))
+        : 0,
+    abScale:
+      typeof obj.abScale === 'number' && Number.isFinite(obj.abScale)
+        ? Math.max(0.7, Math.min(1.5, obj.abScale))
+        : 1.0,
+    abPosX:
+      typeof obj.abPosX === 'number' && Number.isFinite(obj.abPosX)
+        ? Math.max(-180, Math.min(180, Math.round(obj.abPosX)))
+        : 0,
+    abPosY:
+      typeof obj.abPosY === 'number' && Number.isFinite(obj.abPosY)
+        ? Math.max(-180, Math.min(180, Math.round(obj.abPosY)))
+        : 0,
   };
 }
 

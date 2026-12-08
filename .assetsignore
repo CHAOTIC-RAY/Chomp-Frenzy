@@ -2,6 +2,7 @@
 .github
 .gitignore
 .assetsignore
+.wrangler
 node_modules
 src
 pillowfort

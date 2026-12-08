@@ -249,7 +249,8 @@ export function drawVolumetricSunRays(
   dayPhase: DayPhase,
   beamMult: number,
   nightFactor: number,
-  biomeBeamColor: number
+  biomeBeamColor: number,
+  lowDetail = false
 ): void {
   g.clear();
 
@@ -268,7 +269,7 @@ export function drawVolumetricSunRays(
       : 1.0 * beamMult;
 
   const slant = isSunset ? 210 : isNight ? 115 : 155;
-  const raySpacing = Math.max(170, viewW / 6.2);
+  const raySpacing = lowDetail ? Math.max(220, viewW / 4.4) : Math.max(170, viewW / 6.2);
   const rayCount = Math.ceil(viewW / raySpacing) + 3;
   const parallaxOffset = ((camScrollX * 0.18) % raySpacing + raySpacing) % raySpacing;
 
@@ -304,16 +305,18 @@ export function drawVolumetricSunRays(
     g.closePath();
     g.fillPath();
 
-    // 3. Thin dancing caustic light filament inside each shaft
-    const filShift = Math.sin(t * 2.4 + idx * 1.7) * (topW * 0.24);
-    g.fillStyle(0xffffff, (0.045 + shimmer * 0.055) * intensity);
-    g.beginPath();
-    g.moveTo(topX + filShift - 5, -16);
-    g.lineTo(topX + filShift + 5, -16);
-    g.lineTo(botX + filShift * 1.8 + 14, rayH * 0.92);
-    g.lineTo(botX + filShift * 1.8 - 14, rayH * 0.92);
-    g.closePath();
-    g.fillPath();
+    // 3. Thin dancing caustic light filament inside each shaft (skip on lowDetail mobile)
+    if (!lowDetail) {
+      const filShift = Math.sin(t * 2.4 + idx * 1.7) * (topW * 0.24);
+      g.fillStyle(0xffffff, (0.045 + shimmer * 0.055) * intensity);
+      g.beginPath();
+      g.moveTo(topX + filShift - 5, -16);
+      g.lineTo(topX + filShift + 5, -16);
+      g.lineTo(botX + filShift * 1.8 + 14, rayH * 0.92);
+      g.lineTo(botX + filShift * 1.8 - 14, rayH * 0.92);
+      g.closePath();
+      g.fillPath();
+    }
   }
 }
 
@@ -332,7 +335,8 @@ export function drawSeabedFloraAndCaustics(
   t: number,
   dayPhase: DayPhase,
   beamMult: number,
-  nightFactor: number
+  nightFactor: number,
+  lowDetail = false
 ): void {
   // -------------------------------------------------------------------------
   // 1. Animated Caustic Light Web & Shimmering Pools on the Sandy Seabed
@@ -345,8 +349,9 @@ export function drawSeabedFloraAndCaustics(
     : Math.max(0.08, 0.3 * beamMult);
   const causticColor = isSunset ? 0xffd185 : isNight ? 0x8be8ff : 0xfffad0;
 
-  const startCx = Math.max(40, Math.floor(minX / 96) * 96);
-  for (let x = startCx; x <= Math.min(worldWidth - 40, maxX); x += 96) {
+  const step = lowDetail ? 144 : 96;
+  const startCx = Math.max(40, Math.floor(minX / step) * step);
+  for (let x = startCx; x <= Math.min(worldWidth - 40, maxX); x += step) {
     const drift = Math.sin(t * 1.4 + x * 0.014) * 26;
     const cx = x + drift;
     const sy = getSeabedY(cx);
@@ -359,13 +364,15 @@ export function drawSeabedFloraAndCaustics(
     causticsGfx.fillStyle(causticColor, causticAlpha * pulse * 0.85);
     causticsGfx.fillEllipse(cx, py, rx * 2, ry * 2);
 
-    // Crisp shimmering caustic rim ring (classic cartoon underwater light net!)
-    causticsGfx.lineStyle(2.4, 0xffffff, causticAlpha * pulse * (isNight ? 0.65 : 0.95));
-    causticsGfx.strokeEllipse(cx - 4, py - 2, rx * 1.45, ry * 1.35);
+    if (!lowDetail) {
+      // Crisp shimmering caustic rim ring (classic cartoon underwater light net!)
+      causticsGfx.lineStyle(2.4, 0xffffff, causticAlpha * pulse * (isNight ? 0.65 : 0.95));
+      causticsGfx.strokeEllipse(cx - 4, py - 2, rx * 1.45, ry * 1.35);
 
-    // Subtle shifting water-wave shadow ribbon beside it
-    causticsGfx.fillStyle(0x0b2a4a, 0.09 * (0.6 + nightFactor * 0.4) * (1.15 - pulse * 0.35));
-    causticsGfx.fillEllipse(cx + 36, sy + 34 + ((x * 5) % 18), rx * 1.35, ry * 1.3);
+      // Subtle shifting water-wave shadow ribbon beside it
+      causticsGfx.fillStyle(0x0b2a4a, 0.09 * (0.6 + nightFactor * 0.4) * (1.15 - pulse * 0.35));
+      causticsGfx.fillEllipse(cx + 36, sy + 34 + ((x * 5) % 18), rx * 1.35, ry * 1.3);
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -384,9 +391,11 @@ export function drawSeabedFloraAndCaustics(
     const lightIntensity = (0.38 + 0.62 * beamWave) * beamMult;
 
     // Grounded contact shadow on the sandy seabed
-    const shadowShift = 5 + sway * 0.25;
-    floraGfx.fillStyle(0x10283d, 0.26 + nightFactor * 0.14);
-    floraGfx.fillEllipse(item.x + shadowShift, item.baseY + 4, item.width * 1.25, 13);
+    if (!lowDetail) {
+      const shadowShift = 5 + sway * 0.25;
+      floraGfx.fillStyle(0x10283d, 0.26 + nightFactor * 0.14);
+      floraGfx.fillEllipse(item.x + shadowShift, item.baseY + 4, item.width * 1.25, 13);
+    }
 
     // Optional soft night bioluminescence halo
     if (item.biolum && nightFactor > 0.12) {
