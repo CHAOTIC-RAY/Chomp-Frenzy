@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { FishCatalogEntry } from './types';
+import { wasmStepSwimKinematics } from './wasmEngine';
 
 export interface SwimKinematicsState {
   swimPhase: number;
@@ -52,6 +53,20 @@ export function stepSwimKinematics(
 } {
   const baseFreq = options.baseFreq ?? 6.2;
   const maxSpeed = options.maxSpeed ?? 260;
+  const wasmOut = wasmStepSwimKinematics(
+    state,
+    vx,
+    vy,
+    facingRight,
+    dt,
+    baseFreq,
+    maxSpeed,
+    Boolean(options.dashing),
+    Boolean(options.chomping)
+  );
+  if (wasmOut) {
+    return { ...wasmOut };
+  }
   const speed = Math.hypot(vx, vy);
   const speedRatio = Phaser.Math.Clamp(speed / Math.max(1, maxSpeed), 0, 1.8);
 
@@ -134,20 +149,10 @@ import {
 } from './fishPainter';
 
 // =============================================================================
-// Shared 2048x2048 (4x8 = 32 slots of 512x256) Articulated Fish Texture Atlas
-// Packs all active procedural species into ONE WebGL texture bind for rock-solid
-// 60 FPS batching and zero multi-texture sampler thrashing.
-// Inside each 512x256 slot (2x supersampled):
-//   body:       (0,   0,   256, 200) -> center (128, 108)
-//   tail:       (256, 0,   128, 144) -> peduncle (104, 72)
-//   dorsal:     (256, 144, 160, 112) -> spine (80, 92)
-//   pectoral:   (384, 0,   96,  80)  -> gill (68, 30)
-//   jaw:        (384, 80,  64,  64)  -> mouth (32, 32)
-//   eyes_blink: (416, 144, 96,  56)  -> eye pivot (48, 28)
-//   eyes_happy: (416, 200, 96,  56)  -> eye pivot (48, 28)
+// Shared Articulated Fish Texture Atlas (4x8 = 32 slots)
+// Desktop: 2048x2048 (512x256 slots, 2x supersampled)
+// Mobile / Low-Memory: 1024x1024 (256x128 slots, 1x) -> 4x smaller & faster GPU upload!
 // =============================================================================
-const SLOT_W = 512;
-const SLOT_H = 256;
 const ATLAS_COLS = 4;
 const ATLAS_ROWS = 8;
 const MAX_SLOTS = ATLAS_COLS * ATLAS_ROWS; // 32 concurrent species per atlas
@@ -191,12 +196,13 @@ function ensureSharedAtlas(scene: Phaser.Scene): Phaser.Textures.CanvasTexture |
   if (scene.textures.exists(SHARED_ATLAS_KEY)) {
     return scene.textures.get(SHARED_ATLAS_KEY) as Phaser.Textures.CanvasTexture;
   }
+  const { atlasW, atlasH } = getAtlasDims();
   // Reset slot bookkeeping if texture was recreated
   atlasSlots.fill(null);
   speciesToSlot.clear();
-  const tex = scene.textures.createCanvas(SHARED_ATLAS_KEY, ATLAS_W, ATLAS_H);
+  const tex = scene.textures.createCanvas(SHARED_ATLAS_KEY, atlasW, atlasH);
   if (tex) {
-    tex.context.clearRect(0, 0, ATLAS_W, ATLAS_H);
+    tex.context.clearRect(0, 0, atlasW, atlasH);
     tex.refresh();
   }
   return tex;
@@ -205,8 +211,9 @@ function ensureSharedAtlas(scene: Phaser.Scene): Phaser.Textures.CanvasTexture |
 function acquireSpeciesSlot(
   scene: Phaser.Scene,
   entry: FishCatalogEntry,
-  geom: FishBodyGeometry
-): { texKey: string; slotIndex: number; prefix: string } {
+  geom: FishBodyGeometry,
+  deferRefresh = false
+): { texKey: string; slotIndex: number; prefix: string; dirtied: boolean } {
   const canvasTex = ensureSharedAtlas(scene);
   usageClock += 1;
 
@@ -214,7 +221,7 @@ function acquireSpeciesSlot(
   if (existing !== undefined && atlasSlots[existing]?.speciesId === entry.id) {
     atlasSlots[existing]!.refCount += 1;
     atlasSlots[existing]!.lastUsed = usageClock;
-    return { texKey: SHARED_ATLAS_KEY, slotIndex: existing, prefix: `s${existing}_` };
+    return { texKey: SHARED_ATLAS_KEY, slotIndex: existing, prefix: `s${existing}_`, dirtied: false };
   }
 
   // Find a free slot or evict least-recently-used slot with refCount === 0
@@ -246,99 +253,126 @@ function acquireSpeciesSlot(
   const prefix = `s${slotIndex}_`;
 
   if (canvasTex) {
+    const { unit, slotW, slotH } = getAtlasDims();
+    const s = activeSupersample;
     const col = slotIndex % ATLAS_COLS;
     const row = Math.floor(slotIndex / ATLAS_COLS);
-    const ox = col * SLOT_W;
-    const oy = row * SLOT_H;
+    const ox = col * slotW;
+    const oy = row * slotH;
     const ctx = canvasTex.context;
 
-    ctx.clearRect(ox, oy, SLOT_W, SLOT_H);
+    ctx.clearRect(ox, oy, slotW, slotH);
     const weights = getFishOutlineWeights(entry, geom);
 
     // 1. Body + Ventral/Anal Fins + Rich Shading + Cute Face
     ctx.save();
     ctx.beginPath();
-    ctx.rect(ox, oy, 256, 200);
+    ctx.rect(ox, oy, 256 * unit, 200 * unit);
     ctx.clip();
-    ctx.translate(ox + 128, oy + 108);
-    ctx.scale(SUPERSAMPLE, SUPERSAMPLE);
+    ctx.translate(ox + 128 * unit, oy + 108 * unit);
+    ctx.scale(s, s);
     drawBodyAndFace(ctx, entry, geom, false, weights);
     ctx.restore();
 
     // 2. Sculpted Tail Fin (peduncle pivot at local 104, 72)
     ctx.save();
     ctx.beginPath();
-    ctx.rect(ox + 256, oy, 128, 144);
+    ctx.rect(ox + 256 * unit, oy, 128 * unit, 144 * unit);
     ctx.clip();
-    ctx.translate(ox + 256 + 104, oy + 72);
-    ctx.scale(SUPERSAMPLE, SUPERSAMPLE);
+    ctx.translate(ox + (256 + 104) * unit, oy + 72 * unit);
+    ctx.scale(s, s);
     drawTailFin(ctx, entry, geom, false, weights);
     ctx.restore();
 
     // 3. Sculpted Dorsal Fin (spine pivot at local 80, 92)
     ctx.save();
     ctx.beginPath();
-    ctx.rect(ox + 256, oy + 144, 160, 112);
+    ctx.rect(ox + 256 * unit, oy + 144 * unit, 160 * unit, 112 * unit);
     ctx.clip();
-    ctx.translate(ox + 256 + 80, oy + 144 + 92);
-    ctx.scale(SUPERSAMPLE, SUPERSAMPLE);
+    ctx.translate(ox + (256 + 80) * unit, oy + (144 + 92) * unit);
+    ctx.scale(s, s);
     drawDorsalFin(ctx, entry, geom, false, weights);
     ctx.restore();
 
     // 4. Sculpted Pectoral Fin (gill pivot at local 68, 30)
     ctx.save();
     ctx.beginPath();
-    ctx.rect(ox + 384, oy, 96, 80);
+    ctx.rect(ox + 384 * unit, oy, 96 * unit, 80 * unit);
     ctx.clip();
-    ctx.translate(ox + 384 + 68, oy + 30);
-    ctx.scale(SUPERSAMPLE, SUPERSAMPLE);
+    ctx.translate(ox + (384 + 68) * unit, oy + 30 * unit);
+    ctx.scale(s, s);
     drawPectoralFin(ctx, entry, geom, false, weights);
     ctx.restore();
 
     // 5. Open Chomp Jaw Overlay (mouth pivot at local 32, 32)
     ctx.save();
     ctx.beginPath();
-    ctx.rect(ox + 384, oy + 80, 64, 64);
+    ctx.rect(ox + 384 * unit, oy + 80 * unit, 64 * unit, 64 * unit);
     ctx.clip();
-    ctx.translate(ox + 384 + 32, oy + 80 + 32);
-    ctx.scale(SUPERSAMPLE, SUPERSAMPLE);
+    ctx.translate(ox + (384 + 32) * unit, oy + (80 + 32) * unit);
+    ctx.scale(s, s);
     drawChompJaw(ctx, entry.predator, weights);
     ctx.restore();
 
     // 6. Periodic Blink Eye Overlay (eye pivot at local 48, 28)
     ctx.save();
     ctx.beginPath();
-    ctx.rect(ox + 416, oy + 144, 96, 56);
+    ctx.rect(ox + 416 * unit, oy + 144 * unit, 96 * unit, 56 * unit);
     ctx.clip();
-    ctx.translate(ox + 416 + 48, oy + 144 + 28);
-    ctx.scale(SUPERSAMPLE, SUPERSAMPLE);
+    ctx.translate(ox + (416 + 48) * unit, oy + (144 + 28) * unit);
+    ctx.scale(s, s);
     drawFaceBlinkOverlay(ctx, entry, geom, weights);
     ctx.restore();
 
     // 7. Happy Squinting Chomp Eyes Overlay (eye pivot at local 48, 28)
     ctx.save();
     ctx.beginPath();
-    ctx.rect(ox + 416, oy + 200, 96, 56);
+    ctx.rect(ox + 416 * unit, oy + 200 * unit, 96 * unit, 56 * unit);
     ctx.clip();
-    ctx.translate(ox + 416 + 48, oy + 200 + 28);
-    ctx.scale(SUPERSAMPLE, SUPERSAMPLE);
+    ctx.translate(ox + (416 + 48) * unit, oy + (200 + 28) * unit);
+    ctx.scale(s, s);
     drawFaceHappyEyesOverlay(ctx, entry, geom, weights);
     ctx.restore();
 
     // Register frames for this slot once
     if (!canvasTex.has(`${prefix}body`)) {
-      canvasTex.add(`${prefix}body`, 0, ox, oy, 256, 200);
-      canvasTex.add(`${prefix}tail`, 0, ox + 256, oy, 128, 144);
-      canvasTex.add(`${prefix}dorsal`, 0, ox + 256, oy + 144, 160, 112);
-      canvasTex.add(`${prefix}pectoral`, 0, ox + 384, oy, 96, 80);
-      canvasTex.add(`${prefix}jaw`, 0, ox + 384, oy + 80, 64, 64);
-      canvasTex.add(`${prefix}blink`, 0, ox + 416, oy + 144, 96, 56);
-      canvasTex.add(`${prefix}happy`, 0, ox + 416, oy + 200, 96, 56);
+      canvasTex.add(`${prefix}body`, 0, ox, oy, 256 * unit, 200 * unit);
+      canvasTex.add(`${prefix}tail`, 0, ox + 256 * unit, oy, 128 * unit, 144 * unit);
+      canvasTex.add(`${prefix}dorsal`, 0, ox + 256 * unit, oy + 144 * unit, 160 * unit, 112 * unit);
+      canvasTex.add(`${prefix}pectoral`, 0, ox + 384 * unit, oy, 96 * unit, 80 * unit);
+      canvasTex.add(`${prefix}jaw`, 0, ox + 384 * unit, oy + 80 * unit, 64 * unit, 64 * unit);
+      canvasTex.add(`${prefix}blink`, 0, ox + 416 * unit, oy + 144 * unit, 96 * unit, 56 * unit);
+      canvasTex.add(`${prefix}happy`, 0, ox + 416 * unit, oy + 200 * unit, 96 * unit, 56 * unit);
     }
-    canvasTex.refresh();
+    if (!deferRefresh) {
+      canvasTex.refresh();
+    }
+    return { texKey: SHARED_ATLAS_KEY, slotIndex, prefix, dirtied: true };
   }
 
-  return { texKey: SHARED_ATLAS_KEY, slotIndex, prefix };
+  return { texKey: SHARED_ATLAS_KEY, slotIndex, prefix, dirtied: false };
+}
+
+/**
+ * Pre-renders a batch of procedural species into the shared atlas with a single
+ * WebGL texture upload so entering a level avoids mid-swim upload stutters.
+ */
+export function prewarmFishAtlasEntries(scene: Phaser.Scene, entries: FishCatalogEntry[]): void {
+  let anyDirtied = false;
+  for (const entry of entries) {
+    if (speciesToSlot.has(entry.id)) continue;
+    const geom = getFishGeometry(entry);
+    const res = acquireSpeciesSlot(scene, entry, geom, true);
+    const slot = atlasSlots[res.slotIndex];
+    if (slot && slot.refCount > 0) {
+      slot.refCount -= 1; // Prewarm does not hold an active live fish reference
+    }
+    if (res.dirtied) anyDirtied = true;
+  }
+  if (anyDirtied && scene.textures.exists(SHARED_ATLAS_KEY)) {
+    const tex = scene.textures.get(SHARED_ATLAS_KEY) as Phaser.Textures.CanvasTexture;
+    tex.refresh();
+  }
 }
 
 const GLOW_TEX_KEY = 'fx_rig_fish_glow';
@@ -380,6 +414,7 @@ export class RiggedFishVisual {
   private glowAura: Phaser.GameObjects.Image | null = null;
   private glowBaseScale = 1;
   private baseScale: number;
+  private partInvScale: number;
   private rx: number;
   private ry: number;
 
@@ -404,7 +439,8 @@ export class RiggedFishVisual {
     this.blinkCooldown = Phaser.Math.FloatBetween(1.4, 4.6);
     this.happyNibbleCooldown = Phaser.Math.FloatBetween(3.2, 7.5);
 
-    const invS = 1 / SUPERSAMPLE;
+    const invS = 1 / activeSupersample;
+    this.partInvScale = invS;
 
     if (entry.bioluminescent) {
       ensureGlowTexture(scene);
@@ -490,7 +526,7 @@ export class RiggedFishVisual {
     dt = 0.016
   ): void {
     const flipSign = dir < 0 ? -1 : 1;
-    const invS = 1 / SUPERSAMPLE;
+    const invS = this.partInvScale;
     this.container.setScale(this.baseScale * scaleMultX * flipSign, this.baseScale * scaleMultY);
     this.container.setAngle(angleDeg);
 
@@ -549,9 +585,14 @@ export class RiggedFishVisual {
     }
 
     if (this.glowAura) {
-      this.glowAura.setAlpha(0.18 + nightFactor * 0.42);
-      const pulse = 1 + Math.sin(tailAngleDeg * 0.08) * 0.08;
-      this.glowAura.setScale(this.glowBaseScale * pulse);
+      if (nightFactor > 0.05) {
+        if (!this.glowAura.visible) this.glowAura.setVisible(true);
+        this.glowAura.setAlpha(0.18 + nightFactor * 0.42);
+        const pulse = 1 + Math.sin(tailAngleDeg * 0.08) * 0.08;
+        this.glowAura.setScale(this.glowBaseScale * pulse);
+      } else if (this.glowAura.visible) {
+        this.glowAura.setVisible(false);
+      }
     }
   }
 

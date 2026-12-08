@@ -6731,9 +6731,11 @@
     };
   }
   var atlasSlots = new Array(MAX_SLOTS).fill(null);
-  function inferSpriteSwimStyle(textureKey) {
-    if (textureKey.includes("moray") || textureKey.includes("barracuda") || textureKey.includes("swordfish") || textureKey.includes("marlin") || textureKey.includes("dartfish") || textureKey.includes("shark")) {
-      return "serpentine";
+  var speciesToSlot = /* @__PURE__ */ new Map();
+  var usageClock = 0;
+  function ensureSharedAtlas(scene) {
+    if (scene.textures.exists(SHARED_ATLAS_KEY)) {
+      return scene.textures.get(SHARED_ATLAS_KEY);
     }
     const { atlasW, atlasH } = getAtlasDims();
     atlasSlots.fill(null);
@@ -6743,16 +6745,7 @@
       tex.context.clearRect(0, 0, atlasW, atlasH);
       tex.refresh();
     }
-    if (textureKey.includes("puffer") || textureKey.includes("boxfish") || textureKey.includes("sunfish")) {
-      return "puffer";
-    }
-    if (textureKey.includes("seahorse")) {
-      return "seahorse";
-    }
-    if (textureKey.includes("octopus") || textureKey.includes("nautilus")) {
-      return "octopus";
-    }
-    return "standard";
+    return tex;
   }
   function acquireSpeciesSlot(scene, entry, geom, deferRefresh = false) {
     const canvasTex = ensureSharedAtlas(scene);
@@ -6779,8 +6772,6 @@
       if (evicted) {
         speciesToSlot.delete(evicted.speciesId);
       }
-      this.nibbleCooldown = import_phaser3.default.Math.FloatBetween(2.6, 6.8);
-      this.mesh.setScale(scale * (dir < 0 ? -1 : 1), scale);
     }
     atlasSlots[slotIndex] = {
       speciesId: entry.id,
@@ -8560,11 +8551,9 @@
       const sway2 = Math.cos(t * (item.swaySpeed * 0.72) + item.phase * 1.4) * (item.swayAmp * 0.45);
       const beamWave = 0.5 + 0.5 * Math.sin(t * 1.45 + item.x * 85e-4);
       const lightIntensity = (0.38 + 0.62 * beamWave) * beamMult;
-      if (!lowDetail) {
-        const shadowShift = 5 + sway * 0.25;
-        floraGfx.fillStyle(1058877, 0.26 + nightFactor * 0.14);
-        floraGfx.fillEllipse(item.x + shadowShift, item.baseY + 4, item.width * 1.25, 13);
-      }
+      const shadowShift = 5 + sway * 0.25;
+      floraGfx.fillStyle(1058877, 0.26 + nightFactor * 0.14);
+      floraGfx.fillEllipse(item.x + shadowShift, item.baseY + 4, item.width * 1.25, 13);
       if (item.biolum && nightFactor > 0.12) {
         floraGfx.fillStyle(item.glowColor, 0.2 * nightFactor * (0.8 + beamWave * 0.2));
         floraGfx.fillCircle(item.x + sway * 0.35, item.baseY - item.height * 0.45, item.height * 0.62);
@@ -12402,24 +12391,7 @@
         const nowMuted = this.callbacks.onToggleMute();
         this.setMutedVisual(nowMuted);
       });
-      const tPadBg = scene.add.graphics();
-      this.drawCartoonPill(tPadBg, -344, -21, 62, 42, 731722, 1858964, 4);
-      const tPadLabel = scene.add.text(-313, 0, "PAD", {
-        fontFamily: "LilitaOne, sans-serif",
-        fontSize: "16px",
-        color: "#FFE047",
-        stroke: "#0B2340",
-        strokeThickness: 4
-      }).setOrigin(0.5);
-      const tPadHit = scene.add.rectangle(-313, 0, 66, 46, 0, 0).setInteractive({ useHandCursor: true }).setScrollFactor(0);
-      tPadHit.on("pointerdown", (pointer) => {
-        pointer.event?.stopPropagation();
-        this.callbacks.onOpenTouchCustomizer?.();
-      });
       this.titleTopBar.add([
-        tPadBg,
-        tPadLabel,
-        tPadHit,
         gpBg,
         gpIcon,
         this.titleGrowthPearlText,
@@ -17871,15 +17843,6 @@
   };
 
   // src/scenes/TouchControlsOverlay.ts
-  var DEFAULT_TOUCH_PREFS = {
-    leftHanded: false,
-    joyScale: 1,
-    joyPosX: 0,
-    joyPosY: 0,
-    abScale: 1,
-    abPosX: 0,
-    abPosY: 0
-  };
   var TouchControlsOverlay = class {
     root;
     styleEl;
@@ -17890,20 +17853,12 @@
     dashTag;
     editToolbar;
     callbacks;
-    prefs = { ...DEFAULT_TOUCH_PREFS };
     activePointerId = null;
-    dragTarget = null;
-    dragPointerId = null;
-    dragStartX = 0;
-    dragStartY = 0;
-    dragOrigX = 0;
-    dragOrigY = 0;
     originX = 0;
     originY = 0;
     vecX = 0;
     vecY = 0;
     playing = false;
-    customizing = false;
     forceVisible = null;
     settings = { ...DEFAULT_SETTINGS };
     editMode = false;
@@ -17915,7 +17870,6 @@
     onEditDone = null;
     constructor(callbacks) {
       this.callbacks = callbacks;
-      this.setPrefs(initialPrefs);
       this.styleEl = document.createElement("style");
       this.styleEl.textContent = `
       .chomp-touch-layer {
@@ -17925,8 +17879,6 @@
         pointer-events: none;
         display: none;
         user-select: none;
-        -webkit-user-select: none;
-        -webkit-touch-callout: none;
         touch-action: none;
       }
       .chomp-touch-layer.visible {
@@ -18016,7 +17968,6 @@
         box-shadow: 0 4px 0 #0B2340;
         transform: translate(0px, 0px);
         pointer-events: none;
-        will-change: transform;
       }
       .chomp-dash-btn {
         position: fixed;
@@ -18071,10 +18022,6 @@
           width: 96px;
           height: 96px;
         }
-        .chomp-touch-layer.left-handed .chomp-joy-base {
-          left: auto;
-          right: max(14px, env(safe-area-inset-right, 14px));
-        }
         .chomp-joy-knob {
           width: 44px;
           height: 44px;
@@ -18086,10 +18033,6 @@
           height: 74px;
           font-size: 18px;
         }
-        .chomp-touch-layer.left-handed .chomp-dash-btn {
-          right: auto;
-          left: max(16px, env(safe-area-inset-left, 16px));
-        }
       }
       @media (max-width: 420px) and (orientation: portrait) {
         .chomp-joy-base {
@@ -18097,10 +18040,6 @@
           bottom: max(18px, env(safe-area-inset-bottom, 18px));
           width: 108px;
           height: 108px;
-        }
-        .chomp-touch-layer.left-handed .chomp-joy-base {
-          left: auto;
-          right: max(14px, env(safe-area-inset-right, 14px));
         }
         .chomp-joy-knob {
           width: 48px;
@@ -18112,10 +18051,6 @@
           width: 82px;
           height: 82px;
           font-size: 19px;
-        }
-        .chomp-touch-layer.left-handed .chomp-dash-btn {
-          right: auto;
-          left: max(16px, env(safe-area-inset-left, 16px));
         }
       }
     `;
@@ -18172,130 +18107,8 @@
       this.dashBtn.appendChild(this.dashTag);
       this.root.append(this.editToolbar, this.stickBase, this.dashBtn);
       document.body.appendChild(this.root);
-      this.applyPrefs();
       this.bindEvents();
       this.applyPositionStyles();
-    }
-    buildCustomizerPanel() {
-      const panel = document.createElement("div");
-      panel.className = "chomp-customizer-panel";
-      panel.addEventListener("pointerdown", (e) => e.stopPropagation());
-      const title = document.createElement("div");
-      title.className = "chomp-cust-title";
-      title.textContent = "TOUCH CONTROLS";
-      const sub = document.createElement("div");
-      sub.className = "chomp-cust-sub";
-      sub.textContent = "Drag the stick or DASH! button to reposition";
-      const lhRow = document.createElement("div");
-      lhRow.className = "chomp-cust-row";
-      const lhLabel = document.createElement("span");
-      lhLabel.textContent = "Layout Side";
-      this.leftHandedBtn = document.createElement("button");
-      this.leftHandedBtn.className = "chomp-cust-btn";
-      this.leftHandedBtn.style.flex = "0 0 auto";
-      this.leftHandedBtn.style.padding = "6px 12px";
-      this.leftHandedBtn.addEventListener("click", () => {
-        this.prefs.leftHanded = !this.prefs.leftHanded;
-        this.applyPrefs();
-        this.emitPrefs();
-      });
-      lhRow.append(lhLabel, this.leftHandedBtn);
-      const joyRow = document.createElement("div");
-      joyRow.className = "chomp-cust-row";
-      const joyLbl = document.createElement("span");
-      joyLbl.textContent = "Stick Size";
-      this.joyScaleInput = document.createElement("input");
-      this.joyScaleInput.type = "range";
-      this.joyScaleInput.min = "0.7";
-      this.joyScaleInput.max = "1.5";
-      this.joyScaleInput.step = "0.05";
-      this.joyScaleVal = document.createElement("span");
-      this.joyScaleInput.addEventListener("input", () => {
-        this.prefs.joyScale = Number(this.joyScaleInput.value);
-        this.applyPrefs();
-        this.emitPrefs();
-      });
-      joyRow.append(joyLbl, this.joyScaleInput, this.joyScaleVal);
-      const abRow = document.createElement("div");
-      abRow.className = "chomp-cust-row";
-      const abLbl = document.createElement("span");
-      abLbl.textContent = "Dash Size";
-      this.abScaleInput = document.createElement("input");
-      this.abScaleInput.type = "range";
-      this.abScaleInput.min = "0.7";
-      this.abScaleInput.max = "1.5";
-      this.abScaleInput.step = "0.05";
-      this.abScaleVal = document.createElement("span");
-      this.abScaleInput.addEventListener("input", () => {
-        this.prefs.abScale = Number(this.abScaleInput.value);
-        this.applyPrefs();
-        this.emitPrefs();
-      });
-      abRow.append(abLbl, this.abScaleInput, this.abScaleVal);
-      const actions = document.createElement("div");
-      actions.className = "chomp-cust-actions";
-      const resetBtn = document.createElement("button");
-      resetBtn.className = "chomp-cust-btn warn";
-      resetBtn.textContent = "RESET";
-      resetBtn.addEventListener("click", () => {
-        this.prefs = { ...DEFAULT_TOUCH_PREFS };
-        this.applyPrefs();
-        this.emitPrefs();
-      });
-      const doneBtn = document.createElement("button");
-      doneBtn.className = "chomp-cust-btn primary";
-      doneBtn.textContent = "DONE";
-      doneBtn.addEventListener("click", () => {
-        this.closeCustomizer();
-      });
-      actions.append(resetBtn, doneBtn);
-      panel.append(title, sub, lhRow, joyRow, abRow, actions);
-      return panel;
-    }
-    setPrefs(partial) {
-      if (!partial) return;
-      this.prefs = {
-        leftHanded: partial.leftHanded ?? this.prefs.leftHanded,
-        joyScale: clamp(partial.joyScale ?? this.prefs.joyScale, 0.7, 1.5),
-        joyPosX: clamp(partial.joyPosX ?? this.prefs.joyPosX, -180, 180),
-        joyPosY: clamp(partial.joyPosY ?? this.prefs.joyPosY, -180, 180),
-        abScale: clamp(partial.abScale ?? this.prefs.abScale, 0.7, 1.5),
-        abPosX: clamp(partial.abPosX ?? this.prefs.abPosX, -180, 180),
-        abPosY: clamp(partial.abPosY ?? this.prefs.abPosY, -180, 180)
-      };
-      if (this.stickBase) {
-        this.applyPrefs();
-      }
-    }
-    applyPrefs() {
-      this.root.classList.toggle("left-handed", this.prefs.leftHanded);
-      this.stickBase.style.transform = `translate(${this.prefs.joyPosX}px, ${this.prefs.joyPosY}px) scale(${this.prefs.joyScale})`;
-      this.dashBtn.style.transform = `translate(${this.prefs.abPosX}px, ${this.prefs.abPosY}px) scale(${this.prefs.abScale})`;
-      if (this.leftHandedBtn) {
-        this.leftHandedBtn.textContent = this.prefs.leftHanded ? "Left-Handed" : "Right-Handed";
-        this.joyScaleInput.value = String(this.prefs.joyScale);
-        this.joyScaleVal.textContent = `${this.prefs.joyScale.toFixed(2)}x`;
-        this.abScaleInput.value = String(this.prefs.abScale);
-        this.abScaleVal.textContent = `${this.prefs.abScale.toFixed(2)}x`;
-      }
-    }
-    emitPrefs() {
-      this.callbacks.onPrefsChange?.({ ...this.prefs });
-    }
-    openCustomizer() {
-      this.customizing = true;
-      this.applyPrefs();
-      this.root.classList.add("customizing");
-    }
-    closeCustomizer() {
-      this.customizing = false;
-      this.dragTarget = null;
-      this.dragPointerId = null;
-      this.root.classList.remove("customizing");
-      this.refreshVisibility();
-    }
-    isCustomizerOpen() {
-      return this.customizing;
     }
     bindEvents() {
       const getMaxRadius = () => {
@@ -18521,9 +18334,6 @@
       this.styleEl.remove();
     }
   };
-  function clamp(v, min, max) {
-    return Math.max(min, Math.min(max, v));
-  }
 
   // src/scenes/ReefScene.ts
   var ReefScene = class _ReefScene extends import_phaser7.default.Scene {
@@ -18554,10 +18364,6 @@
     shipwreckProps = [];
     sunRaysGfx;
     ambientBubbles = [];
-    isMobileDevice = false;
-    envGfxAccum = 1;
-    playerFxAccum = 1;
-    activeBurstBubbles = 0;
     // Player state
     player;
     playerEvoFx;
@@ -18948,10 +18754,6 @@
             this.saveRecords();
             this.settingsOverlay?.updateSave(this.saveData);
             return muted;
-          },
-          onOpenTouchCustomizer: () => {
-            this.audio.playClick();
-            this.touchControls?.openCustomizer();
           }
         },
         this.audio.isMuted()
@@ -19413,11 +19215,6 @@
     isAnyModalOpen() {
       return Boolean(
         this.cutscene?.isOpen() || this.shop?.isOpen() || this.fishDex?.isOpen() || this.evolution?.isOpen() || this.guide?.isOpen() || this.dailyOverlay?.isOpen() || this.settingsOverlay?.isOpen() || this.touchControls?.isEditing()
-      );
-    }
-    isAnyModalOpen() {
-      return Boolean(
-        this.cutscene?.isOpen() || this.shop?.isOpen() || this.fishDex?.isOpen() || this.evolution?.isOpen() || this.guide?.isOpen() || this.dailyOverlay?.isOpen()
       );
     }
     setupInput() {
@@ -19924,62 +19721,6 @@
       this.hud.preloadAllMapBackgrounds();
       this.hud.setScreen("map", this.saveData);
       this.applyGameplayCameraZoom();
-      this.syncWindowState();
-    }
-    startDailyChallenge(daily) {
-      const cfg = daily ?? getDailyChallenge();
-      this.gameMode = "daily";
-      this.activeDaily = cfg;
-      this.endlessWave = 1;
-      this.endlessWaveKills = 0;
-      this.endlessWaveTarget = 13;
-      this.startModeRun(cfg.level, false, true);
-      this.audio.playDailyStart();
-    }
-    startEndlessSurvival() {
-      this.gameMode = "endless";
-      this.activeDaily = null;
-      this.endlessWave = 1;
-      this.endlessWaveKills = 0;
-      const waveCfg = getEndlessWaveConfig(1);
-      this.endlessWaveTarget = waveCfg.fishQuota;
-      this.startModeRun(buildEndlessLevelConfig(1), false, true);
-      this.audio.playWaveStart(1);
-    }
-    advanceEndlessWave() {
-      const prevWaveCfg = getEndlessWaveConfig(this.endlessWave);
-      const pearlReward = prevWaveCfg.pearlBonus;
-      this.saveData.pearls += pearlReward;
-      this.levelPearlsEarned += pearlReward;
-      this.endlessWave += 1;
-      this.endlessWaveKills = 0;
-      const nextWaveCfg = getEndlessWaveConfig(this.endlessWave);
-      this.endlessWaveTarget = nextWaveCfg.fishQuota;
-      const maxLives = MAX_LIVES + this.evoBonuses.bonusMaxLives;
-      if (this.endlessWave % 3 === 1 && this.lives < maxLives) {
-        this.lives = Math.min(maxLives, this.lives + 1);
-        this.spawnScorePopup(this.player.x, this.player.y - 64, "+1 HEART!", "#FF6B9D", 26);
-      }
-      this.currentLevel = buildEndlessLevelConfig(this.endlessWave);
-      this.difficultyProfile = getDifficultyProfile(this.currentLevel, "endless", this.endlessWave);
-      this.applyBiomeTheme(this.currentLevel);
-      this.whirlpoolSpawnTimer = this.currentLevel.whirlpoolInterval > 0 ? Math.min(this.whirlpoolSpawnTimer, 5.5) : 9999;
-      this.subSpawnTimer = this.currentLevel.subInterval > 0 ? Math.min(this.subSpawnTimer, 6.5) : 9999;
-      this.audio.playWaveStart(this.endlessWave);
-      this.spawnBubbleBurst(this.player.x, this.player.y, 18, 16769095);
-      this.hud.showBanner(
-        `WAVE ${this.endlessWave}: ${nextWaveCfg.title.toUpperCase()}! (+${pearlReward} PEARLS)`,
-        nextWaveCfg.isBossWave ? "#FF5C8A" : "#FF9E3D"
-      );
-      this.spawnSpeechBubble(this.player, `Wave ${this.endlessWave}!`, true, 1.35);
-      if (nextWaveCfg.isBossWave && nextWaveCfg.boss) {
-        this.bossDefeated = false;
-        this.startBossFight(nextWaveCfg.boss);
-      }
-      if (this.endlessWave > (this.saveData.endlessBestWave ?? 0)) {
-        this.saveData.endlessBestWave = this.endlessWave;
-        this.saveRecords();
-      }
       this.syncWindowState();
     }
     startDailyChallenge(daily) {
@@ -24433,14 +24174,9 @@
       });
     }
     spawnBubbleBurst(x, y, count, tintHex) {
-      const maxActive = this.isMobileDevice ? 24 : 64;
-      if (this.activeBurstBubbles >= maxActive) return;
-      const actualCount = this.isMobileDevice ? Math.max(2, Math.ceil(count * 0.45)) : count;
-      const toSpawn = Math.min(actualCount, maxActive - this.activeBurstBubbles);
-      for (let i = 0; i < toSpawn; i++) {
+      for (let i = 0; i < count; i++) {
         const a = Math.random() * Math.PI * 2;
         const dist = import_phaser7.default.Math.Between(28, 92);
-        this.activeBurstBubbles++;
         const b = this.add.image(x, y, "fx_bubble").setScale(import_phaser7.default.Math.FloatBetween(0.28, 0.58)).setTint(tintHex).setDepth(138);
         this.tweens.add({
           targets: b,
@@ -24450,10 +24186,7 @@
           scale: 0.1,
           duration: import_phaser7.default.Math.Between(360, 620),
           ease: "Quad.easeOut",
-          onComplete: () => {
-            this.activeBurstBubbles = Math.max(0, this.activeBurstBubbles - 1);
-            b.destroy();
-          }
+          onComplete: () => b.destroy()
         });
       }
     }

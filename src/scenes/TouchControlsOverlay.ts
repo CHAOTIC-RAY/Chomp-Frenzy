@@ -1,26 +1,16 @@
-export interface TouchControlPrefs {
-  leftHanded: boolean;
-  joyScale: number;
-  joyPosX: number;
-  joyPosY: number;
-  abScale: number;
-  abPosX: number;
-  abPosY: number;
-}
-
-export const DEFAULT_TOUCH_PREFS: TouchControlPrefs = {
-  leftHanded: false,
-  joyScale: 1.0,
-  joyPosX: 0,
-  joyPosY: 0,
-  abScale: 1.0,
-  abPosX: 0,
-  abPosY: 0,
-};
+import { DEFAULT_SETTINGS } from '../platform';
+import { PlayerSettings } from '../types';
 
 export interface TouchControlsCallbacks {
   onDash: () => void;
-  onPrefsChange?: (prefs: TouchControlPrefs) => void;
+  onUnlockAudio?: () => void;
+}
+
+export interface TouchPositionPatch {
+  joystickX: number | null;
+  joystickY: number | null;
+  dashX: number | null;
+  dashY: number | null;
 }
 
 export class TouchControlsOverlay {
@@ -28,36 +18,31 @@ export class TouchControlsOverlay {
   private styleEl: HTMLStyleElement;
   private stickBase: HTMLDivElement;
   private stickKnob: HTMLDivElement;
+  private stickTag: HTMLDivElement;
   private dashBtn: HTMLButtonElement;
-  private customizerPanel: HTMLDivElement;
+  private dashTag: HTMLDivElement;
+  private editToolbar: HTMLDivElement;
   private callbacks: TouchControlsCallbacks;
 
-  private prefs: TouchControlPrefs = { ...DEFAULT_TOUCH_PREFS };
   private activePointerId: number | null = null;
-  private dragTarget: 'joy' | 'ab' | null = null;
-  private dragPointerId: number | null = null;
-  private dragStartX = 0;
-  private dragStartY = 0;
-  private dragOrigX = 0;
-  private dragOrigY = 0;
-
   private originX = 0;
   private originY = 0;
   private vecX = 0;
   private vecY = 0;
   private playing = false;
-  private customizing = false;
   private forceVisible: boolean | null = null;
 
-  private leftHandedBtn!: HTMLButtonElement;
-  private joyScaleInput!: HTMLInputElement;
-  private joyScaleVal!: HTMLSpanElement;
-  private abScaleInput!: HTMLInputElement;
-  private abScaleVal!: HTMLSpanElement;
+  private settings: PlayerSettings = { ...DEFAULT_SETTINGS };
+  private editMode = false;
+  private dragTarget: 'stick' | 'dash' | null = null;
+  private dragPointerId: number | null = null;
+  private dragOffsetX = 0;
+  private dragOffsetY = 0;
+  private onEditChange: ((patch: TouchPositionPatch) => void) | null = null;
+  private onEditDone: (() => void) | null = null;
 
-  constructor(callbacks: TouchControlsCallbacks, initialPrefs?: Partial<TouchControlPrefs>) {
+  constructor(callbacks: TouchControlsCallbacks) {
     this.callbacks = callbacks;
-    this.setPrefs(initialPrefs);
 
     this.styleEl = document.createElement('style');
     this.styleEl.textContent = `
@@ -68,18 +53,63 @@ export class TouchControlsOverlay {
         pointer-events: none;
         display: none;
         user-select: none;
-        -webkit-user-select: none;
-        -webkit-touch-callout: none;
         touch-action: none;
       }
       .chomp-touch-layer.visible {
         display: block;
       }
-      .chomp-touch-layer.customizing {
+      .chomp-touch-layer.editing {
         display: block;
-        background: rgba(5, 22, 42, 0.56);
+        z-index: 940;
         pointer-events: auto;
-        z-index: 750;
+        background: rgba(4, 22, 42, 0.72);
+      }
+      .chomp-edit-toolbar {
+        position: fixed;
+        top: max(14px, env(safe-area-inset-top, 14px));
+        left: 50%;
+        transform: translateX(-50%);
+        display: none;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+        justify-content: center;
+        width: min(94vw, 520px);
+        padding: 10px 14px;
+        background: linear-gradient(180deg, #9a6032 0%, #6f3f1d 100%);
+        border: 4px solid #2e1608;
+        border-radius: 16px;
+        box-shadow: 0 6px 0 #200e04;
+        pointer-events: auto;
+        z-index: 950;
+      }
+      .chomp-touch-layer.editing .chomp-edit-toolbar {
+        display: flex;
+      }
+      .chomp-edit-title {
+        font-family: 'LilitaOne', sans-serif;
+        font-size: 16px;
+        color: #FFE66B;
+        text-shadow: 0 2px 0 #2e1608;
+        text-align: center;
+        flex: 1 1 180px;
+      }
+      .chomp-edit-btn {
+        font-family: 'LilitaOne', sans-serif;
+        font-size: 15px;
+        color: #fff;
+        border: 3px solid #2e1608;
+        border-radius: 10px;
+        padding: 7px 14px;
+        cursor: pointer;
+        box-shadow: 0 3px 0 #2e1608;
+        text-shadow: 0 1.5px 0 #2e1608;
+      }
+      .chomp-edit-btn.reset {
+        background: linear-gradient(180deg, #3ba8e6 0%, #1b6394 100%);
+      }
+      .chomp-edit-btn.done {
+        background: linear-gradient(180deg, #42e070 0%, #1da849 100%);
       }
       .chomp-joy-base {
         position: fixed;
@@ -97,7 +127,11 @@ export class TouchControlsOverlay {
         align-items: center;
         justify-content: center;
         transform-origin: center center;
-        will-change: transform;
+      }
+      .chomp-touch-layer.editing .chomp-joy-base {
+        cursor: grab;
+        border: 4px dashed #FFE65C;
+        box-shadow: 0 0 0 4px rgba(255, 230, 92, 0.28), 0 8px 20px rgba(0, 0, 0, 0.5);
       }
       .chomp-joy-knob {
         width: 52px;
@@ -108,7 +142,6 @@ export class TouchControlsOverlay {
         box-shadow: 0 4px 0 #0B2340;
         transform: translate(0px, 0px);
         pointer-events: none;
-        will-change: transform;
       }
       .chomp-dash-btn {
         position: fixed;
@@ -128,87 +161,33 @@ export class TouchControlsOverlay {
         touch-action: none;
         cursor: pointer;
         transform-origin: center center;
-        will-change: transform;
       }
-      .chomp-touch-layer.left-handed .chomp-joy-base {
-        left: auto;
-        right: max(18px, env(safe-area-inset-right, 18px));
-      }
-      .chomp-touch-layer.left-handed .chomp-dash-btn {
-        right: auto;
-        left: max(20px, env(safe-area-inset-left, 20px));
-      }
-      .chomp-touch-layer.customizing .chomp-joy-base,
-      .chomp-touch-layer.customizing .chomp-dash-btn {
-        outline: 3px dashed #FFE047;
-        outline-offset: 4px;
+      .chomp-touch-layer.editing .chomp-dash-btn {
         cursor: grab;
+        border: 4px dashed #FFE65C;
+        box-shadow: 0 0 0 4px rgba(255, 230, 92, 0.28), 0 6px 0 #0B2340;
       }
-      .chomp-customizer-panel {
-        position: fixed;
-        left: 50%;
-        top: 18px;
-        transform: translateX(-50%);
-        width: min(360px, calc(100vw - 24px));
-        background: rgba(9, 34, 62, 0.95);
-        border: 3.5px solid #2b83bd;
-        border-radius: 18px;
-        padding: 14px 16px;
-        color: #FFFFFF;
-        font-family: 'VarelaRound', sans-serif;
-        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+      .chomp-dash-btn:active {
+        filter: brightness(1.06);
+      }
+      .chomp-drag-tag {
         display: none;
-        pointer-events: auto;
-      }
-      .chomp-touch-layer.customizing .chomp-customizer-panel {
-        display: block;
-      }
-      .chomp-cust-title {
+        position: absolute;
+        top: -28px;
+        left: 50%;
+        transform: translateX(-50%);
+        white-space: nowrap;
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: #FFE65C;
+        color: #0B2340;
+        border: 2px solid #0B2340;
         font-family: 'LilitaOne', sans-serif;
-        font-size: 20px;
-        color: #FFE047;
-        text-align: center;
-        margin-bottom: 4px;
-      }
-      .chomp-cust-sub {
         font-size: 12px;
-        color: #9BF9FF;
-        text-align: center;
-        margin-bottom: 10px;
+        pointer-events: none;
       }
-      .chomp-cust-row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
-        margin: 8px 0;
-        font-size: 13px;
-      }
-      .chomp-cust-row input[type="range"] {
-        flex: 1;
-        accent-color: #4EE1FF;
-      }
-      .chomp-cust-actions {
-        display: flex;
-        gap: 8px;
-        margin-top: 12px;
-      }
-      .chomp-cust-btn {
-        flex: 1;
-        border: 2.5px solid #0B2340;
-        border-radius: 12px;
-        padding: 8px 10px;
-        font-family: 'LilitaOne', sans-serif;
-        font-size: 14px;
-        color: #FFFFFF;
-        cursor: pointer;
-        background: #1b6394;
-      }
-      .chomp-cust-btn.primary {
-        background: #22b855;
-      }
-      .chomp-cust-btn.warn {
-        background: #d9534f;
+      .chomp-touch-layer.editing .chomp-drag-tag {
+        display: block;
       }
       @media (max-height: 500px) {
         .chomp-joy-base {
@@ -216,10 +195,6 @@ export class TouchControlsOverlay {
           bottom: max(12px, env(safe-area-inset-bottom, 12px));
           width: 96px;
           height: 96px;
-        }
-        .chomp-touch-layer.left-handed .chomp-joy-base {
-          left: auto;
-          right: max(14px, env(safe-area-inset-right, 14px));
         }
         .chomp-joy-knob {
           width: 44px;
@@ -232,10 +207,6 @@ export class TouchControlsOverlay {
           height: 74px;
           font-size: 18px;
         }
-        .chomp-touch-layer.left-handed .chomp-dash-btn {
-          right: auto;
-          left: max(16px, env(safe-area-inset-left, 16px));
-        }
       }
       @media (max-width: 420px) and (orientation: portrait) {
         .chomp-joy-base {
@@ -243,10 +214,6 @@ export class TouchControlsOverlay {
           bottom: max(18px, env(safe-area-inset-bottom, 18px));
           width: 108px;
           height: 108px;
-        }
-        .chomp-touch-layer.left-handed .chomp-joy-base {
-          left: auto;
-          right: max(14px, env(safe-area-inset-right, 14px));
         }
         .chomp-joy-knob {
           width: 48px;
@@ -259,10 +226,6 @@ export class TouchControlsOverlay {
           height: 82px;
           font-size: 19px;
         }
-        .chomp-touch-layer.left-handed .chomp-dash-btn {
-          right: auto;
-          left: max(16px, env(safe-area-inset-left, 16px));
-        }
       }
     `;
     document.head.appendChild(this.styleEl);
@@ -270,158 +233,64 @@ export class TouchControlsOverlay {
     this.root = document.createElement('div');
     this.root.className = 'chomp-touch-layer';
 
+    this.editToolbar = document.createElement('div');
+    this.editToolbar.className = 'chomp-edit-toolbar';
+    const editTitle = document.createElement('div');
+    editTitle.className = 'chomp-edit-title';
+    editTitle.textContent = 'DRAG JOYSTICK & DASH ANYWHERE';
+    const resetBtn = document.createElement('button');
+    resetBtn.type = 'button';
+    resetBtn.className = 'chomp-edit-btn reset';
+    resetBtn.textContent = 'RESET';
+    const doneBtn = document.createElement('button');
+    doneBtn.type = 'button';
+    doneBtn.className = 'chomp-edit-btn done';
+    doneBtn.textContent = 'SAVE & DONE';
+    this.editToolbar.append(editTitle, resetBtn, doneBtn);
+
+    resetBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.settings.joystickX = null;
+      this.settings.joystickY = null;
+      this.settings.dashX = null;
+      this.settings.dashY = null;
+      this.applyPositionStyles();
+      this.onEditChange?.({
+        joystickX: null,
+        joystickY: null,
+        dashX: null,
+        dashY: null,
+      });
+    });
+
+    doneBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.exitEditMode();
+    });
+
     this.stickBase = document.createElement('div');
     this.stickBase.className = 'chomp-joy-base';
     this.stickKnob = document.createElement('div');
     this.stickKnob.className = 'chomp-joy-knob';
-    this.stickBase.appendChild(this.stickKnob);
+    this.stickTag = document.createElement('div');
+    this.stickTag.className = 'chomp-drag-tag';
+    this.stickTag.textContent = 'DRAG JOYSTICK';
+    this.stickBase.append(this.stickKnob, this.stickTag);
 
     this.dashBtn = document.createElement('button');
+    this.dashBtn.type = 'button';
     this.dashBtn.className = 'chomp-dash-btn';
     this.dashBtn.textContent = 'DASH!';
+    this.dashTag = document.createElement('div');
+    this.dashTag.className = 'chomp-drag-tag';
+    this.dashTag.textContent = 'DRAG DASH';
+    this.dashBtn.appendChild(this.dashTag);
 
-    this.customizerPanel = this.buildCustomizerPanel();
-
-    this.root.append(this.customizerPanel, this.stickBase, this.dashBtn);
+    this.root.append(this.editToolbar, this.stickBase, this.dashBtn);
     document.body.appendChild(this.root);
 
-    this.applyPrefs();
     this.bindEvents();
-  }
-
-  private buildCustomizerPanel(): HTMLDivElement {
-    const panel = document.createElement('div');
-    panel.className = 'chomp-customizer-panel';
-    panel.addEventListener('pointerdown', (e) => e.stopPropagation());
-
-    const title = document.createElement('div');
-    title.className = 'chomp-cust-title';
-    title.textContent = 'TOUCH CONTROLS';
-
-    const sub = document.createElement('div');
-    sub.className = 'chomp-cust-sub';
-    sub.textContent = 'Drag the stick or DASH! button to reposition';
-
-    const lhRow = document.createElement('div');
-    lhRow.className = 'chomp-cust-row';
-    const lhLabel = document.createElement('span');
-    lhLabel.textContent = 'Layout Side';
-    this.leftHandedBtn = document.createElement('button');
-    this.leftHandedBtn.className = 'chomp-cust-btn';
-    this.leftHandedBtn.style.flex = '0 0 auto';
-    this.leftHandedBtn.style.padding = '6px 12px';
-    this.leftHandedBtn.addEventListener('click', () => {
-      this.prefs.leftHanded = !this.prefs.leftHanded;
-      this.applyPrefs();
-      this.emitPrefs();
-    });
-    lhRow.append(lhLabel, this.leftHandedBtn);
-
-    const joyRow = document.createElement('div');
-    joyRow.className = 'chomp-cust-row';
-    const joyLbl = document.createElement('span');
-    joyLbl.textContent = 'Stick Size';
-    this.joyScaleInput = document.createElement('input');
-    this.joyScaleInput.type = 'range';
-    this.joyScaleInput.min = '0.7';
-    this.joyScaleInput.max = '1.5';
-    this.joyScaleInput.step = '0.05';
-    this.joyScaleVal = document.createElement('span');
-    this.joyScaleInput.addEventListener('input', () => {
-      this.prefs.joyScale = Number(this.joyScaleInput.value);
-      this.applyPrefs();
-      this.emitPrefs();
-    });
-    joyRow.append(joyLbl, this.joyScaleInput, this.joyScaleVal);
-
-    const abRow = document.createElement('div');
-    abRow.className = 'chomp-cust-row';
-    const abLbl = document.createElement('span');
-    abLbl.textContent = 'Dash Size';
-    this.abScaleInput = document.createElement('input');
-    this.abScaleInput.type = 'range';
-    this.abScaleInput.min = '0.7';
-    this.abScaleInput.max = '1.5';
-    this.abScaleInput.step = '0.05';
-    this.abScaleVal = document.createElement('span');
-    this.abScaleInput.addEventListener('input', () => {
-      this.prefs.abScale = Number(this.abScaleInput.value);
-      this.applyPrefs();
-      this.emitPrefs();
-    });
-    abRow.append(abLbl, this.abScaleInput, this.abScaleVal);
-
-    const actions = document.createElement('div');
-    actions.className = 'chomp-cust-actions';
-    const resetBtn = document.createElement('button');
-    resetBtn.className = 'chomp-cust-btn warn';
-    resetBtn.textContent = 'RESET';
-    resetBtn.addEventListener('click', () => {
-      this.prefs = { ...DEFAULT_TOUCH_PREFS };
-      this.applyPrefs();
-      this.emitPrefs();
-    });
-    const doneBtn = document.createElement('button');
-    doneBtn.className = 'chomp-cust-btn primary';
-    doneBtn.textContent = 'DONE';
-    doneBtn.addEventListener('click', () => {
-      this.closeCustomizer();
-    });
-    actions.append(resetBtn, doneBtn);
-
-    panel.append(title, sub, lhRow, joyRow, abRow, actions);
-    return panel;
-  }
-
-  public setPrefs(partial?: Partial<TouchControlPrefs>): void {
-    if (!partial) return;
-    this.prefs = {
-      leftHanded: partial.leftHanded ?? this.prefs.leftHanded,
-      joyScale: clamp(partial.joyScale ?? this.prefs.joyScale, 0.7, 1.5),
-      joyPosX: clamp(partial.joyPosX ?? this.prefs.joyPosX, -180, 180),
-      joyPosY: clamp(partial.joyPosY ?? this.prefs.joyPosY, -180, 180),
-      abScale: clamp(partial.abScale ?? this.prefs.abScale, 0.7, 1.5),
-      abPosX: clamp(partial.abPosX ?? this.prefs.abPosX, -180, 180),
-      abPosY: clamp(partial.abPosY ?? this.prefs.abPosY, -180, 180),
-    };
-    if (this.stickBase) {
-      this.applyPrefs();
-    }
-  }
-
-  private applyPrefs(): void {
-    this.root.classList.toggle('left-handed', this.prefs.leftHanded);
-    this.stickBase.style.transform = `translate(${this.prefs.joyPosX}px, ${this.prefs.joyPosY}px) scale(${this.prefs.joyScale})`;
-    this.dashBtn.style.transform = `translate(${this.prefs.abPosX}px, ${this.prefs.abPosY}px) scale(${this.prefs.abScale})`;
-    if (this.leftHandedBtn) {
-      this.leftHandedBtn.textContent = this.prefs.leftHanded ? 'Left-Handed' : 'Right-Handed';
-      this.joyScaleInput.value = String(this.prefs.joyScale);
-      this.joyScaleVal.textContent = `${this.prefs.joyScale.toFixed(2)}x`;
-      this.abScaleInput.value = String(this.prefs.abScale);
-      this.abScaleVal.textContent = `${this.prefs.abScale.toFixed(2)}x`;
-    }
-  }
-
-  private emitPrefs(): void {
-    this.callbacks.onPrefsChange?.({ ...this.prefs });
-  }
-
-  public openCustomizer(): void {
-    this.customizing = true;
-    this.applyPrefs();
-    this.root.classList.add('customizing');
-  }
-
-  public closeCustomizer(): void {
-    this.customizing = false;
-    this.dragTarget = null;
-    this.dragPointerId = null;
-    this.root.classList.remove('customizing');
-    this.refreshVisibility();
-  }
-
-  public isCustomizerOpen(): boolean {
-    return this.customizing;
+    this.applyPositionStyles();
   }
 
   private bindEvents(): void {
@@ -430,19 +299,59 @@ export class TouchControlsOverlay {
       return Math.max(28, rect.width * 0.35);
     };
 
+    const startDrag = (target: 'stick' | 'dash', el: HTMLElement, e: PointerEvent) => {
+      this.dragTarget = target;
+      this.dragPointerId = e.pointerId;
+      el.setPointerCapture?.(e.pointerId);
+      const rect = el.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      this.dragOffsetX = e.clientX - cx;
+      this.dragOffsetY = e.clientY - cy;
+    };
+
+    const moveDrag = (e: PointerEvent) => {
+      if (!this.editMode || this.dragTarget === null || e.pointerId !== this.dragPointerId) return;
+      e.stopPropagation();
+      e.preventDefault();
+      const vw = Math.max(320, window.innerWidth);
+      const vh = Math.max(240, window.innerHeight);
+      const cx = e.clientX - this.dragOffsetX;
+      const cy = e.clientY - this.dragOffsetY;
+      const nx = Math.max(0.08, Math.min(0.92, cx / vw));
+      const ny = Math.max(0.14, Math.min(0.92, cy / vh));
+      if (this.dragTarget === 'stick') {
+        this.settings.joystickX = nx;
+        this.settings.joystickY = ny;
+      } else {
+        this.settings.dashX = nx;
+        this.settings.dashY = ny;
+      }
+      this.applyPositionStyles();
+    };
+
+    const endDrag = (e: PointerEvent) => {
+      if (e.pointerId !== this.dragPointerId) return;
+      if (this.dragTarget !== null) {
+        this.onEditChange?.({
+          joystickX: this.settings.joystickX,
+          joystickY: this.settings.joystickY,
+          dashX: this.settings.dashX,
+          dashY: this.settings.dashY,
+        });
+      }
+      this.dragTarget = null;
+      this.dragPointerId = null;
+    };
+
     this.stickBase.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
       e.preventDefault();
-      if (this.customizing) {
-        this.dragTarget = 'joy';
-        this.dragPointerId = e.pointerId;
-        this.dragStartX = e.clientX;
-        this.dragStartY = e.clientY;
-        this.dragOrigX = this.prefs.joyPosX;
-        this.dragOrigY = this.prefs.joyPosY;
-        this.stickBase.setPointerCapture?.(e.pointerId);
+      if (this.editMode) {
+        startDrag('stick', this.stickBase, e);
         return;
       }
+      this.callbacks.onUnlockAudio?.();
       if (this.activePointerId !== null) return;
       this.activePointerId = e.pointerId;
       this.stickBase.setPointerCapture?.(e.pointerId);
@@ -453,12 +362,8 @@ export class TouchControlsOverlay {
     });
 
     this.stickBase.addEventListener('pointermove', (e) => {
-      if (this.customizing && this.dragTarget === 'joy' && e.pointerId === this.dragPointerId) {
-        e.stopPropagation();
-        e.preventDefault();
-        this.prefs.joyPosX = Math.round(clamp(this.dragOrigX + (e.clientX - this.dragStartX), -180, 180));
-        this.prefs.joyPosY = Math.round(clamp(this.dragOrigY + (e.clientY - this.dragStartY), -180, 180));
-        this.applyPrefs();
+      if (this.editMode) {
+        moveDrag(e);
         return;
       }
       if (e.pointerId !== this.activePointerId) return;
@@ -468,10 +373,8 @@ export class TouchControlsOverlay {
     });
 
     const releaseStick = (e: PointerEvent) => {
-      if (this.customizing && this.dragTarget === 'joy' && e.pointerId === this.dragPointerId) {
-        this.dragTarget = null;
-        this.dragPointerId = null;
-        this.emitPrefs();
+      if (this.editMode) {
+        endDrag(e);
         return;
       }
       if (e.pointerId !== this.activePointerId) return;
@@ -488,38 +391,23 @@ export class TouchControlsOverlay {
     this.dashBtn.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
       e.preventDefault();
-      if (this.customizing) {
-        this.dragTarget = 'ab';
-        this.dragPointerId = e.pointerId;
-        this.dragStartX = e.clientX;
-        this.dragStartY = e.clientY;
-        this.dragOrigX = this.prefs.abPosX;
-        this.dragOrigY = this.prefs.abPosY;
-        this.dashBtn.setPointerCapture?.(e.pointerId);
+      if (this.editMode) {
+        startDrag('dash', this.dashBtn, e);
         return;
       }
+      this.callbacks.onUnlockAudio?.();
       this.callbacks.onDash();
     });
 
     this.dashBtn.addEventListener('pointermove', (e) => {
-      if (this.customizing && this.dragTarget === 'ab' && e.pointerId === this.dragPointerId) {
-        e.stopPropagation();
-        e.preventDefault();
-        this.prefs.abPosX = Math.round(clamp(this.dragOrigX + (e.clientX - this.dragStartX), -180, 180));
-        this.prefs.abPosY = Math.round(clamp(this.dragOrigY + (e.clientY - this.dragStartY), -180, 180));
-        this.applyPrefs();
-      }
+      if (this.editMode) moveDrag(e);
     });
-
-    const releaseDash = (e: PointerEvent) => {
-      if (this.customizing && this.dragTarget === 'ab' && e.pointerId === this.dragPointerId) {
-        this.dragTarget = null;
-        this.dragPointerId = null;
-        this.emitPrefs();
-      }
-    };
-    this.dashBtn.addEventListener('pointerup', releaseDash);
-    this.dashBtn.addEventListener('pointercancel', releaseDash);
+    this.dashBtn.addEventListener('pointerup', (e) => {
+      if (this.editMode) endDrag(e);
+    });
+    this.dashBtn.addEventListener('pointercancel', (e) => {
+      if (this.editMode) endDrag(e);
+    });
   }
 
   private updateStick(clientX: number, clientY: number, maxRadius: number): void {
@@ -536,7 +424,81 @@ export class TouchControlsOverlay {
   }
 
   public getVector(): { x: number; y: number } {
+    if (this.editMode) return { x: 0, y: 0 };
     return { x: this.vecX, y: this.vecY };
+  }
+
+  public applySettings(settings: PlayerSettings): void {
+    this.settings = { ...settings };
+    this.applyPositionStyles();
+    this.refreshVisibility();
+  }
+
+  private applyPositionStyles(): void {
+    const scale = this.settings.controlsScale || 1;
+    if (this.settings.joystickX !== null && this.settings.joystickY !== null) {
+      this.stickBase.style.left = `${(this.settings.joystickX * 100).toFixed(2)}%`;
+      this.stickBase.style.top = `${(this.settings.joystickY * 100).toFixed(2)}%`;
+      this.stickBase.style.bottom = 'auto';
+      this.stickBase.style.right = 'auto';
+      this.stickBase.style.transformOrigin = 'center center';
+      this.stickBase.style.transform = `translate(-50%, -50%) scale(${scale})`;
+    } else {
+      this.stickBase.style.left = '';
+      this.stickBase.style.top = '';
+      this.stickBase.style.bottom = '';
+      this.stickBase.style.right = '';
+      this.stickBase.style.transformOrigin = 'bottom left';
+      this.stickBase.style.transform = `scale(${scale})`;
+    }
+
+    if (this.settings.dashX !== null && this.settings.dashY !== null) {
+      this.dashBtn.style.left = `${(this.settings.dashX * 100).toFixed(2)}%`;
+      this.dashBtn.style.top = `${(this.settings.dashY * 100).toFixed(2)}%`;
+      this.dashBtn.style.right = 'auto';
+      this.dashBtn.style.bottom = 'auto';
+      this.dashBtn.style.transformOrigin = 'center center';
+      this.dashBtn.style.transform = `translate(-50%, -50%) scale(${scale})`;
+    } else {
+      this.dashBtn.style.left = '';
+      this.dashBtn.style.top = '';
+      this.dashBtn.style.right = '';
+      this.dashBtn.style.bottom = '';
+      this.dashBtn.style.transformOrigin = 'bottom right';
+      this.dashBtn.style.transform = `scale(${scale})`;
+    }
+  }
+
+  public enterEditMode(
+    onChange: (patch: TouchPositionPatch) => void,
+    onDone: () => void
+  ): void {
+    this.editMode = true;
+    this.onEditChange = onChange;
+    this.onEditDone = onDone;
+    this.activePointerId = null;
+    this.vecX = 0;
+    this.vecY = 0;
+    this.stickKnob.style.transform = 'translate(0px, 0px)';
+    this.root.classList.add('editing');
+    this.refreshVisibility();
+  }
+
+  public exitEditMode(): void {
+    if (!this.editMode) return;
+    this.editMode = false;
+    this.dragTarget = null;
+    this.dragPointerId = null;
+    this.root.classList.remove('editing');
+    this.refreshVisibility();
+    const doneCb = this.onEditDone;
+    this.onEditChange = null;
+    this.onEditDone = null;
+    doneCb?.();
+  }
+
+  public isEditing(): boolean {
+    return this.editMode;
   }
 
   public setPlaying(isPlaying: boolean): void {
@@ -556,6 +518,11 @@ export class TouchControlsOverlay {
   }
 
   public refreshVisibility(): void {
+    if (this.editMode) {
+      this.root.classList.add('visible');
+      return;
+    }
+
     const isTouchOrPortrait =
       (typeof window !== 'undefined' &&
         (window.innerHeight > window.innerWidth ||
@@ -564,8 +531,16 @@ export class TouchControlsOverlay {
           window.matchMedia?.('(pointer: coarse)')?.matches)) ||
       false;
 
-    const shouldShow =
-      this.forceVisible !== null ? this.forceVisible && this.playing : this.playing && isTouchOrPortrait;
+    let shouldShow: boolean;
+    if (this.forceVisible !== null) {
+      shouldShow = this.forceVisible && this.playing;
+    } else if (this.settings.touchMode === 'always') {
+      shouldShow = this.playing;
+    } else if (this.settings.touchMode === 'off') {
+      shouldShow = false;
+    } else {
+      shouldShow = this.playing && isTouchOrPortrait;
+    }
     this.root.classList.toggle('visible', shouldShow);
   }
 
@@ -573,8 +548,4 @@ export class TouchControlsOverlay {
     this.root.remove();
     this.styleEl.remove();
   }
-}
-
-function clamp(v: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, v));
 }

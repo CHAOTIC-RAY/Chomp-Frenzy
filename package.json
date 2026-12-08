@@ -4,11 +4,17 @@
   "private": true,
   "description": "CHOMP! - Underwater survival and growth arcade game",
   "scripts": {
-    "build": "esbuild src/main.ts --bundle --format=iife --outfile=dist/bundle.js --external:phaser --define:global=window && echo 'Static build ready in project root (index.html, dist/bundle.js, assets/)'",
+    "dev": "npm run build && node server.js",
+    "build": "node build.mjs",
+    "start": "node server.js",
+    "lint": "node --check server.js && node --check build.mjs && node build.mjs",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
     "esbuild": "^0.25.0",
     "typescript": "^5.8.0"
+  },
+  "dependencies": {
+    "express": "^5.3.0"
   }
 }
