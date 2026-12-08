@@ -1,17 +1,26 @@
 import Phaser from 'phaser';
 import {
   FISH_SPECIES,
+  getBranchBonusParentLevelId,
+  getBranchBonusSpecsForMap,
   getComboTier,
   getLevelConfig,
   getLevelsForMap,
+  getPathDotIndex,
+  getPathDotLevelId,
+  getPathDotParentLevelId,
   getShopItem,
   getStoryMapConfig,
+  isBranchBonusLevelId,
+  isPathDotLevelId,
   MAX_LIVES,
+  PATH_DOT_LETTERS,
+  PATH_DOTS_PER_SEGMENT,
   POWERUP_INFO,
   SIZE_TIERS,
   STORY_MAPS,
 } from '../config';
-import { DEFAULT_SAVE } from '../platform';
+import { applyFishName, DEFAULT_SAVE, sanitizeFishName } from '../platform';
 import { FishKind, GameScreen, LevelConfig, PowerupType, SaveData } from '../types';
 
 export interface HudCallbacks {
@@ -19,11 +28,22 @@ export interface HudCallbacks {
   onOpenShop: () => void;
   onOpenFishDex: () => void;
   onOpenEvolution: () => void;
+  onOpenGuide: () => void;
+  onOpenDaily: () => void;
+  onStartEndless: () => void;
   onStartLevel: (levelId: number) => void;
   onBackToTitle: () => void;
   onNextLevel: () => void;
   onReplayLevel: () => void;
   onToggleMute: () => boolean;
+}
+
+interface MapPathDotUI {
+  levelId: number;
+  dotIndex: number;
+  container: Phaser.GameObjects.Container;
+  gfx: Phaser.GameObjects.Graphics;
+  starIcon: Phaser.GameObjects.Text;
 }
 
 interface MapNodeUI {
@@ -128,9 +148,12 @@ export class HudOverlay {
   private titleHeroSprite: Phaser.GameObjects.Image;
   private titleHighScore: Phaser.GameObjects.Text;
   private playBtn: Phaser.GameObjects.Container;
+  private titleDailyBtn: Phaser.GameObjects.Container;
+  private titleEndlessBtn: Phaser.GameObjects.Container;
   private titleEvolveBtn: Phaser.GameObjects.Container;
   private titleShopBtn: Phaser.GameObjects.Container;
   private titleFishDexBtn: Phaser.GameObjects.Container;
+  private titleGuideBtn: Phaser.GameObjects.Container;
 
   // =========================================================================
   // --- FULL-SCREEN INTERACTIVE 10-MAP REEF ADVENTURE MAP ---
@@ -157,9 +180,13 @@ export class HudOverlay {
   }[] = [];
   private mapChapterBanner: Phaser.GameObjects.Text;
   private mapNodes: MapNodeUI[] = [];
+  private mapBranchBonusNodes: MapNodeUI[] = [];
+  private mapPathDots: MapPathDotUI[] = [];
   private mapSelectRing: Phaser.GameObjects.Graphics;
   private mapFinnyAvatar: Phaser.GameObjects.Image;
-  private activeMapId = 1; // 1..10 for story maps, 0 for bonus atolls
+  private activeMapId = 1; // 1..12 for story maps, 0 for bonus atolls
+  private transitioning = false;
+  private transitionVeil: Phaser.GameObjects.Rectangle;
 
   private storyBarContainer: Phaser.GameObjects.Container;
   private storyBarBg: Phaser.GameObjects.Graphics;
@@ -614,21 +641,21 @@ export class HudOverlay {
     });
 
     // Cute Biteable Candy-Coated CHOMP! Logo Sprite prominent at top-center
-    this.titleLogoImg = scene.add.image(0, -106, 'chomp_logo').setScale(0.62);
+    this.titleLogoImg = scene.add.image(0, -118, 'chomp_logo').setScale(0.6);
     scene.tweens.add({
       targets: this.titleLogoImg,
-      scaleX: 0.645,
-      scaleY: 0.6,
+      scaleX: 0.625,
+      scaleY: 0.58,
       duration: 1100,
       yoyo: true,
       repeat: -1,
       ease: 'Sine.easeInOut',
     });
 
-    this.titleHeroSprite = scene.add.image(236, -138, 'player_fish').setScale(0.23).setFlipX(true);
+    this.titleHeroSprite = scene.add.image(230, -144, 'player_fish').setScale(0.22).setFlipX(true);
     scene.tweens.add({
       targets: this.titleHeroSprite,
-      y: -152,
+      y: -158,
       angle: -6,
       duration: 1200,
       yoyo: true,
@@ -636,61 +663,97 @@ export class HudOverlay {
       ease: 'Sine.easeInOut',
     });
 
-    // Primary Hero PLAY wood button centered below the logo
+    // Primary Action Row: DAILY | PLAY | ENDLESS
+    this.titleDailyBtn = this.createCartoonButton(
+      -178,
+      20,
+      138,
+      58,
+      'DAILY',
+      0xffba47,
+      0xc47812,
+      () => this.callbacks.onOpenDaily(),
+      '22px'
+    );
+
     this.playBtn = this.createCartoonButton(
       0,
-      36,
-      244,
-      74,
+      18,
+      194,
+      70,
       'PLAY',
       0x39d966,
       0x1c9942,
-      () => this.callbacks.onOpenMap(),
-      '36px'
+      () => this.playTitleToMapTransition(),
+      '35px'
     );
 
-    // Balanced secondary wood buttons row underneath PLAY
-    this.titleEvolveBtn = this.createCartoonButton(
-      -164,
-      124,
-      148,
+    this.titleEndlessBtn = this.createCartoonButton(
+      178,
+      20,
+      138,
       58,
+      'ENDLESS',
+      0xff6b4a,
+      0xb8351c,
+      () => this.callbacks.onStartEndless(),
+      '20px'
+    );
+
+    // Secondary Utility Row: EVOLVE | SHOP | FISHDEX | GUIDE
+    this.titleEvolveBtn = this.createCartoonButton(
+      -198,
+      102,
+      122,
+      54,
       'EVOLVE',
       0x9b5de5,
       0x5e2ca5,
       () => this.callbacks.onOpenEvolution(),
-      '22px'
+      '19px'
     );
 
     this.titleShopBtn = this.createCartoonButton(
-      0,
-      124,
-      148,
-      58,
+      -66,
+      102,
+      122,
+      54,
       'SHOP',
       0xffb830,
       0xc97b10,
       () => this.callbacks.onOpenShop(),
-      '23px'
+      '20px'
     );
 
     this.titleFishDexBtn = this.createCartoonButton(
-      164,
-      124,
-      148,
-      58,
+      66,
+      102,
+      122,
+      54,
       'FISHDEX',
       0x3ba8e6,
       0x1b6394,
       () => this.callbacks.onOpenFishDex(),
-      '21px'
+      '18px'
     );
 
-    // Subtle High Score readout (only shown once the player has a score)
+    this.titleGuideBtn = this.createCartoonButton(
+      198,
+      102,
+      122,
+      54,
+      'GUIDE',
+      0x2bc4a8,
+      0x147a6a,
+      () => this.callbacks.onOpenGuide(),
+      '20px'
+    );
+
+    // Subtle High Score / Endless Best readout
     this.titleHighScore = scene.add
-      .text(0, 178, '', {
+      .text(0, 158, '', {
         fontFamily: 'LilitaOne, sans-serif',
-        fontSize: '18px',
+        fontSize: '17px',
         color: '#FFE047',
         stroke: '#0B2340',
         strokeThickness: 5,
@@ -703,10 +766,13 @@ export class HudOverlay {
       sparkR,
       this.titleLogoImg,
       this.titleHeroSprite,
+      this.titleDailyBtn,
       this.playBtn,
+      this.titleEndlessBtn,
       this.titleEvolveBtn,
       this.titleShopBtn,
       this.titleFishDexBtn,
+      this.titleGuideBtn,
       this.titleHighScore,
     ]);
     this.titleContainer.add([this.titleScrim, this.titleCard, this.titleTopBar]);
@@ -819,34 +885,34 @@ export class HudOverlay {
       this.mapMuteBtn,
     ]);
 
-    // Chapter selector bar (◀  1  2  3  4  5  6  7  8  9  10  ★  ▶)
+    // Chapter selector bar (◀  1  2  3  4  5  6  7  8  9  10  11  12  ★  ▶)
     this.mapChapterBar = scene.add.container(0, 0);
     const prevChapterBtn = this.createCartoonButton(
-      -268,
+      -278,
       0,
-      44,
+      40,
       34,
       '◀',
       0x3ba8e6,
       0x1b6394,
       () => this.stepMapChapter(-1),
-      '18px'
+      '17px'
     );
     const nextChapterBtn = this.createCartoonButton(
-      268,
+      278,
       0,
-      44,
+      40,
       34,
       '▶',
       0x3ba8e6,
       0x1b6394,
       () => this.stepMapChapter(1),
-      '18px'
+      '17px'
     );
     this.mapChapterBar.add([prevChapterBtn, nextChapterBtn]);
 
-    const tabOrder = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0]; // 1..10 story maps + 0 bonus atolls
-    const tabSpacing = 44;
+    const tabOrder = [...STORY_MAPS.map((m) => m.mapId), 0]; // 1..12 story maps + 0 bonus atolls
+    const tabSpacing = 39;
     const tabStartX = -((tabOrder.length - 1) * tabSpacing) * 0.5;
     for (let i = 0; i < tabOrder.length; i++) {
       const mId = tabOrder[i];
@@ -855,14 +921,14 @@ export class HudOverlay {
       const lbl = scene.add
         .text(0, -1, mId === 0 ? '★' : `${mId}`, {
           fontFamily: 'LilitaOne, sans-serif',
-          fontSize: mId === 0 ? '18px' : '16px',
+          fontSize: mId === 0 ? '17px' : '15px',
           color: '#FFF9EC',
           stroke: '#2E1608',
           strokeThickness: 4,
         })
         .setOrigin(0.5);
       const hit = scene.add
-        .rectangle(0, 0, 40, 34, 0x000000, 0)
+        .rectangle(0, 0, 36, 34, 0x000000, 0)
         .setInteractive({ useHandCursor: true })
         .setScrollFactor(0);
       hit.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
@@ -971,8 +1037,151 @@ export class HudOverlay {
       this.mapNodes.push(nodeRef);
     }
 
+    // Create 30 interactive stepping-stone path-dot mini-stage nodes (6 routes x 5 dots)
+    const totalPathDots = 6 * PATH_DOTS_PER_SEGMENT;
+    for (let d = 0; d < totalPathDots; d++) {
+      const dotContainer = scene.add.container(0, 0).setVisible(false);
+      const gfx = scene.add.graphics();
+      const starIcon = scene.add
+        .text(0, -1, '★', {
+          fontFamily: 'LilitaOne, sans-serif',
+          fontSize: '11px',
+          color: '#0B2340',
+        })
+        .setOrigin(0.5)
+        .setVisible(false);
+      const dotHit = scene.add
+        .zone(0, 0, 26, 26)
+        .setScrollFactor(0)
+        .setInteractive({ useHandCursor: true });
+
+      const dotRef: MapPathDotUI = {
+        levelId: 1011,
+        dotIndex: (d % PATH_DOTS_PER_SEGMENT) + 1,
+        container: dotContainer,
+        gfx,
+        starIcon,
+      };
+
+      dotHit.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+        pointer.event?.stopPropagation();
+        const lvl = getLevelConfig(dotRef.levelId);
+        if (this.selectedLevelId === dotRef.levelId && this.isLevelUnlocked(lvl)) {
+          this.playMapDiveTransition(dotRef.levelId);
+        } else {
+          this.selectMapLevel(dotRef.levelId, true);
+        }
+      });
+      dotHit.on('pointerover', () => {
+        const baseScale = dotContainer.getData('baseScale') ?? 1;
+        dotContainer.setScale(baseScale * 1.24);
+      });
+      dotHit.on('pointerout', () => {
+        const baseScale = dotContainer.getData('baseScale') ?? 1;
+        dotContainer.setScale(baseScale);
+      });
+
+      dotContainer.add([gfx, starIcon, dotHit]);
+      this.mapContainer.add(dotContainer);
+      this.mapPathDots.push(dotRef);
+    }
+
+    // Create 2 reusable off-path branching Bonus Level nodes connected outside the main route
+    for (let bIdx = 0; bIdx < 2; bIdx++) {
+      const bonusContainer = scene.add.container(0, 0).setVisible(false);
+      const pearlBg = scene.add.graphics();
+      const numText = scene.add
+        .text(0, -1, '★', {
+          fontFamily: 'LilitaOne, sans-serif',
+          fontSize: '23px',
+          color: '#0B2340',
+          stroke: '#FFF6C2',
+          strokeThickness: 4,
+        })
+        .setOrigin(0.5);
+
+      const lockIcon = scene.add.image(0, 0, 'ui_lock').setScale(0.54).setVisible(false);
+
+      const namePill = scene.add
+        .text(0, 27, 'Pearl Cove', {
+          fontFamily: 'LilitaOne, sans-serif',
+          fontSize: '11.5px',
+          color: '#FFE65C',
+          stroke: '#0B2340',
+          strokeThickness: 4,
+          backgroundColor: 'rgba(11, 35, 64, 0.88)',
+          padding: { x: 6, y: 2 },
+        })
+        .setOrigin(0.5, 0);
+
+      const tagPill = scene.add
+        .text(0, -40, 'BONUS', {
+          fontFamily: 'LilitaOne, sans-serif',
+          fontSize: '10.5px',
+          color: '#0B2340',
+          stroke: '#FFF6C2',
+          strokeThickness: 3,
+          backgroundColor: '#FFE047',
+          padding: { x: 6, y: 1.5 },
+        })
+        .setOrigin(0.5, 0.5);
+
+      const stars: Phaser.GameObjects.Image[] = [];
+      for (let s = 0; s < 3; s++) {
+        const star = scene.add.image((s - 1) * 14, -24, 'ui_star_dim').setScale(0.32);
+        stars.push(star);
+      }
+
+      const hit = scene.add
+        .circle(0, 0, 28, 0x000000, 0)
+        .setInteractive({ useHandCursor: true })
+        .setScrollFactor(0);
+
+      const bonusRef: MapNodeUI = {
+        levelId: 2001,
+        isBonus: true,
+        container: bonusContainer,
+        pearlBg,
+        numText,
+        namePill,
+        tagPill,
+        lockIcon,
+        stars,
+        hit,
+      };
+
+      hit.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+        pointer.event?.stopPropagation();
+        const lvl = getLevelConfig(bonusRef.levelId);
+        if (this.selectedLevelId === bonusRef.levelId && this.isLevelUnlocked(lvl)) {
+          this.playMapDiveTransition(bonusRef.levelId);
+        } else {
+          this.selectMapLevel(bonusRef.levelId, true);
+        }
+      });
+      hit.on('pointerover', () => {
+        const baseScale = bonusContainer.getData('baseScale') ?? 1;
+        bonusContainer.setScale(baseScale * 1.1);
+      });
+      hit.on('pointerout', () => {
+        const baseScale = bonusContainer.getData('baseScale') ?? 1;
+        bonusContainer.setScale(baseScale);
+      });
+
+      bonusContainer.add([pearlBg, numText, lockIcon, namePill, ...stars, tagPill, hit]);
+      this.mapContainer.add(bonusContainer);
+      this.mapBranchBonusNodes.push(bonusRef);
+    }
+
     this.mapFinnyAvatar = scene.add.image(0, 0, 'player_fish').setScale(0.16);
     this.mapContainer.add(this.mapFinnyAvatar);
+    for (const n of this.mapNodes) {
+      this.mapContainer.bringToTop(n.container);
+    }
+    for (const b of this.mapBranchBonusNodes) {
+      this.mapContainer.bringToTop(b.container);
+    }
+    this.mapContainer.bringToTop(this.mapFinnyAvatar);
     scene.tweens.add({
       targets: this.mapFinnyAvatar,
       angle: 6,
@@ -1035,7 +1244,7 @@ export class HudOverlay {
       () => {
         const lvl = getLevelConfig(this.selectedLevelId);
         if (this.isLevelUnlocked(lvl)) {
-          this.callbacks.onStartLevel(this.selectedLevelId);
+          this.playMapDiveTransition(this.selectedLevelId);
         }
       },
       '28px'
@@ -1209,14 +1418,283 @@ export class HudOverlay {
     this.endContainer.add([this.endScrim, this.endCard]);
     this.endContainer.setScrollFactor(0, 0, true);
 
+    // Full-screen translucent ocean veil for silky cross-fade transitions (zero hard cuts or gaps)
+    this.transitionVeil = scene.add
+      .rectangle(0, 0, 100, 100, 0x063b5e, 1)
+      .setOrigin(0, 0)
+      .setDepth(660)
+      .setScrollFactor(0)
+      .setAlpha(0)
+      .setVisible(false);
+
     this.layout(scene.scale.width, scene.scale.height);
   }
 
   private isLevelUnlocked(lvl: LevelConfig): boolean {
+    if (isBranchBonusLevelId(lvl.id)) {
+      const parentId = getBranchBonusParentLevelId(lvl.id);
+      return this.currentSave.unlockedLevel >= parentId;
+    }
+    if (isPathDotLevelId(lvl.id)) {
+      const parentId = getPathDotParentLevelId(lvl.id);
+      if (this.currentSave.unlockedLevel < parentId) return false;
+      const dotIdx = getPathDotIndex(lvl.id);
+      if (dotIdx <= 1 || this.currentSave.unlockedLevel > parentId) return true;
+      const prevDotId = getPathDotLevelId(parentId, dotIdx - 1);
+      return (this.currentSave.levelStars[prevDotId] ?? 0) > 0;
+    }
     if (lvl.isBonus) {
       return this.currentSave.unlockedLevel >= (lvl.unlockRequirement ?? 1);
     }
     return lvl.id <= this.currentSave.unlockedLevel;
+  }
+
+  private setMapChromeAlpha(alpha: number): void {
+    this.mapHeaderBg.setAlpha(alpha);
+    this.mapHeaderTitle.setAlpha(alpha);
+    this.mapBackBtn.setAlpha(alpha);
+    this.mapEvolveBtn.setAlpha(alpha);
+    this.mapPearlPill.setAlpha(alpha);
+    this.mapShopBtn.setAlpha(alpha);
+    this.mapMuteBtn.setAlpha(alpha);
+    this.mapChapterBar.setAlpha(alpha);
+    this.mapChapterBanner.setAlpha(alpha);
+    this.storyBarContainer.setAlpha(alpha);
+  }
+
+  /** Smooth Main Menu -> Map transition: simultaneous cross-fade + gentle zoom-settle (zero gaps or dark dip) */
+  private playTitleToMapTransition(): void {
+    if (this.transitioning) return;
+    this.transitioning = true;
+
+    const viewW = this.scene.scale.width;
+    const viewH = this.scene.scale.height;
+    const origX = this.titleHeroSprite.x;
+    const origY = this.titleHeroSprite.y;
+    const origScaleX = this.titleHeroSprite.scaleX;
+    const origScaleY = this.titleHeroSprite.scaleY;
+    const cardBaseScale = this.titleCard.scaleX;
+
+    this.scene.tweens.killTweensOf(this.titleHeroSprite);
+    this.scene.tweens.killTweensOf(this.titleCard);
+    this.scene.tweens.killTweensOf(this.titleContainer);
+    this.scene.tweens.killTweensOf(this.mapContainer);
+
+    // 1. Joyful swim-out animation for the hero fish next to the CHOMP! logo
+    this.scene.tweens.add({
+      targets: this.titleHeroSprite,
+      x: origX + Math.min(260, viewW * 0.34),
+      y: origY - 22,
+      angle: -10,
+      scaleX: origScaleX * 1.12,
+      scaleY: origScaleY * 0.92,
+      duration: 360,
+      ease: 'Cubic.easeInOut',
+    });
+
+    // 2. Smoothly scale-lift and fade out the title overlay
+    this.scene.tweens.add({
+      targets: this.titleCard,
+      scale: cardBaseScale * 1.07,
+      duration: 380,
+      ease: 'Cubic.easeInOut',
+    });
+
+    this.scene.tweens.add({
+      targets: this.titleContainer,
+      alpha: 0,
+      duration: 340,
+      delay: 40,
+      ease: 'Cubic.easeInOut',
+      onComplete: () => {
+        this.titleHeroSprite.setPosition(origX, origY).setScale(origScaleX, origScaleY).setAngle(0);
+        this.titleCard.setScale(cardBaseScale);
+        this.titleContainer.setAlpha(1).setVisible(false);
+      },
+    });
+
+    // 3. Simultaneously reveal the Adventure Map underneath with a silky Quintic zoom-settle (1.08 -> 1.0)
+    //    Scaling down from >1.0 centered on viewport guarantees 100% full-bleed coverage with zero edges!
+    this.scene.time.delayedCall(120, () => {
+      this.callbacks.onOpenMap();
+      // Keep title visible on top during the cross-fade overlap
+      this.titleContainer.setVisible(true);
+
+      const startScale = 1.08;
+      const startX = viewW * 0.5 * (1 - startScale);
+      const startY = viewH * 0.5 * (1 - startScale);
+      this.mapContainer.setVisible(true).setAlpha(0).setScale(startScale).setPosition(startX, startY);
+      this.setMapChromeAlpha(1);
+
+      this.scene.tweens.add({
+        targets: this.mapContainer,
+        alpha: 1,
+        scale: 1,
+        x: 0,
+        y: 0,
+        duration: 480,
+        ease: 'Quint.easeOut',
+        onComplete: () => {
+          this.mapContainer.setScale(1).setPosition(0, 0).setAlpha(1);
+          this.transitioning = false;
+        },
+      });
+
+      if (this.mapFinnyAvatar.visible) {
+        const targetScale = this.mapFinnyAvatar.scaleX;
+        this.mapFinnyAvatar.setScale(0.02);
+        this.scene.tweens.add({
+          targets: this.mapFinnyAvatar,
+          scale: targetScale,
+          duration: 420,
+          delay: 140,
+          ease: 'Back.easeOut',
+        });
+      }
+    });
+  }
+
+  /** Smooth Map -> Level Dive-In transition: clamped Quintic zoom into node + ocean cross-fade (zero exposed borders!) */
+  private playMapDiveTransition(levelId: number): void {
+    if (this.transitioning) return;
+    this.transitioning = true;
+
+    const mainNode = this.mapNodes.find((n) => n.container.visible && n.levelId === levelId);
+    const bonusNode = !mainNode
+      ? this.mapBranchBonusNodes.find((b) => b.container.visible && b.levelId === levelId)
+      : undefined;
+    const dotNode = !mainNode && !bonusNode
+      ? this.mapPathDots.find((d) => d.container.visible && d.levelId === levelId)
+      : undefined;
+    const targetContainer = mainNode?.container ?? bonusNode?.container ?? dotNode?.container;
+
+    if (!targetContainer) {
+      this.transitioning = false;
+      this.callbacks.onStartLevel(levelId);
+      return;
+    }
+
+    const tx = targetContainer.x;
+    const ty = targetContainer.y;
+    const viewW = this.scene.scale.width;
+    const viewH = this.scene.scale.height;
+
+    // 1. Arc the fish avatar up and dive nose-first into the level's circle indicator!
+    this.scene.tweens.killTweensOf(this.mapFinnyAvatar);
+    this.scene.tweens.killTweensOf(this.mapContainer);
+    this.scene.tweens.killTweensOf(this.transitionVeil);
+
+    const startX = this.mapFinnyAvatar.x;
+    const startY = this.mapFinnyAvatar.y;
+    const midX = (startX + tx) * 0.5;
+    const peakY = Math.min(startY, ty) - 44;
+
+    this.scene.tweens.add({
+      targets: this.mapFinnyAvatar,
+      x: midX,
+      y: peakY,
+      angle: -22,
+      duration: 180,
+      ease: 'Cubic.easeOut',
+      onComplete: () => {
+        this.scene.tweens.add({
+          targets: this.mapFinnyAvatar,
+          x: tx,
+          y: ty,
+          angle: 46,
+          scale: 0.03,
+          alpha: 0,
+          duration: 240,
+          ease: 'Cubic.easeIn',
+        });
+      },
+    });
+
+    // Expanding water-ripple rings at the target level node when the fish dives in
+    for (let r = 0; r < 2; r++) {
+      const splashRing = this.scene.add
+        .circle(tx, ty, 12 + r * 6, 0x9bf9ff, 0.0)
+        .setStrokeStyle(4 - r, 0xffffff, 0.92)
+        .setDepth(655)
+        .setScrollFactor(0);
+      this.scene.tweens.add({
+        targets: splashRing,
+        scale: 3.6 + r * 0.9,
+        alpha: 0,
+        delay: 160 + r * 70,
+        duration: 380,
+        ease: 'Cubic.easeOut',
+        onComplete: () => splashRing.destroy(),
+      });
+    }
+
+    // 2. Gently fade out the map HUD chrome first so the camera zooms purely into the illustrated waters
+    const chromeTargets = [
+      this.mapHeaderBg,
+      this.mapHeaderTitle,
+      this.mapBackBtn,
+      this.mapEvolveBtn,
+      this.mapPearlPill,
+      this.mapShopBtn,
+      this.mapMuteBtn,
+      this.mapChapterBar,
+      this.mapChapterBanner,
+      this.storyBarContainer,
+    ];
+    this.scene.tweens.add({
+      targets: chromeTargets,
+      alpha: 0,
+      duration: 240,
+      ease: 'Cubic.easeOut',
+    });
+
+    // 3. Smooth Quintic ease-in-out zoom toward the selected node, STRICTLY CLAMPED so no map edge is EVER exposed!
+    const zoomScale = 1.62;
+    const rawZoomX = viewW * 0.5 - tx * zoomScale;
+    const rawZoomY = viewH * 0.5 - ty * zoomScale;
+    const minZoomX = viewW - viewW * zoomScale;
+    const minZoomY = viewH - viewH * zoomScale;
+    const zoomX = Phaser.Math.Clamp(rawZoomX, minZoomX, 0);
+    const zoomY = Phaser.Math.Clamp(rawZoomY, minZoomY, 0);
+
+    // 4. Soft ocean-teal dive veil cross-fades across the handoff so there is zero abrupt snap!
+    this.transitionVeil.setSize(viewW, viewH).setAlpha(0).setVisible(true);
+    this.scene.tweens.add({
+      targets: this.transitionVeil,
+      alpha: 0.62,
+      delay: 240,
+      duration: 320,
+      ease: 'Cubic.easeInOut',
+    });
+
+    this.scene.tweens.add({
+      targets: this.mapContainer,
+      scale: zoomScale,
+      x: zoomX,
+      y: zoomY,
+      delay: 90,
+      duration: 500,
+      ease: 'Quint.easeInOut',
+      onComplete: () => {
+        this.mapContainer.setVisible(false).setScale(1).setPosition(0, 0).setAlpha(1);
+        this.mapFinnyAvatar.setAlpha(1);
+        this.setMapChromeAlpha(1);
+        this.transitioning = false;
+        this.callbacks.onStartLevel(levelId);
+
+        // Gently lift the ocean dive veil to reveal the live underwater reef / cutscene
+        this.scene.tweens.killTweensOf(this.transitionVeil);
+        this.scene.tweens.add({
+          targets: this.transitionVeil,
+          alpha: 0,
+          duration: 360,
+          ease: 'Cubic.easeOut',
+          onComplete: () => {
+            this.transitionVeil.setVisible(false);
+          },
+        });
+      },
+    });
   }
 
   private fitTextWidth(
@@ -1487,6 +1965,7 @@ export class HudOverlay {
     this.layoutMap(width, height);
 
     this.endScrim.setSize(width, height);
+    this.transitionVeil.setSize(width, height);
     const endFit = Math.min(1, (width - 24) / 540, (height - 28) / 460);
     this.endCard.setPosition(width / 2, height / 2).setScale(endFit);
   }
@@ -1505,13 +1984,15 @@ export class HudOverlay {
       8: { key: 'map_toxic', path: 'assets/backgrounds/map_toxic.png' },
       9: { key: 'map_abyss', path: 'assets/backgrounds/map_abyss.png' },
       10: { key: 'map_lair', path: 'assets/backgrounds/map_lair.png' },
+      11: { key: 'map_crystal', path: 'assets/backgrounds/map_crystal.png' },
+      12: { key: 'map_citadel', path: 'assets/backgrounds/map_citadel.png' },
       0: { key: 'map_bonus', path: 'assets/backgrounds/map_bonus.png' },
     };
     return MAP_BG_TABLE[mapId] ?? MAP_BG_TABLE[1];
   }
 
   public preloadAllMapBackgrounds(): void {
-    const mapIds = [2, 3, 4, 5, 6, 7, 8, 9, 10, 0];
+    const mapIds = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 0];
     let queuedAny = false;
     for (const id of mapIds) {
       const asset = this.getMapBgAsset(id);
@@ -1541,7 +2022,7 @@ export class HudOverlay {
       const th = src?.height || 1024;
       const w = this.scene.scale.width;
       const h = this.scene.scale.height;
-      this.mapBgImage.setPosition(w / 2, h / 2).setScale(Math.max(w / tw, h / th));
+      this.mapBgImage.setPosition(w / 2, h / 2).setScale(Math.max(w / tw, h / th) * 1.04);
     };
 
     if (this.scene.textures.exists(asset.key)) {
@@ -1574,7 +2055,7 @@ export class HudOverlay {
       : null;
     const bgW = texSrc?.width || 2048;
     const bgH = texSrc?.height || 1024;
-    const coverScale = Math.max(width / bgW, height / bgH);
+    const coverScale = Math.max(width / bgW, height / bgH) * 1.04;
     this.mapBgImage.setPosition(width / 2, height / 2).setScale(coverScale);
 
     const isPortrait = height > width;
@@ -1692,8 +2173,18 @@ export class HudOverlay {
         ? Math.min(0.76, Math.max(0.56, height / 520))
         : Math.min(1, Math.max(0.64, Math.min(width / 980, height / 660)));
 
-    // In portrait mode, lay out the 7 nodes along a winding vertical S-curve so labels never crowd!
-    const portraitXPattern = [0.26, 0.72, 0.3, 0.74, 0.26, 0.72, 0.5];
+    // In portrait mode, vary the vertical winding curve per map so every chapter feels distinct and uncrowded
+    const portraitPatterns: number[][] = [
+      [0.24, 0.72, 0.28, 0.74, 0.26, 0.72, 0.50], // S-wave left-start
+      [0.74, 0.28, 0.72, 0.26, 0.74, 0.30, 0.50], // S-wave right-start
+      [0.26, 0.52, 0.76, 0.62, 0.34, 0.24, 0.54], // Sweeping C-arc
+      [0.72, 0.48, 0.24, 0.38, 0.66, 0.76, 0.46], // Reverse C-arc
+      [0.22, 0.46, 0.74, 0.50, 0.26, 0.54, 0.76], // Ascending cascade
+      [0.76, 0.52, 0.24, 0.50, 0.74, 0.46, 0.24], // Descending cascade
+    ];
+    const portraitXPattern =
+      portraitPatterns[Math.max(0, this.activeMapId - 1) % portraitPatterns.length] ??
+      portraitPatterns[0];
 
     for (let i = 0; i < this.mapNodes.length; i++) {
       const nodeUI = this.mapNodes[i];
@@ -1739,45 +2230,198 @@ export class HudOverlay {
       nodeUI.namePill.setX(pillOffsetX);
     }
 
-    // Draw glowing dotted swim currents connecting the active map's 7 stages
+    // Draw glowing dotted swim currents + position clickable stepping-stone path-dot mini-stages!
     this.mapPathGfx.clear();
+    for (const d of this.mapPathDots) {
+      d.container.setVisible(false);
+    }
+    for (const b of this.mapBranchBonusNodes) {
+      b.container.setVisible(false);
+    }
+
+    const dotPalette = [0x6bffea, 0xff8ce0, 0x6bff8a, 0xffe066, 0xff9b54];
+
+    let dotPoolIdx = 0;
     const drawSwimRoute = (
       a: { x: number; y: number },
       b: { x: number; y: number },
-      unlocked: boolean,
+      fromLvl: LevelConfig | undefined,
+      nextUnlocked: boolean,
       curveSign: number,
       isBonusRoute = false
     ) => {
-      const dist = Phaser.Math.Distance.Between(a.x, a.y, b.x, b.y);
-      const steps = Math.max(5, Math.round(dist / (32 * nodeScale)));
-      for (let s = 1; s < steps; s++) {
-        const frac = s / steps;
-        const arcLift = Math.sin(frac * Math.PI) * 18 * curveSign * nodeScale;
-        const px = Phaser.Math.Linear(a.x, b.x, frac);
-        const py = Phaser.Math.Linear(a.y, b.y, frac) + arcLift;
-        if (unlocked) {
-          this.mapPathGfx.fillStyle(isBonusRoute ? 0xffe047 : 0x7cf8ff, 0.28);
-          this.mapPathGfx.fillCircle(px, py, 10 * nodeScale);
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const dist = Math.hypot(dx, dy);
+      const len = Math.max(1, dist);
+      // Perpendicular normal so horizontal, vertical, and diagonal routes all arc cleanly
+      const perpX = -dy / len;
+      const perpY = dx / len;
+      const arcMag = Math.min(18, len * 0.11) * curveSign * nodeScale;
+      const hasSteppingDots = Boolean(fromLvl && !isBonusRoute && !fromLvl.isBonus);
+
+      // Compute stepping-stone dot positions first so decorative micro-beads never crowd them
+      const dotPoints: { x: number; y: number; frac: number }[] = [];
+      if (hasSteppingDots) {
+        const tStart = 0.22;
+        const tEnd = 0.78;
+        for (let k = 1; k <= PATH_DOTS_PER_SEGMENT; k++) {
+          const frac =
+            PATH_DOTS_PER_SEGMENT > 1
+              ? Phaser.Math.Linear(tStart, tEnd, (k - 1) / (PATH_DOTS_PER_SEGMENT - 1))
+              : 0.5;
+          const arcLift = Math.sin(frac * Math.PI) * arcMag;
+          const px = Phaser.Math.Linear(a.x, b.x, frac) + perpX * arcLift;
+          const py = Phaser.Math.Linear(a.y, b.y, frac) + perpY * arcLift;
+          dotPoints.push({ x: px, y: py, frac });
         }
-        this.mapPathGfx.fillStyle(0x0b2340, 0.88);
-        this.mapPathGfx.fillCircle(px, py, (isBonusRoute ? 6.0 : 7.2) * nodeScale);
+      }
+
+      // Small decorative swim-current beads along the curve (skipping close to playable dots)
+      const microSteps = Math.max(10, Math.round(dist / (18 * nodeScale)));
+      const minClearance = 13.5 * nodeScale;
+      for (let s = 1; s < microSteps; s++) {
+        const frac = s / microSteps;
+        const arcLift = Math.sin(frac * Math.PI) * arcMag;
+        const px = Phaser.Math.Linear(a.x, b.x, frac) + perpX * arcLift;
+        const py = Phaser.Math.Linear(a.y, b.y, frac) + perpY * arcLift;
+        if (
+          hasSteppingDots &&
+          dotPoints.some((dp) => Phaser.Math.Distance.Between(px, py, dp.x, dp.y) < minClearance)
+        ) {
+          continue;
+        }
+        this.mapPathGfx.fillStyle(0x0b2340, 0.62);
+        this.mapPathGfx.fillCircle(px, py, 3.2 * nodeScale);
         this.mapPathGfx.fillStyle(
-          unlocked ? (isBonusRoute ? 0xffe65c : 0xfff8d6) : 0x7aa4bf,
-          unlocked ? 1 : 0.72
+          nextUnlocked ? (isBonusRoute ? 0xffe65c : 0xc8fbff) : 0x7aa4bf,
+          nextUnlocked ? 0.88 : 0.5
         );
-        this.mapPathGfx.fillCircle(px, py, (isBonusRoute ? 3.8 : 4.8) * nodeScale);
+        this.mapPathGfx.fillCircle(px, py, 1.9 * nodeScale);
+      }
+
+      // 5 interactive playable stepping-stone path dots per route segment (for main story maps)
+      if (hasSteppingDots && fromLvl) {
+        const dotScale = nodeScale * (dist < 165 ? 0.86 : 1);
+        for (let k = 1; k <= PATH_DOTS_PER_SEGMENT; k++) {
+          const dotUI = this.mapPathDots[dotPoolIdx++];
+          if (!dotUI) break;
+          const pt = dotPoints[k - 1];
+          const dotLevelId = getPathDotLevelId(fromLvl.id, k);
+          const dotCfg = getLevelConfig(dotLevelId);
+          const dotUnlocked = this.isLevelUnlocked(dotCfg);
+          const cleared = (this.currentSave.levelStars[dotLevelId] ?? 0) > 0;
+          const accentColor = dotPalette[(k - 1) % dotPalette.length] ?? 0x6bffea;
+
+          dotUI.levelId = dotLevelId;
+          dotUI.dotIndex = k;
+          dotUI.container.setPosition(pt.x, pt.y).setScale(dotScale).setVisible(true);
+          dotUI.container.setData('baseScale', dotScale);
+
+          dotUI.gfx.clear();
+          if (dotUnlocked) {
+            dotUI.gfx.fillStyle(cleared ? 0xffe047 : accentColor, 0.32);
+            dotUI.gfx.fillCircle(0, 0, 12.8);
+          }
+          dotUI.gfx.fillStyle(0x0b2340, 0.96);
+          dotUI.gfx.fillCircle(0, 0, 9.6);
+          dotUI.gfx.fillStyle(
+            cleared ? 0xffe047 : dotUnlocked ? accentColor : 0x56748c,
+            dotUnlocked ? 1 : 0.78
+          );
+          dotUI.gfx.fillCircle(0, 0, 6.6);
+          dotUI.gfx.fillStyle(0xffffff, dotUnlocked ? 0.62 : 0.22);
+          dotUI.gfx.fillCircle(-2.2, -2.4, 2.0);
+
+          dotUI.starIcon.setVisible(cleared);
+        }
       }
     };
 
     for (let i = 0; i < nodePositions.length - 1; i++) {
+      const fromLvl = chapterLevels[i];
       const nextLvl = chapterLevels[i + 1];
       drawSwimRoute(
         nodePositions[i],
         nodePositions[i + 1],
+        fromLvl,
         nextLvl ? this.isLevelUnlocked(nextLvl) : false,
         i % 2 === 0 ? -1 : 1,
         this.activeMapId === 0
       );
+    }
+
+    // Draw golden off-path branching trails & position the 2 side-branching Bonus Level nodes
+    const branchSpecs = getBranchBonusSpecsForMap(this.activeMapId);
+    const branchScale = nodeScale * (isPortrait ? 0.88 : 0.92);
+    for (let bIdx = 0; bIdx < this.mapBranchBonusNodes.length; bIdx++) {
+      const bonusUI = this.mapBranchBonusNodes[bIdx];
+      const spec = branchSpecs[bIdx];
+      const parentPos = spec ? nodePositions[spec.parentStageIdx] : undefined;
+      if (!spec || !parentPos) {
+        bonusUI.container.setVisible(false);
+        continue;
+      }
+
+      let bx: number;
+      let by: number;
+      if (isPortrait) {
+        const parentNormX = parentPos.x / Math.max(1, width);
+        bx = width * (parentNormX < 0.5 ? 0.8 : 0.2);
+        by = parentPos.y - 6;
+      } else {
+        bx = width * (0.08 + spec.mapX * 0.84);
+        by = mapTop + usableH * ((spec.mapY - 0.16) / 0.62);
+      }
+
+      const marginTop = Math.round(44 * branchScale) + 6;
+      const marginBot = Math.round(42 * branchScale) + 6;
+      const clampedBy = Phaser.Math.Clamp(
+        by,
+        mapTop + marginTop,
+        Math.max(mapTop + marginTop, mapBottom - marginBot)
+      );
+      const clampedBx = Phaser.Math.Clamp(bx, 38 * branchScale + 8, width - 38 * branchScale - 8);
+
+      bonusUI.container.setPosition(clampedBx, clampedBy).setScale(branchScale).setVisible(true);
+      bonusUI.container.setData('baseScale', branchScale);
+
+      // Keep bonus namePill safely inside viewport horizontal bounds
+      const halfPillW = bonusUI.namePill.width * branchScale * 0.5;
+      let pillOffsetX = 0;
+      if (clampedBx - halfPillW < 8) {
+        pillOffsetX = (8 - (clampedBx - halfPillW)) / branchScale;
+      } else if (clampedBx + halfPillW > width - 8) {
+        pillOffsetX = (width - 8 - (clampedBx + halfPillW)) / branchScale;
+      }
+      bonusUI.namePill.setX(pillOffsetX);
+
+      // Draw a curved golden dotted side-branch trail from the main node out to this Bonus Level
+      const bonusLvl = getLevelConfig(spec.bonusLevelId);
+      const branchUnlocked = this.isLevelUnlocked(bonusLvl);
+      const bdx = clampedBx - parentPos.x;
+      const bdy = clampedBy - parentPos.y;
+      const bDist = Math.hypot(bdx, bdy);
+      const bLen = Math.max(1, bDist);
+      const bPerpX = -bdy / bLen;
+      const bPerpY = bdx / bLen;
+      const bSteps = Math.max(6, Math.round(bDist / (16 * nodeScale)));
+      const curveDir = bIdx % 2 === 0 ? -1 : 1;
+      const bArcMag = Math.min(14, bLen * 0.1) * curveDir * nodeScale;
+      for (let s = 1; s < bSteps; s++) {
+        const frac = s / bSteps;
+        if (frac < 0.16 || frac > 0.84) continue;
+        const arcShift = Math.sin(frac * Math.PI) * bArcMag;
+        const px = Phaser.Math.Linear(parentPos.x, clampedBx, frac) + bPerpX * arcShift;
+        const py = Phaser.Math.Linear(parentPos.y, clampedBy, frac) + bPerpY * arcShift;
+        this.mapPathGfx.fillStyle(0x0b2340, 0.78);
+        this.mapPathGfx.fillCircle(px, py, 4.4 * nodeScale);
+        this.mapPathGfx.fillStyle(
+          branchUnlocked ? (spec.bonusKind === 'sky_breach' ? 0x6bffea : 0xffe047) : 0x8ea3b5,
+          branchUnlocked ? 0.96 : 0.58
+        );
+        this.mapPathGfx.fillCircle(px, py, 2.7 * nodeScale);
+      }
     }
 
     this.storyBarBg.clear();
@@ -1816,13 +2460,14 @@ export class HudOverlay {
   }
 
   public stepMapChapter(delta: number): void {
-    const order = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0];
+    const order = [...STORY_MAPS.map((m) => m.mapId), 0];
     const idx = Math.max(0, order.indexOf(this.activeMapId));
     const nextIdx = (idx + delta + order.length) % order.length;
     this.selectMapChapter(order[nextIdx]);
   }
 
   public selectMapChapter(mapId: number): void {
+    const changed = this.activeMapId !== mapId;
     this.activeMapId = mapId;
     const chapterLevels = getLevelsForMap(mapId);
     if (chapterLevels.length > 0) {
@@ -1836,6 +2481,20 @@ export class HudOverlay {
     }
     this.refreshMapNodesForActiveChapter();
     this.layoutMap(this.scene.scale.width, this.scene.scale.height);
+
+    // Subtle smooth settle when switching chapters on the Adventure Map
+    if (changed && this.mapContainer.visible && !this.transitioning) {
+      const targetScale = this.mapBgImage.scaleX;
+      this.scene.tweens.killTweensOf(this.mapBgImage);
+      this.mapBgImage.setScale(targetScale * 1.035).setAlpha(0.76);
+      this.scene.tweens.add({
+        targets: this.mapBgImage,
+        scale: targetScale,
+        alpha: 1,
+        duration: 240,
+        ease: 'Cubic.easeOut',
+      });
+    }
   }
 
   private refreshMapNodesForActiveChapter(): void {
@@ -1847,15 +2506,15 @@ export class HudOverlay {
     this.mapHeaderTitle.setText(
       isBonusTab
         ? 'BONUS ATOLLS ★'
-        : `MAP ${mapCfg!.mapId}/10 • ${mapCfg!.title.toUpperCase()}`
+        : `MAP ${mapCfg!.mapId}/${STORY_MAPS.length} • ${mapCfg!.title.toUpperCase()}`
     );
     this.mapChapterBanner.setText(
       isBonusTab
         ? 'Special predator-free bonus islands packed with extra Pearls & Sky-Breach arcs!'
-        : mapCfg!.story
+        : applyFishName(mapCfg!.story, this.currentSave.fishName)
     );
 
-    // Style the 10 story map tabs + bonus star tab
+    // Style the 12 story map tabs + bonus star tab
     for (const tab of this.mapChapterTabs) {
       const isSelected = tab.mapId === this.activeMapId;
       const tabLevels = getLevelsForMap(tab.mapId);
@@ -1876,9 +2535,9 @@ export class HudOverlay {
             ? 0x8d5227
             : 0x3b4d5e;
       tab.bg.fillStyle(fill, isSelected ? 1 : 0.94);
-      tab.bg.fillRoundedRect(-18, -16, 36, 32, 9);
-      tab.bg.lineStyle(isSelected ? 3.5 : 2.5, isSelected ? 0xffe65c : 0x2e1608, 1);
-      tab.bg.strokeRoundedRect(-18, -16, 36, 32, 9);
+      tab.bg.fillRoundedRect(-16, -15, 32, 30, 8);
+      tab.bg.lineStyle(isSelected ? 3.2 : 2.2, isSelected ? 0xffe65c : 0x2e1608, 1);
+      tab.bg.strokeRoundedRect(-16, -15, 32, 30, 8);
       tab.label.setColor(isSelected ? '#FFFFFF' : anyUnlocked ? '#FFF4D6' : '#A9BED0');
     }
 
@@ -1933,6 +2592,59 @@ export class HudOverlay {
         node.stars[s].setTexture(s < stars ? 'ui_star_gold' : 'ui_star_dim');
       }
     }
+
+    // Refresh the 2 off-path branching Bonus Level nodes for this story map
+    const branchSpecs = getBranchBonusSpecsForMap(this.activeMapId);
+    for (let bIdx = 0; bIdx < this.mapBranchBonusNodes.length; bIdx++) {
+      const bNode = this.mapBranchBonusNodes[bIdx];
+      const spec = branchSpecs[bIdx];
+      if (!spec) {
+        bNode.container.setVisible(false);
+        continue;
+      }
+      const bLvl = getLevelConfig(spec.bonusLevelId);
+      const unlocked = this.isLevelUnlocked(bLvl);
+      const stars = this.currentSave.levelStars[bLvl.id] ?? 0;
+      const isSky = spec.bonusKind === 'sky_breach';
+      const fillHex = isSky ? 0x4ee1ff : 0xffe047;
+      const rimHex = isSky ? 0x9bf9ff : 0xffaa2b;
+
+      bNode.container.setVisible(true);
+      bNode.levelId = bLvl.id;
+      bNode.isBonus = true;
+      bNode.namePill.setText(spec.shortLabel);
+      bNode.namePill.setColor(isSky ? '#9BF9FF' : '#FFE65C');
+      bNode.namePill.setAlpha(unlocked ? 1 : 0.72);
+
+      if (bNode.tagPill) {
+        bNode.tagPill.setVisible(true);
+        bNode.tagPill.setText(isSky ? 'SKY BONUS' : 'BONUS');
+        bNode.tagPill.setBackgroundColor(isSky ? '#4EE1FF' : '#FFE047');
+        bNode.tagPill.setColor('#0B2340');
+        bNode.tagPill.setAlpha(unlocked ? 1 : 0.68);
+      }
+
+      bNode.pearlBg.clear();
+      if (unlocked) {
+        bNode.pearlBg.fillStyle(fillHex, 0.28);
+        bNode.pearlBg.fillCircle(0, 0, 29);
+      }
+      bNode.pearlBg.fillStyle(rimHex, 1);
+      bNode.pearlBg.fillCircle(0, 0, 24.5);
+      bNode.pearlBg.fillStyle(0x0b2340, 1);
+      bNode.pearlBg.fillCircle(0, 0, 22);
+      bNode.pearlBg.fillStyle(unlocked ? fillHex : 0x3b5870, 1);
+      bNode.pearlBg.fillCircle(0, 0, 18.5);
+      bNode.pearlBg.fillStyle(0xffffff, unlocked ? 0.45 : 0.16);
+      bNode.pearlBg.fillEllipse(-6, -7, 10, 6.5);
+
+      bNode.numText.setVisible(unlocked);
+      bNode.lockIcon.setVisible(!unlocked);
+      for (let s = 0; s < 3; s++) {
+        bNode.stars[s].setVisible(unlocked);
+        bNode.stars[s].setTexture(s < stars ? 'ui_star_gold' : 'ui_star_dim');
+      }
+    }
   }
 
   public refreshMapData(save: SaveData, preferredLevelId?: number): void {
@@ -1960,28 +2672,39 @@ export class HudOverlay {
   private refreshMapSelectionVisuals(animate: boolean): void {
     const lvl = getLevelConfig(this.selectedLevelId);
     const unlocked = this.isLevelUnlocked(lvl);
+    const isDot = isPathDotLevelId(lvl.id);
+    const isBranchBonus = isBranchBonusLevelId(lvl.id);
     const node = this.mapNodes.find((n) => n.container.visible && n.levelId === this.selectedLevelId);
+    const branchNode = !node
+      ? this.mapBranchBonusNodes.find((b) => b.container.visible && b.levelId === this.selectedLevelId)
+      : undefined;
+    const dot = !node && !branchNode
+      ? this.mapPathDots.find((d) => d.container.visible && d.levelId === this.selectedLevelId)
+      : undefined;
+    const targetContainer = node?.container ?? branchNode?.container ?? dot?.container;
 
-    if (node) {
-      const tx = node.container.x;
-      const ty = node.container.y;
-      const sc = node.container.getData('baseScale') ?? node.container.scaleX;
+    if (targetContainer) {
+      const tx = targetContainer.x;
+      const ty = targetContainer.y;
+      const sc = targetContainer.getData('baseScale') ?? targetContainer.scaleX;
+      const ringR = isDot ? 15.5 * sc : isBranchBonus ? 30 * sc : 38 * sc;
 
       this.mapSelectRing.clear();
-      this.mapSelectRing.lineStyle(5, unlocked ? 0xffe65c : 0x9bb5c9, 1);
-      this.mapSelectRing.strokeCircle(tx, ty, 38 * sc);
-      this.mapSelectRing.lineStyle(3, 0xffffff, 0.85);
-      this.mapSelectRing.strokeCircle(tx, ty, 43 * sc);
+      this.mapSelectRing.lineStyle(isDot ? 3.5 : 5, unlocked ? 0xffe65c : 0x9bb5c9, 1);
+      this.mapSelectRing.strokeCircle(tx, ty, ringR);
+      this.mapSelectRing.lineStyle(2.5, 0xffffff, 0.85);
+      this.mapSelectRing.strokeCircle(tx, ty, ringR + 4 * sc);
 
-      const avatarX = Math.max(36, tx - 56 * sc);
-      const avatarY = ty - 14 * sc;
+      // Position the fish avatar right on top of the selected level node (or path dot)!
+      const avatarX = isDot || isBranchBonus ? tx : Math.max(36, tx - 4 * sc);
+      const avatarY = isDot ? ty - 23 * sc : isBranchBonus ? ty - 29 * sc : ty - 34 * sc;
       if (animate) {
         this.scene.tweens.killTweensOf(this.mapFinnyAvatar);
         this.scene.tweens.add({
           targets: this.mapFinnyAvatar,
           x: avatarX,
           y: avatarY,
-          duration: 320,
+          duration: 300,
           ease: 'Back.easeOut',
         });
       } else {
@@ -1998,23 +2721,50 @@ export class HudOverlay {
 
     const best = this.currentSave.levelBestScores[lvl.id] ?? 0;
     const stars = this.currentSave.levelStars[lvl.id] ?? 0;
-    const prefix = lvl.isBonus ? 'BONUS ATOLL' : `MAP ${lvl.mapId} • LVL ${lvl.id}`;
+    const prefix = isDot
+      ? `PATH STAGE`
+      : isBranchBonus
+        ? `SIDE BONUS • MAP ${lvl.mapId}`
+        : lvl.isBonus
+          ? 'BONUS ATOLL'
+          : `MAP ${lvl.mapId} • LVL ${lvl.id}`;
     const extraTag = lvl.boss
       ? ` • BOSS`
-      : lvl.allowBreach
+      : (isDot || isBranchBonus) && lvl.bonusKind === 'sky_breach'
         ? ' • SKY BREACH'
-        : '';
+        : (isDot || isBranchBonus) && lvl.isBonus
+          ? ' • PEARL RUSH'
+          : lvl.allowBreach
+            ? ' • SKY BREACH'
+            : '';
     this.storyLevelTitle.setText(`${prefix}  •  ${lvl.name.toUpperCase()}`);
     this.storyLevelTitle.setColor(lvl.badgeColor);
     this.fitTextWidth(this.storyLevelTitle, 502);
 
-    this.storyText.setText(lvl.story);
+    this.storyText.setText(applyFishName(lvl.story, this.currentSave.fishName));
     this.fitTextWidth(this.storyText, 502, 46);
 
+    let lockHint: string;
+    if (isBranchBonus) {
+      const reqId = getBranchBonusParentLevelId(lvl.id);
+      lockHint = `UNLOCK LEVEL ${reqId} FIRST  •  ${lvl.biome.toUpperCase()}`;
+    } else if (isDot) {
+      const parentId = getPathDotParentLevelId(lvl.id);
+      const dotIdx = getPathDotIndex(lvl.id);
+      if (this.currentSave.unlockedLevel < parentId || dotIdx <= 1) {
+        lockHint = `UNLOCK LEVEL ${parentId} FIRST  •  ${lvl.biome.toUpperCase()}`;
+      } else {
+        const prevLetter = PATH_DOT_LETTERS[dotIdx - 1] ?? `${dotIdx - 1}`;
+        lockHint = `CLEAR PATH ${parentId}-${prevLetter} OR LVL ${parentId} FIRST`;
+      }
+    } else {
+      const reqId = Math.max(1, lvl.id - 1);
+      lockHint = `UNLOCK LEVEL ${reqId} FIRST  •  ${lvl.biome.toUpperCase()}`;
+    }
     this.storyMetaText.setText(
       unlocked
         ? `${lvl.biome.toUpperCase()}${extraTag}  •  BEST: ${best} (${stars}/3 ★)`
-        : `CLEAR LEVEL ${Math.max(1, lvl.id - 1)} TO UNLOCK  •  ${lvl.biome.toUpperCase()}`
+        : lockHint
     );
     this.fitTextWidth(this.storyMetaText, 502);
   }
@@ -2025,6 +2775,11 @@ export class HudOverlay {
 
   public setScreen(screen: GameScreen, save: SaveData): void {
     this.currentSave = save;
+    this.transitioning = false;
+    this.titleContainer.setAlpha(1);
+    this.mapContainer.setScale(1).setPosition(0, 0).setAlpha(1);
+    this.setMapChromeAlpha(1);
+    this.mapFinnyAvatar.setAlpha(1);
     this.applySkinPreview(save);
     this.titleContainer.setVisible(screen === 'title');
     this.mapContainer.setVisible(screen === 'map');
@@ -2035,9 +2790,14 @@ export class HudOverlay {
     }
 
     if (screen === 'title') {
-      if (save.highScore > 0) {
-        this.titleHighScore.setText(`HIGH SCORE: ${save.highScore}`).setVisible(true);
-        this.fitTextWidth(this.titleHighScore, 460);
+      const parts: string[] = [];
+      if (save.highScore > 0) parts.push(`BEST SCORE: ${save.highScore}`);
+      if ((save.endlessBestWave ?? 0) > 0) {
+        parts.push(`ENDLESS: WAVE ${save.endlessBestWave} (${save.endlessHighScore ?? 0})`);
+      }
+      if (parts.length > 0) {
+        this.titleHighScore.setText(parts.join('  •  ')).setVisible(true);
+        this.fitTextWidth(this.titleHighScore, 500);
       } else {
         this.titleHighScore.setVisible(false);
       }
@@ -2048,6 +2808,7 @@ export class HudOverlay {
 
   public showEndSummary(params: {
     victory: boolean;
+    gameMode?: 'campaign' | 'daily' | 'endless';
     levelId: number;
     levelName: string;
     hasNextLevel: boolean;
@@ -2060,29 +2821,57 @@ export class HudOverlay {
     pearlsEarned: number;
     totalPearls: number;
     growthPearlsEarned?: number;
+    endlessWave?: number;
+    endlessBestWave?: number;
+    dailyModifierName?: string;
   }): void {
-    this.endHeader.setText(params.victory ? 'LEVEL CLEAR!' : 'FIN-ISHED!');
-    this.endHeader.setColor(params.victory ? '#6BFF8A' : '#FFE047');
+    const mode = params.gameMode ?? 'campaign';
+    if (mode === 'endless') {
+      this.endHeader.setText(`WAVE ${params.endlessWave ?? 1} SURVIVED!`);
+      this.endHeader.setColor('#FF9E3D');
+    } else if (mode === 'daily') {
+      this.endHeader.setText(params.victory ? 'DAILY CLEARED!' : 'DAILY ENDED!');
+      this.endHeader.setColor(params.victory ? '#6BFF8A' : '#FFE047');
+    } else {
+      this.endHeader.setText(params.victory ? 'LEVEL CLEAR!' : 'FIN-ISHED!');
+      this.endHeader.setColor(params.victory ? '#6BFF8A' : '#FFE047');
+    }
     this.fitTextWidth(this.endHeader, 456);
 
-    this.endSub.setText(
-      params.victory
-        ? params.hasNextLevel
-          ? `${params.levelName} cleared! Spend your Pearls in the Shop or Evolution Tree!`
-          : 'You mastered the reef! Evolve & customize Finny!'
-        : `Watch out for nearby predators in ${params.levelName}!`
-    );
+    if (mode === 'endless') {
+      this.endSub.setText(
+        `Best Wave: ${params.endlessBestWave ?? params.endlessWave ?? 1} • Keep climbing the Endless ocean!`
+      );
+    } else if (mode === 'daily') {
+      this.endSub.setText(
+        params.victory
+          ? `Cleared ${params.levelName} (${params.dailyModifierName ?? 'Daily'})!`
+          : `Try today’s Daily Challenge (${params.dailyModifierName ?? 'Daily'}) again!`
+      );
+    } else {
+      this.endSub.setText(
+        params.victory
+          ? params.hasNextLevel
+            ? `${params.levelName} cleared! Spend your Pearls in the Shop or Evolution Tree!`
+            : 'You mastered the reef! Evolve & customize Finny!'
+          : `Watch out for nearby predators in ${params.levelName}!`
+      );
+    }
     this.fitTextWidth(this.endSub, 456, 40);
 
     for (let s = 0; s < 3; s++) {
-      this.endStars[s].setVisible(params.victory);
+      this.endStars[s].setVisible(params.victory && mode !== 'endless');
       this.endStars[s].setTexture(s < params.starsEarned ? 'ui_star_gold' : 'ui_star_dim');
     }
 
     this.endScoreVal.setText(`SCORE: ${params.score}`);
     this.fitTextWidth(this.endScoreVal, 456);
 
-    this.endBestVal.setText(`HIGH SCORE: ${params.highScore}`);
+    this.endBestVal.setText(
+      mode === 'endless'
+        ? `ENDLESS BEST: ${params.highScore} (WAVE ${params.endlessBestWave ?? 1})`
+        : `HIGH SCORE: ${params.highScore}`
+    );
     this.fitTextWidth(this.endBestVal, params.isNewBest ? 360 : 456);
     this.endNewBest.setVisible(params.isNewBest);
     if (params.isNewBest) {
@@ -2102,7 +2891,7 @@ export class HudOverlay {
     );
     this.fitTextWidth(this.endStatsText, 456);
 
-    const showNext = params.victory && params.hasNextLevel;
+    const showNext = params.victory && params.hasNextLevel && mode === 'campaign';
     this.nextLevelBtn.setVisible(showNext);
     this.playAgainBtn.setVisible(!showNext);
 
@@ -2176,6 +2965,11 @@ export class HudOverlay {
 
   public updateHud(params: {
     level: LevelConfig;
+    gameMode?: 'campaign' | 'daily' | 'endless';
+    endlessWave?: number;
+    endlessWaveKills?: number;
+    endlessWaveTarget?: number;
+    dailyModifierName?: string;
     score: number;
     pearls: number;
     combo: number;
@@ -2223,10 +3017,16 @@ export class HudOverlay {
       this.refreshFishMenu(params.level, params.tier, megaActive);
     }
 
-    // --- ZONE 2: GROWTH BAR (or BONUS TIMER) ---
+    // --- ZONE 2: GROWTH BAR (or BONUS TIMER / ENDLESS WAVE) ---
     const tierCfg = SIZE_TIERS[params.tier] ?? SIZE_TIERS[0];
     let ratio: number;
-    if (params.level.isBonus && params.level.bonusDuration) {
+    if (params.gameMode === 'endless') {
+      const target = Math.max(1, params.endlessWaveTarget ?? 12);
+      const kills = params.endlessWaveKills ?? 0;
+      ratio = Phaser.Math.Clamp(kills / target, 0, 1);
+      this.growthHeaderText.setText(`WAVE ${params.endlessWave ?? 1} • ${kills}/${target} • ${tierCfg.name}`);
+      this.growthHeaderText.setColor('#FF9E3D');
+    } else if (params.level.isBonus && params.level.bonusDuration) {
       ratio = Phaser.Math.Clamp(params.bonusTimer / params.level.bonusDuration, 0, 1);
       this.growthHeaderText.setText(`BONUS • ${Math.ceil(params.bonusTimer)}s LEFT`);
       this.growthHeaderText.setColor('#FFE047');
@@ -2236,7 +3036,8 @@ export class HudOverlay {
       this.growthHeaderText.setColor('#9BF9FF');
     } else {
       ratio = Phaser.Math.Clamp(params.growth / Math.max(1, params.goalGrowth), 0, 1);
-      this.growthHeaderText.setText(`GROWTH • ${tierCfg.name}`);
+      const customName = sanitizeFishName(this.currentSave.fishName).toUpperCase();
+      this.growthHeaderText.setText(`${customName} • ${tierCfg.name}`);
       this.growthHeaderText.setColor(tierCfg.color);
     }
     this.fitTextWidth(this.growthHeaderText, 212);
@@ -2247,9 +3048,12 @@ export class HudOverlay {
       this.growthFill.fillStyle(0x072038, 1);
       this.growthFill.fillRoundedRect(10, 20, 216, 10, 5);
       if (ratio > 0.01) {
-        const fillHex = params.level.isBonus
-          ? 0xffe047
-          : Phaser.Display.Color.HexStringToColor(tierCfg.color).color;
+        const fillHex =
+          params.gameMode === 'endless'
+            ? 0xff7b47
+            : params.level.isBonus
+              ? 0xffe047
+              : Phaser.Display.Color.HexStringToColor(tierCfg.color).color;
         this.growthFill.fillStyle(fillHex, 1);
         this.growthFill.fillRoundedRect(10, 20, Math.max(10, 216 * ratio), 10, 5);
       }
@@ -2303,8 +3107,16 @@ export class HudOverlay {
           });
         }
       } else {
-        this.chompMeterTitle.setText('CHOMP!');
-        this.chompMeterTitle.setColor('#FFE047');
+        this.chompMeterTitle.setText(
+          params.gameMode === 'endless'
+            ? `WAVE ${params.endlessWave ?? 1}`
+            : params.gameMode === 'daily'
+              ? 'DAILY!'
+              : 'CHOMP!'
+        );
+        this.chompMeterTitle.setColor(
+          params.gameMode === 'endless' ? '#FF9E3D' : '#FFE047'
+        );
         this.fitTextWidth(this.chompMeterTitle, 198);
         const phaseTag =
           params.dayPhase === 'night'
@@ -2315,7 +3127,15 @@ export class HudOverlay {
         this.chompMeterSub.setText(
           params.mermaidActive
             ? 'MERMAID BONUS!'
-            : `LVL ${params.level.id} • ${phaseTag}`
+            : params.gameMode === 'endless'
+              ? `${params.level.biome.toUpperCase()}`
+              : params.gameMode === 'daily'
+                ? `${params.dailyModifierName ?? 'DAILY'} • ${phaseTag}`
+                : isBranchBonusLevelId(params.level.id)
+                  ? `BONUS • ${phaseTag}`
+                  : isPathDotLevelId(params.level.id)
+                    ? `PATH • ${phaseTag}`
+                    : `LVL ${params.level.id} • ${phaseTag}`
         );
         this.fitTextWidth(this.chompMeterSub, 198);
       }

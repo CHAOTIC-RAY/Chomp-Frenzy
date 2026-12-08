@@ -22,6 +22,7 @@ export const STORY_MAPS: StoryMapConfig[] = [
       name: 'GULL CAPTAIN',
       subtitle: 'Lagoon Sky Raider',
       textureKey: 'boss_sub',
+      attackStyle: 'laser_beam',
       maxHp: 4,
       targetHeightPx: 174,
       opaqueHeightPx: 318,
@@ -52,6 +53,7 @@ export const STORY_MAPS: StoryMapConfig[] = [
       name: 'BARRACUDA BRUISER',
       subtitle: 'Meadow Enforcer',
       textureKey: 'barracuda',
+      attackStyle: 'shield_jaw_dash',
       maxHp: 4,
       targetHeightPx: 170,
       opaqueHeightPx: 188,
@@ -82,6 +84,7 @@ export const STORY_MAPS: StoryMapConfig[] = [
       name: 'STARFISH QUEEN',
       subtitle: 'Crown-of-Thorns Tyrant',
       textureKey: 'boss_tyrant',
+      attackStyle: 'starburst_spikes',
       maxHp: 5,
       targetHeightPx: 188,
       opaqueHeightPx: 302,
@@ -112,6 +115,7 @@ export const STORY_MAPS: StoryMapConfig[] = [
       name: 'SLICK THE OTTER BOSS',
       subtitle: 'Kelp Gang Leader',
       textureKey: 'boss_sub',
+      attackStyle: 'zigzag_ambush',
       maxHp: 5,
       targetHeightPx: 186,
       opaqueHeightPx: 318,
@@ -143,6 +147,7 @@ export const STORY_MAPS: StoryMapConfig[] = [
       name: 'MADAME MORA',
       subtitle: 'Possessive Wreck Eel',
       textureKey: 'boss_tyrant',
+      attackStyle: 'electric_ink_coils',
       maxHp: 5,
       targetHeightPx: 196,
       opaqueHeightPx: 302,
@@ -173,6 +178,7 @@ export const STORY_MAPS: StoryMapConfig[] = [
       name: 'HAMMERHEAD HUNTER',
       subtitle: 'Open-Sea Apex Stalker',
       textureKey: 'shark',
+      attackStyle: 'shockwave_jaw_charge',
       maxHp: 5,
       targetHeightPx: 198,
       opaqueHeightPx: 263,
@@ -203,6 +209,7 @@ export const STORY_MAPS: StoryMapConfig[] = [
       name: 'ORCA MATRIARCH',
       subtitle: 'Glacial Pack Commander',
       textureKey: 'boss_tyrant',
+      attackStyle: 'ice_ram_shards',
       maxHp: 6,
       targetHeightPx: 204,
       opaqueHeightPx: 302,
@@ -234,6 +241,7 @@ export const STORY_MAPS: StoryMapConfig[] = [
       name: 'SLUDGE GULPER',
       subtitle: 'Mutated Waste Behemoth',
       textureKey: 'boss_sub',
+      attackStyle: 'toxic_sludge_lob',
       maxHp: 6,
       targetHeightPx: 206,
       opaqueHeightPx: 318,
@@ -265,6 +273,7 @@ export const STORY_MAPS: StoryMapConfig[] = [
       name: 'GIANT SQUID WARDEN',
       subtitle: 'Keeper of the Deep Cages',
       textureKey: 'octopus',
+      attackStyle: 'tentacle_ink_sweep',
       maxHp: 6,
       targetHeightPx: 208,
       opaqueHeightPx: 199,
@@ -296,6 +305,7 @@ export const STORY_MAPS: StoryMapConfig[] = [
       name: 'LORD RAZORFIN',
       subtitle: 'Tyrant of the Stolen Tide Pearl',
       textureKey: 'boss_tyrant',
+      attackStyle: 'razorfin_multiphase',
       maxHp: 7,
       targetHeightPx: 222,
       opaqueHeightPx: 302,
@@ -303,6 +313,71 @@ export const STORY_MAPS: StoryMapConfig[] = [
       pearlReward: 40,
       patrolSpeed: 225,
       chargeSpeed: 650,
+    },
+  },
+  {
+    mapId: 11,
+    title: 'Crystal Caverns',
+    subtitle: 'The Shimmering Rift',
+    story:
+      'Beyond the lair lies a hidden crystal gorge glowing with fragments of the Tide Pearl! Pip dives into the prism caves to gather the lost shards.',
+    badgeColor: '#7CF8FF',
+    mapTintHex: 0x0b2c4a,
+    bgTextureKey: 'bg_ruins',
+    farTint: 0xd0f7ff,
+    midTint: 0x7ce8ff,
+    midAlpha: 0.34,
+    beamColor: 0xb8f8ff,
+    bubbleTint: 0xd4fbff,
+    biomeFish: ['minnow', 'lanternfish', 'powder_tang', 'angelfish', 'pufferfish', 'electric_ray', 'swordfish', 'barracuda', 'shark'],
+    allowBreach: false,
+    hasThermalVents: true,
+    boss: {
+      id: 'boss_crystal_leviathan',
+      name: 'CRYSTAL LEVIATHAN',
+      subtitle: 'Prism Rift Guardian',
+      textureKey: 'boss_tyrant',
+      attackStyle: 'ice_ram_shards',
+      maxHp: 7,
+      targetHeightPx: 218,
+      opaqueHeightPx: 302,
+      opaqueWidthPx: 448,
+      pearlReward: 34,
+      patrolSpeed: 225,
+      chargeSpeed: 650,
+    },
+  },
+  {
+    mapId: 12,
+    title: 'Sunken Citadel',
+    subtitle: 'Crown of the Ancient Sea',
+    story:
+      'In the legendary Sunken Citadel, ancient tide-engines wait for the restored Pearl. Pip must pass the final guardian trials to awaken the Golden Current!',
+    badgeColor: '#FFD84D',
+    mapTintHex: 0x1a2645,
+    bgTextureKey: 'bg_clockwork',
+    farTint: 0xffeec2,
+    midTint: 0x8cc8ff,
+    midAlpha: 0.3,
+    beamColor: 0xffe894,
+    bubbleTint: 0xfff2c2,
+    biomeFish: ['minnow', 'seahorse', 'clownfish', 'angelfish', 'lionfish', 'octopus', 'electric_ray', 'swordfish', 'barracuda', 'shark'],
+    allowBreach: true,
+    hasShipwreckProp: true,
+    hasThermalVents: true,
+    boss: {
+      id: 'boss_emperor_kraken',
+      name: 'EMPEROR KRAKEN',
+      subtitle: 'Ancient Citadel Sovereign',
+      textureKey: 'octopus',
+      attackStyle: 'razorfin_multiphase',
+      maxHp: 8,
+      targetHeightPx: 226,
+      opaqueHeightPx: 199,
+      opaqueWidthPx: 320,
+      pearlReward: 50,
+      patrolSpeed: 235,
+      chargeSpeed: 675,
     },
   },
 ];
@@ -999,20 +1074,272 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       ],
     },
   ],
+
+  // MAP 11: CRYSTAL CAVERNS
+  11: [
+    {
+      name: 'Prism Entry',
+      story: 'Sunlight refracts into rainbows inside the shimmering crystal caves beyond the lair.',
+      scene: 'pearl_legends',
+      beats: [
+        { speaker: 'NARRATOR', text: 'A hidden rift opens behind the fortress—walls of glowing turquoise crystal shimmer in the deep!', mood: 'mystery', cameraZoom: 1.0 },
+        { speaker: 'PIP', text: 'Whoa! Fragments of the Tide Pearl drifted in here! Let’s gather every last one!', mood: 'calm', cameraZoom: 1.08 },
+      ],
+    },
+    {
+      name: 'Echoing Grotto',
+      story: 'Every chomp echoes through the vaulted crystal domes, drawing curious deep-reef schools.',
+      scene: 'glow_trail',
+      beats: [
+        { speaker: 'MARLO', text: 'Hear that echo? Every splash rings like a chime in this grotto!', mood: 'calm', cameraZoom: 1.02 },
+        { speaker: 'PIP', text: 'Stay nimble and ride the glowing currents!', mood: 'action', cameraZoom: 1.09 },
+      ],
+    },
+    {
+      name: 'Quartz Current',
+      story: 'Zip through crystalline vortex currents surging between giant amethyst pillars.',
+      scene: 'reef_run',
+      beats: [
+        { speaker: 'OLD PINCH', text: 'Careful around those quartz eddies—they spin faster than a lagoon whirlpool!', mood: 'tense', cameraZoom: 1.04 },
+        { speaker: 'PIP', text: 'Time to surf the crystal rush and grow MEGA-sized!', mood: 'action', cameraZoom: 1.1 },
+      ],
+    },
+    {
+      name: 'Mirror School',
+      story: 'Dazzling prism reflections confuse patrolling predators while tiny chromis dart in formation.',
+      scene: 'school_race',
+      beats: [
+        { speaker: 'NOVA', text: 'The crystal walls mirror every fin—keep your eyes sharp for real predators!', mood: 'mystery', cameraZoom: 1.03 },
+        { speaker: 'PIP', text: 'No reflection can out-chomp the real Cadet Pip!', mood: 'action', cameraZoom: 1.1 },
+      ],
+    },
+    {
+      name: 'Geode Maze',
+      story: 'Thread through hollow geodes brimming with glowing seabed pearls and lurking rays.',
+      scene: 'hydrothermal_vents',
+      hasThermalVentsOverride: true,
+      beats: [
+        { speaker: 'DOT', text: 'Look at the pearls lining these geodes! Watch out for electric rays guarding them!', mood: 'tense', cameraZoom: 1.04 },
+        { speaker: 'PIP', text: 'Shield up, dash fast, and scoop the treasure!', mood: 'triumph', cameraZoom: 1.1 },
+      ],
+    },
+    {
+      name: 'Shattered Vault',
+      story: 'Ancient crystal pillars tremble as the rift’s guardian awakens beneath the vault.',
+      scene: 'rising_tide',
+      beats: [
+        { speaker: 'ORACLE', text: 'Only a true champion of the reef can calm the Crystal Leviathan ahead.', mood: 'mystery', cameraZoom: 1.05 },
+        { speaker: 'PIP', text: 'We didn’t swim this far to turn back—bring on the guardian!', mood: 'action', cameraZoom: 1.12 },
+      ],
+    },
+    {
+      name: 'Boss: Crystal Leviathan',
+      story: 'Outmaneuver the Prism Rift Guardian to restore the final crystal shards and reveal the Sunken Citadel!',
+      scene: 'boss_orca',
+      isBoss: true,
+      beats: [
+        { speaker: 'CRYSTAL LEVIATHAN', text: 'WHO DARES DISTURB THE PRISM RIFT?! PROVE YOUR STRENGTH, LITTLE FISH!', mood: 'action', cameraZoom: 1.06 },
+        { speaker: 'PIP', text: 'We’re here to heal the sea! Grab the stun orbs and show it our chomp!', mood: 'triumph', cameraZoom: 1.12 },
+      ],
+    },
+  ],
+
+  // MAP 12: SUNKEN CITADEL
+  12: [
+    {
+      name: 'Sunken Archway',
+      story: 'Golden sandstone arches rise from azure waters at the entrance to the legendary Sunken Citadel.',
+      scene: 'the_gate',
+      beats: [
+        { speaker: 'ORACLE', text: 'Welcome, Cadet Pip, to the Sunken Citadel—heart of the ancient Golden Current.', mood: 'triumph', cameraZoom: 1.0 },
+        { speaker: 'PIP', text: 'This place is incredible! Let’s awaken the tide-engines and restore the whole ocean!', mood: 'triumph', cameraZoom: 1.09 },
+      ],
+    },
+    {
+      name: 'Tidal Colosseum',
+      story: 'Swift reef champions gather in the sunlit arena for a high-speed frenzy trial.',
+      scene: 'guard_gauntlet',
+      beats: [
+        { speaker: 'TUNA CAPTAIN', text: 'Welcome to the Tidal Colosseum! Show these ancient waters your fastest dash!', mood: 'action', cameraZoom: 1.04 },
+        { speaker: 'PIP', text: 'Chain those combos—let’s put on a show!', mood: 'triumph', cameraZoom: 1.1 },
+      ],
+    },
+    {
+      name: 'Clockwork Aqueduct',
+      story: 'Weave past brass tide-wheels and mechanical submarines patrolling the golden channels.',
+      scene: 'engine_room',
+      beats: [
+        { speaker: 'OLD PINCH', text: 'Ancient clockwork pumps and clockwork subs! Keep your shield handy, kid!', mood: 'tense', cameraZoom: 1.04 },
+        { speaker: 'PIP', text: 'Nothing stops us—time to chomp through the gears!', mood: 'action', cameraZoom: 1.1 },
+      ],
+    },
+    {
+      name: 'Guardian Pillars',
+      story: 'Soar above the turquoise waves between towering temple columns and dodge apex hunters.',
+      scene: 'storm_surge',
+      allowBreachOverride: true,
+      beats: [
+        { speaker: 'NOVA', text: 'Sky-breach over the temple arches to grab the golden pearl arcs above!', mood: 'calm', cameraZoom: 1.03 },
+        { speaker: 'PIP', text: 'Up, up, and splash—watch this aerial flip!', mood: 'triumph', cameraZoom: 1.1 },
+      ],
+    },
+    {
+      name: 'Pearl Sanctum',
+      story: 'Place the restored Tide Pearl onto the sunlit altar as the citadel begins to glow.',
+      scene: 'pearl_chamber',
+      beats: [
+        { speaker: 'ORACLE', text: 'The Tide Pearl sings again! Defend the Sanctum while the Golden Current charges!', mood: 'triumph', cameraZoom: 1.05 },
+        { speaker: 'MARLO', text: 'The whole ocean is lighting up—we’re almost there, Pip!', mood: 'triumph', cameraZoom: 1.12 },
+      ],
+    },
+    {
+      name: 'Maelstrom Spire',
+      story: 'Ride roaring thermal vents and swirling maelstroms up toward the Sovereign’s throne.',
+      scene: 'rising_tide',
+      hasThermalVentsOverride: true,
+      beats: [
+        { speaker: 'DOT', text: 'The Golden Current is waking the Emperor Kraken at the top of the spire!', mood: 'action', cameraZoom: 1.06 },
+        { speaker: 'PIP', text: 'One last climb—let’s earn the Crown of the Ancient Sea!', mood: 'action', cameraZoom: 1.12 },
+      ],
+    },
+    {
+      name: 'Boss: Emperor Kraken',
+      story: 'Best the Ancient Citadel Sovereign in the grand finale and become the legendary Champion of CHOMP!',
+      scene: 'boss_squid',
+      isBoss: true,
+      beats: [
+        { speaker: 'EMPEROR KRAKEN', text: 'AT LAST, A WORTHY CHAMPION! FACE THE MIGHT OF THE SUNKEN CITADEL!', mood: 'action', cameraZoom: 1.06 },
+        { speaker: 'PIP', text: 'For the Sunlit Lagoon and every reef in the sea—LET’S CHOMP!', mood: 'triumph', cameraZoom: 1.14 },
+      ],
+    },
+  ],
 };
 
-// Scenic winding S-curve node positions for the 7 stages within each map chapter
-const STAGE_NODE_COORDS: [number, number][] = [
-  [0.10, 0.64],
-  [0.23, 0.34],
-  [0.37, 0.66],
-  [0.50, 0.32],
-  [0.64, 0.65],
-  [0.77, 0.34],
-  [0.90, 0.52], // Stage 7: Boss Island!
-];
+// Distinct 7-stage node layouts tailored to each of the 12 story map backgrounds
+const MAP_STAGE_NODE_COORDS: Record<number, [number, number][]> = {
+  // Map 1: Sunlit Lagoon — Quincunx tropical atoll island-hopping loop
+  1: [
+    [0.10, 0.50],
+    [0.25, 0.28],
+    [0.25, 0.68],
+    [0.50, 0.48],
+    [0.72, 0.28],
+    [0.73, 0.68],
+    [0.91, 0.48],
+  ],
+  // Map 2: Seagrass Meadows — Sweeping diagonal wave rising across sandbars
+  2: [
+    [0.08, 0.67],
+    [0.24, 0.46],
+    [0.42, 0.66],
+    [0.52, 0.31],
+    [0.70, 0.36],
+    [0.76, 0.68],
+    [0.92, 0.48],
+  ],
+  // Map 3: Coral Reef — Double-crescent horseshoe arc tracing the coral rings
+  3: [
+    [0.10, 0.66],
+    [0.14, 0.30],
+    [0.38, 0.26],
+    [0.35, 0.56],
+    [0.59, 0.66],
+    [0.76, 0.46],
+    [0.92, 0.32],
+  ],
+  // Map 4: Kelp Forest — Descending canyon cascade through central channel crossroads
+  4: [
+    [0.10, 0.26],
+    [0.29, 0.38],
+    [0.15, 0.66],
+    [0.45, 0.50],
+    [0.64, 0.28],
+    [0.70, 0.66],
+    [0.90, 0.52],
+  ],
+  // Map 5: Sunken Shipwreck — Bow-to-stern hull trail weaving across masts & wreckage
+  5: [
+    [0.10, 0.36],
+    [0.29, 0.28],
+    [0.33, 0.62],
+    [0.54, 0.30],
+    [0.61, 0.65],
+    [0.81, 0.58],
+    [0.91, 0.32],
+  ],
+  // Map 6: Open Ocean — Grand northern ocean-current arch sweeping down to volcanic peak
+  6: [
+    [0.12, 0.64],
+    [0.24, 0.38],
+    [0.44, 0.25],
+    [0.66, 0.27],
+    [0.50, 0.56],
+    [0.72, 0.52],
+    [0.91, 0.66],
+  ],
+  // Map 7: Frozen Waters — Glacial diamond hopping between corner ice floes & center pack
+  7: [
+    [0.14, 0.66],
+    [0.16, 0.34],
+    [0.42, 0.26],
+    [0.48, 0.56],
+    [0.72, 0.32],
+    [0.78, 0.66],
+    [0.92, 0.45],
+  ],
+  // Map 8: Toxic Dumping Grounds — Sinuous murky channel snake around the central sludge pool
+  8: [
+    [0.09, 0.46],
+    [0.25, 0.28],
+    [0.44, 0.35],
+    [0.31, 0.64],
+    [0.58, 0.67],
+    [0.76, 0.46],
+    [0.91, 0.32],
+  ],
+  // Map 9: The Abyss — Counter-clockwise abyssal crater spiral descending into the central trench boss
+  9: [
+    [0.10, 0.30],
+    [0.15, 0.64],
+    [0.41, 0.68],
+    [0.69, 0.65],
+    [0.88, 0.46],
+    [0.66, 0.28],
+    [0.45, 0.44],
+  ],
+  // Map 10: Lord Razorfin's Lair — Clockwise volcanic encirclement converging on the central caldera
+  10: [
+    [0.11, 0.65],
+    [0.17, 0.30],
+    [0.45, 0.24],
+    [0.76, 0.28],
+    [0.89, 0.58],
+    [0.64, 0.68],
+    [0.48, 0.46],
+  ],
+  // Map 11: Crystal Caverns — Counter-clockwise crystal lagoon circuit ending at the inner prism isle
+  11: [
+    [0.24, 0.28],
+    [0.11, 0.56],
+    [0.32, 0.68],
+    [0.58, 0.67],
+    [0.84, 0.64],
+    [0.86, 0.32],
+    [0.54, 0.44],
+  ],
+  // Map 12: Sunken Citadel — Ancient temple ascent crossing the grand coral aqueduct to the eastern throne
+  12: [
+    [0.18, 0.64],
+    [0.34, 0.30],
+    [0.54, 0.37],
+    [0.48, 0.66],
+    [0.76, 0.66],
+    [0.77, 0.28],
+    [0.93, 0.48],
+  ],
+};
 
-export const MAIN_LEVEL_COUNT = 70;
+export const MAIN_LEVEL_COUNT = 84;
 
 function buildCampaignLevels(): LevelConfig[] {
   const levels: LevelConfig[] = [];
@@ -1020,33 +1347,40 @@ function buildCampaignLevels(): LevelConfig[] {
 
   for (const mapCfg of STORY_MAPS) {
     const stages = MAP_STAGES[mapCfg.mapId] ?? [];
+    const mapCoords = MAP_STAGE_NODE_COORDS[mapCfg.mapId] ?? MAP_STAGE_NODE_COORDS[1];
     for (let sIdx = 0; sIdx < stages.length; sIdx++) {
       const stage = stages[sIdx];
       const stageNum = sIdx + 1; // 1..7
       const progress = (globalId - 1) / (MAIN_LEVEL_COUNT - 1); // 0..1
-      const [mapX, mapY] = STAGE_NODE_COORDS[sIdx] ?? [0.5, 0.5];
+      const [mapX, mapY] = mapCoords[sIdx] ?? [0.5, 0.5];
 
-      // Smoothly scaling growth goal & star thresholds across 70 levels
+      // Noticeably scaling growth goal, predator density & hazards across 12 maps / 84 levels
       const baseGoal =
         globalId === 1
-          ? 100
-          : Math.round(95 + mapCfg.mapId * 16 + stageNum * 9 + (stage.isBoss ? 25 : 0));
-      const s1 = Math.round(380 + globalId * 42);
+          ? 240
+          : Math.round(
+              215 +
+                mapCfg.mapId * 64 +
+                stageNum * 28 +
+                Math.pow(mapCfg.mapId, 1.42) * 12 +
+                (stage.isBoss ? 85 : 0)
+            );
+      const s1 = Math.round(380 + globalId * 46);
       const s2 = Math.round(s1 * 2.05);
       const s3 = Math.round(s1 * 3.35);
 
       const maxPredators = stage.isBoss
-        ? Math.min(4, 1 + Math.floor(mapCfg.mapId / 3))
-        : Math.min(4, Math.max(1, Math.floor((mapCfg.mapId + (stageNum >= 4 ? 1 : 0)) / 3)));
+        ? Math.min(7, 2 + Math.floor(mapCfg.mapId * 0.45))
+        : Math.min(7, Math.max(1, Math.floor(1 + mapCfg.mapId * 0.46 + (stageNum >= 4 ? 0.6 : 0))));
 
       const whirlpoolInterval =
-        mapCfg.mapId >= 2 && (stageNum >= 3 || stage.isBoss)
-          ? Math.max(8.0, 14.5 - progress * 5.0)
+        mapCfg.mapId >= 2 && (stageNum >= 2 || stage.isBoss)
+          ? Math.max(5.6, 13.8 - progress * 7.8)
           : 0;
 
       const subInterval =
-        mapCfg.mapId >= 5 && (stageNum >= 2 || stage.isBoss)
-          ? Math.max(8.5, 14.0 - progress * 4.5)
+        mapCfg.mapId >= 4 && (stageNum >= 2 || stage.isBoss)
+          ? Math.max(6.4, 13.6 - progress * 6.8)
           : 0;
 
       levels.push({
@@ -1074,9 +1408,9 @@ function buildCampaignLevels(): LevelConfig[] {
         hasThermalVents: stage.hasThermalVentsOverride ?? mapCfg.hasThermalVents,
         whirlpoolInterval,
         subInterval,
-        powerupInterval: stage.isBoss ? 8.0 : 9.2,
+        powerupInterval: stage.isBoss ? 8.4 : Math.min(11.2, 9.2 + progress * 1.8),
         maxPredators,
-        hasSharks: mapCfg.mapId >= 5 || (mapCfg.mapId >= 3 && Boolean(stage.isBoss)),
+        hasSharks: mapCfg.mapId >= 4 || (mapCfg.mapId >= 3 && Boolean(stage.isBoss)),
         badgeColor: mapCfg.badgeColor,
         starThresholds: [s1, s2, s3],
       });
@@ -1084,10 +1418,10 @@ function buildCampaignLevels(): LevelConfig[] {
     }
   }
 
-  // Keep the 2 beloved Bonus Atolls accessible (IDs 71 & 72, mapId = 0)
+  // 4 Bonus Atolls accessible on the ★ Bonus tab (IDs 85..88, mapId = 0)
   levels.push(
     {
-      id: 71,
+      id: 85,
       mapId: 0,
       stageIndex: 1,
       name: 'Sunken Ruins Pearl Frenzy',
@@ -1100,8 +1434,8 @@ function buildCampaignLevels(): LevelConfig[] {
         { speaker: 'PIP', text: 'Zero predators and endless pearls?! Best detour EVER!', mood: 'triumph', cameraZoom: 1.08 },
       ],
       goalGrowth: 9999,
-      mapX: 0.34,
-      mapY: 0.50,
+      mapX: 0.17,
+      mapY: 0.44,
       bgTextureKey: 'bg_ruins',
       farTint: 0xffffff,
       midTint: 0x9de8e0,
@@ -1122,7 +1456,7 @@ function buildCampaignLevels(): LevelConfig[] {
       starThresholds: [1200, 2600, 4500],
     },
     {
-      id: 72,
+      id: 86,
       mapId: 0,
       stageIndex: 2,
       name: 'Sky-Breach Pearl Bash',
@@ -1135,8 +1469,8 @@ function buildCampaignLevels(): LevelConfig[] {
         { speaker: 'PIP', text: 'Dash upward through the waves to leap into the sky and grab ’em all!', mood: 'triumph', cameraZoom: 1.08 },
       ],
       goalGrowth: 9999,
-      mapX: 0.66,
-      mapY: 0.50,
+      mapX: 0.39,
+      mapY: 0.58,
       bgTextureKey: 'reef_far',
       farTint: 0xffffff,
       midTint: 0x9bf9ff,
@@ -1156,6 +1490,77 @@ function buildCampaignLevels(): LevelConfig[] {
       hasSharks: false,
       badgeColor: '#4EE1FF',
       starThresholds: [1500, 3200, 5200],
+    },
+    {
+      id: 87,
+      mapId: 0,
+      stageIndex: 3,
+      name: 'Crystal Drift Pearl Dash',
+      biome: 'Bonus Prism Grotto',
+      story:
+        'BONUS ATOLL! Glide through a shimmering crystal cavern packed with luminous pearls and nonstop speed boosts!',
+      cutsceneScene: 'glow_trail',
+      cutsceneBeats: [
+        { speaker: 'NARRATOR', text: 'A secret crystal cove shimmers with drifting clusters of glowing pearls!', mood: 'mystery', cameraZoom: 1.0 },
+        { speaker: 'PIP', text: 'Sparkles everywhere! Let’s scoop up a mountain of pearls!', mood: 'triumph', cameraZoom: 1.08 },
+      ],
+      goalGrowth: 9999,
+      mapX: 0.61,
+      mapY: 0.44,
+      bgTextureKey: 'bg_abyss',
+      farTint: 0xd0f7ff,
+      midTint: 0x7ce8ff,
+      midAlpha: 0.34,
+      beamColor: 0x9bf9ff,
+      bubbleTint: 0xd4fbff,
+      biomeFish: ['minnow', 'lanternfish', 'butterflyfish', 'angelfish'],
+      isBonus: true,
+      bonusKind: 'pearl_frenzy',
+      bonusDuration: 34,
+      unlockRequirement: 1,
+      whirlpoolInterval: 0,
+      subInterval: 0,
+      powerupInterval: 4.0,
+      maxPredators: 0,
+      hasSharks: false,
+      badgeColor: '#7CF8FF',
+      starThresholds: [1600, 3400, 5600],
+    },
+    {
+      id: 88,
+      mapId: 0,
+      stageIndex: 4,
+      name: 'Citadel Sky-Leap Sprint',
+      biome: 'Bonus Golden Lagoon',
+      story:
+        'BONUS ATOLL! Soar high above the Sunken Citadel arches to chain mega aerial flips and golden pearl rings!',
+      cutsceneScene: 'the_gate',
+      cutsceneBeats: [
+        { speaker: 'NARRATOR', text: 'Golden sunlight crowns the Sunken Citadel as rings of Sky Pearls dance above the waves!', mood: 'triumph', cameraZoom: 1.0 },
+        { speaker: 'PIP', text: 'Time to fly! Let’s set a brand-new aerial pearl record!', mood: 'triumph', cameraZoom: 1.08 },
+      ],
+      goalGrowth: 9999,
+      mapX: 0.83,
+      mapY: 0.58,
+      bgTextureKey: 'bg_clockwork',
+      farTint: 0xffeec2,
+      midTint: 0xffe07d,
+      midAlpha: 0.32,
+      beamColor: 0xffe894,
+      bubbleTint: 0xfff2c2,
+      biomeFish: ['minnow', 'clownfish', 'powder_tang', 'angelfish'],
+      allowBreach: true,
+      isBonus: true,
+      bonusKind: 'sky_breach',
+      bonusDuration: 38,
+      unlockRequirement: 1,
+      whirlpoolInterval: 0,
+      subInterval: 0,
+      powerupInterval: 4.5,
+      maxPredators: 0,
+      hasSharks: false,
+      badgeColor: '#FFD84D',
+      starThresholds: [1800, 3800, 6200],
     }
   );
 

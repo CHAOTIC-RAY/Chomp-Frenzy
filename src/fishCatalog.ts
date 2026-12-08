@@ -1,4 +1,4 @@
-import { ALL_FISH_KINDS, FISH_SPECIES } from './config';
+import { ALL_FISH_KINDS, EXTRA_FISH_SPRITES, FISH_SPECIES } from './config';
 import {
   FishBodyShape,
   FishCatalogEntry,
@@ -9,8 +9,8 @@ import {
   FishTailStyle,
 } from './types';
 
-export const TOTAL_PROCEDURAL_VARIANTS = 1104;
-export const TOTAL_FISH_SPECIES = ALL_FISH_KINDS.length + TOTAL_PROCEDURAL_VARIANTS; // 1,118 species!
+export const TOTAL_PROCEDURAL_VARIANTS = 3168; // 48 prefixes x 66 families
+export const TOTAL_FISH_SPECIES = ALL_FISH_KINDS.length + TOTAL_PROCEDURAL_VARIANTS; // 3,182 species!
 
 const BODY_SHAPES: FishBodyShape[] = [
   'reef_oval',
@@ -249,9 +249,113 @@ const PALETTES: FishPalette[] = [
     glowHex: 0xff914d,
     glowCss: '#FF914D',
   },
+  {
+    name: 'Glacier Frost',
+    bodyHex: 0x7ef2ff,
+    bodyCss: '#7EF2FF',
+    accentHex: 0x3266d6,
+    accentCss: '#3266D6',
+    bellyHex: 0xe8fdff,
+    bellyCss: '#E8FDFF',
+    finHex: 0x40b8e6,
+    finCss: '#40B8E6',
+    glowHex: 0xb8fbff,
+    glowCss: '#B8FBFF',
+  },
+  {
+    name: 'Orchid Bloom',
+    bodyHex: 0xc86bff,
+    bodyCss: '#C86BFF',
+    accentHex: 0xffea61,
+    accentCss: '#FFEA61',
+    bellyHex: 0xf2d9ff,
+    bellyCss: '#F2D9FF',
+    finHex: 0x8a34c9,
+    finCss: '#8A34C9',
+    glowHex: 0xe2a8ff,
+    glowCss: '#E2A8FF',
+  },
+  {
+    name: 'Seagrass Jade',
+    bodyHex: 0x21b88a,
+    bodyCss: '#21B88A',
+    accentHex: 0xffcf54,
+    accentCss: '#FFCF54',
+    bellyHex: 0xc2ffeb,
+    bellyCss: '#C2FFEB',
+    finHex: 0x117a65,
+    finCss: '#117A65',
+    glowHex: 0x70ffd4,
+    glowCss: '#70FFD4',
+  },
+  {
+    name: 'Tangerine Spark',
+    bodyHex: 0xff6e2e,
+    bodyCss: '#FF6E2E',
+    accentHex: 0x3ef2ff,
+    accentCss: '#3EF2FF',
+    bellyHex: 0xffdfc4,
+    bellyCss: '#FFDFC4',
+    finHex: 0xc93b12,
+    finCss: '#C93B12',
+    glowHex: 0xffad73,
+    glowCss: '#FFAD73',
+  },
+  {
+    name: 'Starry Sapphire',
+    bodyHex: 0x1e54c8,
+    bodyCss: '#1E54C8',
+    accentHex: 0x9bf9ff,
+    accentCss: '#9BF9FF',
+    bellyHex: 0xa8c8ff,
+    bellyCss: '#A8C8FF',
+    finHex: 0x102d78,
+    finCss: '#102D78',
+    glowHex: 0x7ac8ff,
+    glowCss: '#7AC8FF',
+  },
+  {
+    name: 'Rose Quartz',
+    bodyHex: 0xff7da8,
+    bodyCss: '#FF7DA8',
+    accentHex: 0xfff5a8,
+    accentCss: '#FFF5A8',
+    bellyHex: 0xffe0eb,
+    bellyCss: '#FFE0EB',
+    finHex: 0xd14274,
+    finCss: '#D14274',
+    glowHex: 0xffb8d0,
+    glowCss: '#FFB8D0',
+  },
+  {
+    name: 'Citrus Lime',
+    bodyHex: 0x99e62e,
+    bodyCss: '#99E62E',
+    accentHex: 0x1fc8ff,
+    accentCss: '#1FC8FF',
+    bellyHex: 0xe6ffb8,
+    bellyCss: '#E6FFB8',
+    finHex: 0x5ca612,
+    finCss: '#5CA612',
+    glowHex: 0xccff70,
+    glowCss: '#CCFF70',
+  },
+  {
+    name: 'Midnight Opal',
+    bodyHex: 0x26326b,
+    bodyCss: '#26326B',
+    accentHex: 0xff6be0,
+    accentCss: '#FF6BE0',
+    bellyHex: 0x7e8fd4,
+    bellyCss: '#7E8FD4',
+    finHex: 0x141b42,
+    finCss: '#141B42',
+    glowHex: 0xff94ec,
+    glowCss: '#FF94EC',
+  },
 ];
 
-// 24 Maldivian atoll & ocean prefixes x 46 distinctive species families = 1,104 unique names!
+// 48 Maldivian atoll & ocean prefixes x 66 distinctive species families = 3,168 unique variants!
 const PREFIXES = [
   'Ari',
   'Baa',
@@ -277,62 +381,114 @@ const PREFIXES = [
   'Neon',
   'Thermal',
   'Monsoon',
+  'Shaviyani',
+  'Haa',
+  'Laamu',
+  'Alifu',
+  'Dhaalu',
+  'Gnaviyani',
+  'Azure',
+  'Prism',
+  'Tidal',
+  'Drift',
+  'Sunken',
+  'Radiant',
+  'Crystal',
+  'Opal',
+  'Emerald',
+  'Sapphire',
+  'Aurora',
+  'Twilight',
+  'Zephyr',
+  'Shimmer',
+  'Glacier',
+  'Tempest',
+  'Celestial',
+  'Tropical',
 ];
 
 const FAMILIES: {
   name: string;
   shape: FishBodyShape;
+  spriteId: string;
   tier: number;
   predator?: boolean;
   status?: FishStatusEffect;
   biomeHint: number[];
 }[] = [
-  { name: 'Chromis', shape: 'reef_oval', tier: 0, biomeHint: [1, 2, 7, 8] },
-  { name: 'Anthias', shape: 'reef_oval', tier: 0, biomeHint: [1, 2, 3, 7] },
-  { name: 'Damselfish', shape: 'tang_disc', tier: 0, biomeHint: [1, 2, 4, 8] },
-  { name: 'Goby', shape: 'wrasse_sleek', tier: 0, biomeHint: [1, 2, 5, 7] },
-  { name: 'Blenny', shape: 'wrasse_sleek', tier: 0, biomeHint: [1, 2, 4, 5] },
-  { name: 'Dartfish', shape: 'long_dart', tier: 0, biomeHint: [1, 3, 7, 8] },
-  { name: 'Cardinalfish', shape: 'reef_oval', tier: 0, biomeHint: [1, 3, 5, 6] },
-  { name: 'Fusilier', shape: 'long_dart', tier: 0, biomeHint: [1, 2, 4, 8] },
-  { name: 'Glassfish', shape: 'lantern_deep', tier: 0, biomeHint: [2, 3, 6, 7] },
-  { name: 'Sprat', shape: 'long_dart', tier: 0, biomeHint: [1, 2, 7, 8] },
-  { name: 'Dottyback', shape: 'wrasse_sleek', tier: 0, biomeHint: [1, 3, 4, 5] },
-  { name: 'Pipefish', shape: 'long_dart', tier: 0, biomeHint: [2, 3, 5, 7] },
-  { name: 'Tang', shape: 'tang_disc', tier: 1, biomeHint: [1, 2, 4, 7, 8] },
-  { name: 'Surgeonfish', shape: 'tang_disc', tier: 1, biomeHint: [1, 2, 4, 5] },
-  { name: 'Butterflyfish', shape: 'butterfly_kite', tier: 1, biomeHint: [1, 2, 3, 7] },
-  { name: 'Bannerfish', shape: 'banner_crest', tier: 1, biomeHint: [1, 2, 5, 8] },
-  { name: 'Wrasse', shape: 'wrasse_sleek', tier: 1, biomeHint: [1, 2, 4, 5] },
-  { name: 'Parrotfish', shape: 'reef_oval', tier: 1, biomeHint: [1, 2, 4, 5] },
-  { name: 'Snapper', shape: 'reef_oval', tier: 1, biomeHint: [1, 2, 4, 5] },
-  { name: 'Sweetlips', shape: 'reef_oval', tier: 1, biomeHint: [2, 3, 4, 5] },
-  { name: 'Squirrelfish', shape: 'lantern_deep', tier: 1, biomeHint: [3, 4, 5, 6] },
-  { name: 'Soldierfish', shape: 'reef_oval', tier: 1, biomeHint: [3, 4, 5, 6] },
-  { name: 'Hawkfish', shape: 'wrasse_sleek', tier: 1, biomeHint: [1, 2, 4, 5] },
-  { name: 'Goatfish', shape: 'wrasse_sleek', tier: 1, biomeHint: [1, 2, 4, 5] },
-  { name: 'Rabbitfish', shape: 'tang_disc', tier: 1, status: 'poison', biomeHint: [2, 4, 5] },
-  { name: 'Boxfish', shape: 'puffer_round', tier: 1, biomeHint: [1, 3, 4, 7] },
-  { name: 'Filefish', shape: 'trigger_wedge', tier: 1, biomeHint: [2, 3, 4, 5] },
-  { name: 'Lanternfish', shape: 'lantern_deep', tier: 1, biomeHint: [3, 5, 6, 7] },
-  { name: 'Flashlightfish', shape: 'lantern_deep', tier: 1, biomeHint: [3, 5, 6] },
-  { name: 'Angelfish', shape: 'angel_tall', tier: 2, biomeHint: [1, 2, 3, 5] },
-  { name: 'Batfish', shape: 'angel_tall', tier: 2, biomeHint: [2, 3, 4, 5] },
-  { name: 'Triggerfish', shape: 'trigger_wedge', tier: 2, biomeHint: [1, 2, 4, 5] },
-  { name: 'Unicornfish', shape: 'banner_crest', tier: 2, biomeHint: [2, 3, 4, 5] },
-  { name: 'Puffer', shape: 'puffer_round', tier: 2, status: 'poison', biomeHint: [1, 4, 5] },
-  { name: 'Porcupinefish', shape: 'puffer_round', tier: 2, status: 'poison', biomeHint: [2, 4, 5, 6] },
-  { name: 'Scorpionfish', shape: 'trigger_wedge', tier: 2, status: 'poison', biomeHint: [4, 5, 6] },
-  { name: 'Moorish Idol', shape: 'banner_crest', tier: 2, biomeHint: [1, 2, 3, 5] },
-  { name: 'Grouper', shape: 'reef_oval', tier: 2, biomeHint: [2, 4, 5, 6] },
-  { name: 'Trevally', shape: 'long_dart', tier: 2, predator: true, biomeHint: [2, 4, 5, 6] },
-  { name: 'Tuna', shape: 'shark_torpedo', tier: 2, predator: true, biomeHint: [2, 4, 5, 6] },
-  { name: 'Manta', shape: 'ray_glide', tier: 2, biomeHint: [2, 3, 5, 6] },
-  { name: 'Stingray', shape: 'ray_glide', tier: 2, status: 'shock', biomeHint: [2, 3, 5, 6] },
-  { name: 'Cuttlefish', shape: 'puffer_round', tier: 2, status: 'ink', biomeHint: [3, 4, 5, 6] },
-  { name: 'Barracuda', shape: 'long_dart', tier: 2, predator: true, biomeHint: [3, 4, 5, 6] },
-  { name: 'Hammerhead', shape: 'shark_torpedo', tier: 3, predator: true, biomeHint: [3, 4, 5, 6] },
-  { name: 'Reef Shark', shape: 'shark_torpedo', tier: 3, predator: true, biomeHint: [3, 4, 5, 6] },
+  // --- TIER 0 (SMALL PREY) ---
+  { name: 'Chromis', shape: 'reef_oval', spriteId: 'fish_chromis', tier: 0, biomeHint: [1, 2, 7, 8] },
+  { name: 'Anthias', shape: 'reef_oval', spriteId: 'fish_chromis', tier: 0, biomeHint: [1, 2, 3, 7] },
+  { name: 'Damselfish', shape: 'tang_disc', spriteId: 'powder_tang', tier: 0, biomeHint: [1, 2, 4, 8] },
+  { name: 'Goby', shape: 'wrasse_sleek', spriteId: 'fish_wrasse', tier: 0, biomeHint: [1, 2, 5, 7] },
+  { name: 'Blenny', shape: 'wrasse_sleek', spriteId: 'fish_wrasse', tier: 0, biomeHint: [1, 2, 4, 5] },
+  { name: 'Dartfish', shape: 'long_dart', spriteId: 'fish_dartfish', tier: 0, biomeHint: [1, 3, 7, 8] },
+  { name: 'Cardinalfish', shape: 'reef_oval', spriteId: 'fish_chromis', tier: 0, biomeHint: [1, 3, 5, 6] },
+  { name: 'Fusilier', shape: 'long_dart', spriteId: 'fish_dartfish', tier: 0, biomeHint: [1, 2, 4, 8] },
+  { name: 'Glassfish', shape: 'lantern_deep', spriteId: 'lanternfish', tier: 0, biomeHint: [2, 3, 6, 7] },
+  { name: 'Sprat', shape: 'long_dart', spriteId: 'minnow', tier: 0, biomeHint: [1, 2, 7, 8] },
+  { name: 'Dottyback', shape: 'wrasse_sleek', spriteId: 'fish_wrasse', tier: 0, biomeHint: [1, 3, 4, 5] },
+  { name: 'Pipefish', shape: 'long_dart', spriteId: 'seahorse', tier: 0, biomeHint: [2, 3, 5, 7] },
+  { name: 'Mandarinfish', shape: 'reef_oval', spriteId: 'fish_mandarinfish', tier: 0, biomeHint: [1, 2, 3, 7] },
+  { name: 'Dragonet', shape: 'reef_oval', spriteId: 'fish_mandarinfish', tier: 0, biomeHint: [1, 2, 5, 8] },
+  { name: 'Firefish', shape: 'long_dart', spriteId: 'fish_dartfish', tier: 0, biomeHint: [1, 3, 5, 7] },
+  { name: 'Jawfish', shape: 'wrasse_sleek', spriteId: 'fish_chromis', tier: 0, biomeHint: [1, 2, 4, 6] },
+  { name: 'Pygmy Seahorse', shape: 'long_dart', spriteId: 'seahorse', tier: 0, biomeHint: [1, 2, 3, 8] },
+  { name: 'Neon Tetra', shape: 'long_dart', spriteId: 'minnow', tier: 0, biomeHint: [1, 3, 6, 7] },
+
+  // --- TIER 1 (MEDIUM REEF FISH) ---
+  { name: 'Tang', shape: 'tang_disc', spriteId: 'powder_tang', tier: 1, biomeHint: [1, 2, 4, 7, 8] },
+  { name: 'Surgeonfish', shape: 'tang_disc', spriteId: 'powder_tang', tier: 1, biomeHint: [1, 2, 4, 5] },
+  { name: 'Butterflyfish', shape: 'butterfly_kite', spriteId: 'butterflyfish', tier: 1, biomeHint: [1, 2, 3, 7] },
+  { name: 'Bannerfish', shape: 'banner_crest', spriteId: 'fish_bannerfish', tier: 1, biomeHint: [1, 2, 5, 8] },
+  { name: 'Wrasse', shape: 'wrasse_sleek', spriteId: 'fish_wrasse', tier: 1, biomeHint: [1, 2, 4, 5] },
+  { name: 'Parrotfish', shape: 'reef_oval', spriteId: 'fish_parrotfish', tier: 1, biomeHint: [1, 2, 4, 5] },
+  { name: 'Snapper', shape: 'reef_oval', spriteId: 'fish_parrotfish', tier: 1, biomeHint: [1, 2, 4, 5] },
+  { name: 'Sweetlips', shape: 'reef_oval', spriteId: 'clownfish', tier: 1, biomeHint: [2, 3, 4, 5] },
+  { name: 'Squirrelfish', shape: 'lantern_deep', spriteId: 'lanternfish', tier: 1, biomeHint: [3, 4, 5, 6] },
+  { name: 'Soldierfish', shape: 'reef_oval', spriteId: 'fish_parrotfish', tier: 1, biomeHint: [3, 4, 5, 6] },
+  { name: 'Hawkfish', shape: 'wrasse_sleek', spriteId: 'fish_wrasse', tier: 1, biomeHint: [1, 2, 4, 5] },
+  { name: 'Goatfish', shape: 'wrasse_sleek', spriteId: 'fish_dartfish', tier: 1, biomeHint: [1, 2, 4, 5] },
+  { name: 'Rabbitfish', shape: 'tang_disc', spriteId: 'powder_tang', tier: 1, status: 'poison', biomeHint: [2, 4, 5] },
+  { name: 'Boxfish', shape: 'puffer_round', spriteId: 'fish_boxfish', tier: 1, biomeHint: [1, 3, 4, 7] },
+  { name: 'Filefish', shape: 'trigger_wedge', spriteId: 'fish_triggerfish', tier: 1, biomeHint: [2, 3, 4, 5] },
+  { name: 'Lanternfish', shape: 'lantern_deep', spriteId: 'lanternfish', tier: 1, biomeHint: [3, 5, 6, 7] },
+  { name: 'Flashlightfish', shape: 'lantern_deep', spriteId: 'lanternfish', tier: 1, biomeHint: [3, 5, 6] },
+  { name: 'Nautilus', shape: 'puffer_round', spriteId: 'fish_nautilus', tier: 1, biomeHint: [2, 3, 5, 6] },
+  { name: 'Anemonefish', shape: 'reef_oval', spriteId: 'clownfish', tier: 1, biomeHint: [1, 2, 7, 8] },
+  { name: 'Crested Idol', shape: 'banner_crest', spriteId: 'fish_moorish_idol', tier: 1, biomeHint: [1, 2, 3, 8] },
+  { name: 'Cowfish', shape: 'puffer_round', spriteId: 'fish_boxfish', tier: 1, biomeHint: [1, 2, 4, 7] },
+  { name: 'Scooter Blenny', shape: 'reef_oval', spriteId: 'fish_mandarinfish', tier: 1, biomeHint: [1, 2, 5, 7] },
+
+  // --- TIER 2 (LARGE FISH & MID-PREDATORS) ---
+  { name: 'Angelfish', shape: 'angel_tall', spriteId: 'angelfish', tier: 2, biomeHint: [1, 2, 3, 5] },
+  { name: 'Batfish', shape: 'angel_tall', spriteId: 'angelfish', tier: 2, biomeHint: [2, 3, 4, 5] },
+  { name: 'Triggerfish', shape: 'trigger_wedge', spriteId: 'fish_triggerfish', tier: 2, biomeHint: [1, 2, 4, 5] },
+  { name: 'Unicornfish', shape: 'banner_crest', spriteId: 'fish_bannerfish', tier: 2, biomeHint: [2, 3, 4, 5] },
+  { name: 'Puffer', shape: 'puffer_round', spriteId: 'pufferfish', tier: 2, status: 'poison', biomeHint: [1, 4, 5] },
+  { name: 'Porcupinefish', shape: 'puffer_round', spriteId: 'pufferfish', tier: 2, status: 'poison', biomeHint: [2, 4, 5, 6] },
+  { name: 'Scorpionfish', shape: 'trigger_wedge', spriteId: 'lionfish', tier: 2, status: 'poison', biomeHint: [4, 5, 6] },
+  { name: 'Moorish Idol', shape: 'banner_crest', spriteId: 'fish_moorish_idol', tier: 2, biomeHint: [1, 2, 3, 5] },
+  { name: 'Grouper', shape: 'reef_oval', spriteId: 'fish_grouper', tier: 2, biomeHint: [2, 4, 5, 6] },
+  { name: 'Trevally', shape: 'long_dart', spriteId: 'swordfish', tier: 2, predator: true, biomeHint: [2, 4, 5, 6] },
+  { name: 'Tuna', shape: 'shark_torpedo', spriteId: 'barracuda', tier: 2, predator: true, biomeHint: [2, 4, 5, 6] },
+  { name: 'Manta', shape: 'ray_glide', spriteId: 'fish_manta', tier: 2, biomeHint: [2, 3, 5, 6] },
+  { name: 'Stingray', shape: 'ray_glide', spriteId: 'electric_ray', tier: 2, status: 'shock', biomeHint: [2, 3, 5, 6] },
+  { name: 'Cuttlefish', shape: 'puffer_round', spriteId: 'octopus', tier: 2, status: 'ink', biomeHint: [3, 4, 5, 6] },
+  { name: 'Barracuda', shape: 'long_dart', spriteId: 'barracuda', tier: 2, predator: true, biomeHint: [3, 4, 5, 6] },
+  { name: 'Moray Eel', shape: 'wrasse_sleek', spriteId: 'fish_moray', tier: 2, predator: true, biomeHint: [2, 4, 5, 6] },
+  { name: 'Coelacanth', shape: 'reef_oval', spriteId: 'fish_coelacanth', tier: 2, biomeHint: [3, 5, 6, 8] },
+  { name: 'Ribbon Eel', shape: 'wrasse_sleek', spriteId: 'fish_moray', tier: 2, biomeHint: [1, 2, 3, 7] },
+  { name: 'Spiral Nautilus', shape: 'puffer_round', spriteId: 'fish_nautilus', tier: 2, biomeHint: [3, 5, 6, 8] },
+  { name: 'Coral Hind', shape: 'reef_oval', spriteId: 'fish_grouper', tier: 2, biomeHint: [1, 2, 4, 5] },
+
+  // --- TIER 3 (APEX & OCEAN GIANTS) ---
+  { name: 'Hammerhead', shape: 'shark_torpedo', spriteId: 'fish_hammerhead', tier: 3, predator: true, biomeHint: [3, 4, 5, 6] },
+  { name: 'Reef Shark', shape: 'shark_torpedo', spriteId: 'shark', tier: 3, predator: true, biomeHint: [3, 4, 5, 6] },
+  { name: 'Ocean Sunfish', shape: 'angel_tall', spriteId: 'fish_sunfish', tier: 3, biomeHint: [2, 3, 5, 8] },
+  { name: 'Blue Marlin', shape: 'long_dart', spriteId: 'fish_marlin', tier: 3, predator: true, biomeHint: [2, 4, 5, 6] },
+  { name: 'Whale Shark', shape: 'shark_torpedo', spriteId: 'fish_whale_shark', tier: 3, biomeHint: [1, 2, 3, 8] },
+  { name: 'Ancient Coelacanth', shape: 'reef_oval', spriteId: 'fish_coelacanth', tier: 3, predator: true, biomeHint: [3, 5, 6] },
 ];
 
 const HABITAT_NOTES = [
@@ -344,7 +500,48 @@ const HABITAT_NOTES = [
   'sparkles beneath moonlit tropical atoll waves.',
   'darts between sea fans with nimble tail strokes.',
   'gathers in dazzling schools above pearl-rich seabeds.',
+  'cruises effortlessly along turquoise outer reef walls.',
+  'dances through golden sunbeams in crystal-clear shallows.',
+  'explores hidden coral arches and sparkling sea caves.',
+  'drifts serenely over pastel staghorn coral terraces.',
+  'surges through brisk oceanic channels with vibrant fins.',
+  'twinkles like a jewel in deep sapphire twilight waters.',
 ];
+
+function resolveSpriteMeta(spriteId: string): {
+  spriteKey: string;
+  iconFile: string;
+  animKey?: string;
+  opaqueHeightPx: number;
+  opaqueWidthPx: number;
+} {
+  const extra = EXTRA_FISH_SPRITES[spriteId];
+  if (extra) {
+    return {
+      spriteKey: extra.textureKey,
+      iconFile: extra.iconFile,
+      animKey: extra.animKey,
+      opaqueHeightPx: extra.opaqueHeightPx,
+      opaqueWidthPx: extra.opaqueWidthPx,
+    };
+  }
+  const base = FISH_SPECIES[spriteId as keyof typeof FISH_SPECIES];
+  if (base) {
+    return {
+      spriteKey: base.textureKey,
+      iconFile: base.iconFile,
+      animKey: base.animKey,
+      opaqueHeightPx: base.opaqueHeightPx,
+      opaqueWidthPx: base.opaqueWidthPx,
+    };
+  }
+  return {
+    spriteKey: 'fish_chromis',
+    iconFile: 'assets/sprites/fish_chromis.png',
+    opaqueHeightPx: 279,
+    opaqueWidthPx: 384,
+  };
+}
 
 // Deterministic integer hash for varied but reproducible traits
 function hashInt(n: number): number {
@@ -385,6 +582,11 @@ function buildCatalog(): void {
       chaseSpeed: sp.chaseSpeed,
       detectRadius: sp.detectRadius,
       loseInterestRadius: sp.loseInterestRadius,
+      spriteKey: sp.textureKey,
+      iconFile: sp.iconFile,
+      animKey: sp.animKey,
+      opaqueHeightPx: sp.opaqueHeightPx,
+      opaqueWidthPx: sp.opaqueWidthPx,
       bodyShape: BODY_SHAPES[i % BODY_SHAPES.length],
       tailStyle: TAIL_STYLES[i % TAIL_STYLES.length],
       finStyle: FIN_STYLES[i % FIN_STYLES.length],
@@ -397,7 +599,7 @@ function buildCatalog(): void {
     BY_DEX.set(entry.dexNumber, entry);
   }
 
-  // 2. Generate 1,104 unique modular procedural rigged species (#0015..#1118)
+  // 2. Generate 1,104 unique catalog species (#0015..#1118) backed by image-generated Vector Toon sprites
   let dex = ALL_FISH_KINDS.length + 1;
   for (let pIdx = 0; pIdx < PREFIXES.length; pIdx++) {
     for (let fIdx = 0; fIdx < FAMILIES.length; fIdx++) {
@@ -415,8 +617,8 @@ function buildCatalog(): void {
       const predator = Boolean(fam.predator);
       const statusEffect: FishStatusEffect = fam.status ?? 'none';
 
-      const baseTargetH = tier === 0 ? 38 : tier === 1 ? 54 : tier === 2 ? 72 : 108;
-      const heightJitter = ((h >>> 16) % 11) - 5;
+      const baseTargetH = tier === 0 ? 32 : tier === 1 ? 68 : tier === 2 ? 104 : 150;
+      const heightJitter = ((h >>> 16) % 5) - 2;
       const targetHeightPx = baseTargetH + heightJitter;
 
       const speedBase = predator ? 168 : tier === 0 ? 112 : tier === 1 ? 124 : 108;
@@ -425,12 +627,13 @@ function buildCatalog(): void {
 
       const score =
         (tier === 0 ? 20 : tier === 1 ? 40 : tier === 2 ? 78 : 175) + ((h >>> 18) % 16);
-      const growth = tier === 0 ? 7 : tier === 1 ? 12 : tier === 2 ? 19 : 32;
+      const growth = tier === 0 ? 5 : tier === 1 ? 9 : tier === 2 ? 14 : 26;
 
       const habitatNote = HABITAT_NOTES[(h >>> 10) % HABITAT_NOTES.length];
       const id = `v_${String(dex).padStart(4, '0')}`;
       const label = `${prefix} ${fam.name}`;
       const bio = `A ${palette.name.toLowerCase()} ${fam.name.toLowerCase()} with ${pattern} markings that ${habitatNote}`;
+      const spriteMeta = resolveSpriteMeta(fam.spriteId);
 
       const entry: FishCatalogEntry = {
         dexNumber: dex,
@@ -450,6 +653,11 @@ function buildCatalog(): void {
         chaseSpeed: predator ? speedMax + 60 : 0,
         detectRadius: predator ? (tier >= 3 ? 230 : 200) : 0,
         loseInterestRadius: predator ? (tier >= 3 ? 310 : 270) : 0,
+        spriteKey: spriteMeta.spriteKey,
+        iconFile: spriteMeta.iconFile,
+        animKey: spriteMeta.animKey,
+        opaqueHeightPx: spriteMeta.opaqueHeightPx,
+        opaqueWidthPx: spriteMeta.opaqueWidthPx,
         bodyShape: fam.shape,
         tailStyle,
         finStyle,

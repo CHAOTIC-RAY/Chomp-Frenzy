@@ -6,6 +6,7 @@ import {
   getFishGeometry,
   getFishOutlineWeights,
 } from '../fishPainter';
+import { applyFishName, DEFAULT_FISH_NAME } from '../platform';
 import { getStoryMapConfig } from '../storyCampaign';
 import { CutsceneBeat, FishCatalogEntry, LevelConfig } from '../types';
 
@@ -25,6 +26,9 @@ const SPEAKER_COLORS: Record<string, string> = {
   DOT: '#FFE66B',
   'TUNA CAPTAIN': '#73C2FF',
   'LORD RAZORFIN': '#FF5C8A',
+  'CRYSTAL LEVIATHAN': '#7CF8FF',
+  'EMPEROR KRAKEN': '#FFD84D',
+  ORACLE: '#E5B8FF',
 };
 
 const BIOME_BG_PATHS: Record<number, string> = {
@@ -38,6 +42,8 @@ const BIOME_BG_PATHS: Record<number, string> = {
   8: 'assets/backgrounds/cutscene_toxic.png',
   9: 'assets/backgrounds/bg_abyss.png',
   10: 'assets/backgrounds/cutscene_lair.png',
+  11: 'assets/backgrounds/bg_ruins.png',
+  12: 'assets/backgrounds/bg_clockwork.png',
 };
 
 const SPRITE_PATHS: Record<string, string> = {
@@ -670,12 +676,17 @@ export class StoryCutsceneOverlay {
     return this.visible;
   }
 
-  public open(level: LevelConfig): void {
+  public open(level: LevelConfig, fishName = DEFAULT_FISH_NAME): void {
     this.currentLevel = level;
-    this.beats =
+    const rawBeats =
       level.cutsceneBeats && level.cutsceneBeats.length > 0
         ? level.cutsceneBeats
-        : [{ speaker: 'NARRATOR', text: level.story, mood: 'calm' }];
+        : [{ speaker: 'NARRATOR', text: level.story, mood: 'calm' as const }];
+    this.beats = rawBeats.map((b) => ({
+      ...b,
+      speaker: applyFishName(b.speaker, fishName),
+      text: applyFishName(b.text, fishName),
+    }));
     this.beatIndex = 0;
     this.elapsed = 0;
     this.beatElapsed = 0;
@@ -1449,8 +1460,8 @@ export class StoryCutsceneOverlay {
     drawDorsalFin(ctx, entry, geom, false, weights);
     ctx.restore();
 
-    // 3. Detailed Cel-Shaded Body + Cute Glossy Eyes & Rosy Cheeks
-    drawBodyAndFace(ctx, entry, geom, false, weights);
+    // 3. Detailed Cel-Shaded Body + Expressive Face (friendly for story companions, fierce for villains)
+    drawBodyAndFace(ctx, entry, geom, false, weights, { friendly: !entry.predator });
 
     // 4. Animated Pectoral Fin
     ctx.save();

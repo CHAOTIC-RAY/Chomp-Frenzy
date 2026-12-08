@@ -56,14 +56,11 @@ export class BootScene extends Phaser.Scene {
     this.load.image('barracuda', 'assets/sprites/barracuda.png');
     this.load.image('swordfish', 'assets/sprites/swordfish.png');
     this.load.image('shark', 'assets/sprites/shark.png');
-    this.load.image('submarine', 'assets/sprites/submarine.png');
-    this.load.image('depth_charge', 'assets/sprites/depth_charge.png');
-    this.load.image('mermaid', 'assets/sprites/mermaid.png');
-    this.load.image('boss_sub', 'assets/sprites/boss_sub.png');
-    this.load.image('boss_tyrant', 'assets/sprites/boss_tyrant.png');
+    this.load.image('fish_chromis', 'assets/sprites/fish_chromis.png');
+    this.load.image('mermaid_majestic', 'assets/sprites/mermaid_majestic.png');
+    this.load.image('coastal_swooper', 'assets/sprites/coastal_swooper.png');
     this.load.image('pearl_gem', 'assets/sprites/pearl_gem.png');
     this.load.image('chomp_logo', 'assets/sprites/chomp_logo.png');
-    this.load.image('shipwreck_prop', 'assets/sprites/shipwreck_prop.png');
 
     // Spritesheets
     this.load.spritesheet('seabed_clam', 'assets/sprites/seabed_clam_4x1.png', {

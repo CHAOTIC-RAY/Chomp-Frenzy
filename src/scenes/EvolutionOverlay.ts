@@ -1,10 +1,12 @@
 import { getShopItem } from '../config';
 import {
   canUnlockEvolution,
+  computeEvolutionBonuses,
   EVOLUTION_NODES,
   EVOLUTION_ROOT_ID,
   getEvolutionNode,
 } from '../evolutionTree';
+import { paintIntegratedSkinFrame } from '../playerSkinPainter';
 import { EvolutionBranch, EvolutionNodeConfig, SaveData } from '../types';
 
 export interface EvolutionCallbacks {
@@ -39,6 +41,8 @@ export class EvolutionOverlay {
   private root: HTMLDivElement;
   private styleEl: HTMLStyleElement;
   private pearlCountEl: HTMLSpanElement;
+  private summaryBarEl: HTMLDivElement;
+  private laneTags = new Map<EvolutionBranch, HTMLDivElement>();
   private treeSvg: SVGSVGElement;
   private nodesLayer: HTMLDivElement;
   private previewCanvas: HTMLCanvasElement;
@@ -46,6 +50,7 @@ export class EvolutionOverlay {
   private detailNameEl: HTMLDivElement;
   private detailPerkEl: HTMLDivElement;
   private detailDescEl: HTMLDivElement;
+  private detailPrereqEl: HTMLDivElement;
   private detailActionBtn: HTMLButtonElement;
   private detailHintEl: HTMLDivElement;
   private nodeButtons = new Map<string, HTMLButtonElement>();
@@ -157,9 +162,41 @@ export class EvolutionOverlay {
       .chomp-evo-close:hover { transform: scale(1.05); }
       .chomp-evo-close:active { transform: translateY(2px) scale(0.97); }
 
+      .chomp-evo-summary-bar {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+        padding: 7px 14px;
+        background: rgba(34, 16, 6, 0.48);
+        border-bottom: 3px solid #2e1608;
+      }
+      .chomp-evo-stat-chip {
+        font-family: 'LilitaOne', sans-serif;
+        font-size: 11.5px;
+        padding: 3px 10px;
+        border-radius: 999px;
+        background: rgba(11, 35, 64, 0.88);
+        border: 2px solid rgba(155, 249, 255, 0.34);
+        color: #d8f8ff;
+        letter-spacing: 0.3px;
+      }
+      .chomp-evo-stat-chip.highlight {
+        background: #3d210f;
+        border-color: #FFE65C;
+        color: #FFE65C;
+      }
+      @keyframes chompEvoFlow {
+        from { stroke-dashoffset: 48; }
+        to { stroke-dashoffset: 0; }
+      }
+      .chomp-evo-flow-line {
+        animation: chompEvoFlow 1.4s linear infinite;
+      }
+
       .chomp-evo-body {
         display: grid;
-        grid-template-columns: 1fr 266px;
+        grid-template-columns: 1fr 278px;
         gap: 12px;
         padding: 12px 14px;
         flex: 1;
@@ -366,8 +403,18 @@ export class EvolutionOverlay {
         font-family: 'LilitaOne', sans-serif;
         font-size: 13.5px;
         color: #9BF9FF;
-        text-shadow: 0 1.5px 0 #2e1608;
+        background: rgba(11, 35, 64, 0.72);
+        border: 2.5px solid #2e1608;
+        border-radius: 10px;
+        padding: 5px 9px;
+        text-shadow: 0 1.5px 0 #0b2340;
         overflow-wrap: break-word;
+      }
+      .chomp-evo-detail-prereq {
+        font-family: 'LilitaOne', sans-serif;
+        font-size: 11.5px;
+        color: #ffd88a;
+        letter-spacing: 0.3px;
       }
       .chomp-evo-detail-desc {
         font-size: 13px;
@@ -622,6 +669,10 @@ export class EvolutionOverlay {
     headerRight.append(pearlPill, closeBtn);
     header.append(title, headerRight);
 
+    // Active Build Summary Bar
+    this.summaryBarEl = document.createElement('div');
+    this.summaryBarEl.className = 'chomp-evo-summary-bar';
+
     // Body
     const body = document.createElement('div');
     body.className = 'chomp-evo-body';
@@ -630,18 +681,19 @@ export class EvolutionOverlay {
     const treeWrap = document.createElement('div');
     treeWrap.className = 'chomp-evo-tree-wrap';
 
-    const laneDefs: { text: string; top: string; color: string }[] = [
-      { text: 'AGILITY BRANCH', top: '3%', color: '#6CF8FF' },
-      { text: 'CHOMP BRANCH', top: '35%', color: '#FFE047' },
-      { text: 'SURVIVAL BRANCH', top: '67%', color: '#6BFF8A' },
+    const laneDefs: { branch: EvolutionBranch; text: string; top: string; color: string }[] = [
+      { branch: 'agility', text: 'AGILITY BRANCH', top: '3%', color: '#6CF8FF' },
+      { branch: 'chomp', text: 'CHOMP BRANCH', top: '35%', color: '#FFE047' },
+      { branch: 'survival', text: 'SURVIVAL BRANCH', top: '67%', color: '#6BFF8A' },
     ];
     for (const lane of laneDefs) {
       const tag = document.createElement('div');
       tag.className = 'chomp-evo-lane-tag';
       tag.textContent = lane.text;
       tag.style.top = lane.top;
-      tag.style.left = '28%';
+      tag.style.left = '27%';
       tag.style.color = lane.color;
+      this.laneTags.set(lane.branch, tag);
       treeWrap.appendChild(tag);
     }
 
@@ -694,6 +746,9 @@ export class EvolutionOverlay {
     this.detailPerkEl = document.createElement('div');
     this.detailPerkEl.className = 'chomp-evo-detail-perk';
 
+    this.detailPrereqEl = document.createElement('div');
+    this.detailPrereqEl.className = 'chomp-evo-detail-prereq';
+
     this.detailDescEl = document.createElement('div');
     this.detailDescEl.className = 'chomp-evo-detail-desc';
 
@@ -718,20 +773,21 @@ export class EvolutionOverlay {
     this.detailHintEl = document.createElement('div');
     this.detailHintEl.className = 'chomp-evo-tip';
     this.detailHintEl.textContent =
-      'Collect White Growth Pearls from open Seabed Clams during dives to unlock new evolutions!';
+      'Collect White Growth Pearls from open Seabed Clams or Daily Challenges to evolve!';
 
     inspector.append(
       previewFrame,
       this.detailBranchEl,
       this.detailNameEl,
       this.detailPerkEl,
+      this.detailPrereqEl,
       this.detailDescEl,
       this.detailActionBtn,
       this.detailHintEl
     );
 
     body.append(treeWrap, inspector);
-    modal.append(header, body);
+    modal.append(header, this.summaryBarEl, body);
     this.root.appendChild(modal);
 
     this.root.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -776,14 +832,52 @@ export class EvolutionOverlay {
   }
 
   private refreshUI(): void {
-    const unlockedSet = new Set(this.save.unlockedEvolutions ?? [EVOLUTION_ROOT_ID]);
+    const unlockedList = this.save.unlockedEvolutions ?? [EVOLUTION_ROOT_ID];
+    const unlockedSet = new Set(unlockedList);
     const growthPearls = this.save.growthPearls ?? 0;
     const activeForm = this.save.activeEvolutionForm ?? EVOLUTION_ROOT_ID;
 
     this.pearlCountEl.textContent = `${growthPearls}`;
 
-    // 1. Draw SVG connecting branch curves
+    // 0. Active Build Summary Strip
+    const bonuses = computeEvolutionBonuses(unlockedList);
+    const spdPct = Math.round((bonuses.swimSpeedMult - 1) * 100);
+    const bitePct = Math.round((bonuses.chompRadiusMult - 1) * 100);
+    const dashCdPct = Math.round((1 - bonuses.dashCooldownMult) * 100);
+    const activeFormNode = getEvolutionNode(activeForm);
+    this.summaryBarEl.innerHTML = `
+      <span class="chomp-evo-stat-chip highlight">EVOLVED: ${unlockedSet.size}/${EVOLUTION_NODES.length}</span>
+      <span class="chomp-evo-stat-chip">FORM: ${(activeFormNode?.formLabel ?? 'Classic Cadet').toUpperCase()}</span>
+      <span class="chomp-evo-stat-chip">SWIM +${spdPct}%</span>
+      <span class="chomp-evo-stat-chip">BITE +${bitePct}%</span>
+      <span class="chomp-evo-stat-chip">DASH CD -${dashCdPct}%</span>
+      <span class="chomp-evo-stat-chip">MAX HEARTS: ${3 + bonuses.bonusMaxLives}</span>
+      ${bonuses.startWithShield ? '<span class="chomp-evo-stat-chip highlight">START SHIELD</span>' : ''}
+    `;
+
+    // Update per-branch progress badges
+    for (const branch of ['agility', 'chomp', 'survival'] as EvolutionBranch[]) {
+      const tag = this.laneTags.get(branch);
+      if (!tag) continue;
+      const branchNodes = EVOLUTION_NODES.filter((n) => n.branch === branch);
+      const count = branchNodes.filter((n) => unlockedSet.has(n.id)).length;
+      tag.textContent = `${BRANCH_LABELS[branch].label} BRANCH • ${count}/${branchNodes.length}`;
+    }
+
+    // 1. Draw SVG connecting branch curves + horizontal lane dividers
     this.treeSvg.innerHTML = '';
+    for (const divY of [172, 328]) {
+      const divider = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+      divider.setAttribute('x1', '220');
+      divider.setAttribute('y1', String(divY));
+      divider.setAttribute('x2', '980');
+      divider.setAttribute('y2', String(divY));
+      divider.setAttribute('stroke', 'rgba(155, 249, 255, 0.12)');
+      divider.setAttribute('stroke-width', '2');
+      divider.setAttribute('stroke-dasharray', '10 10');
+      this.treeSvg.appendChild(divider);
+    }
+
     for (const node of EVOLUTION_NODES) {
       if (!node.prereqId) continue;
       const parent = getEvolutionNode(node.prereqId);
@@ -798,6 +892,18 @@ export class EvolutionOverlay {
 
       const isUnlocked = unlockedSet.has(node.id);
       const isAvail = !isUnlocked && unlockedSet.has(parent.id);
+
+      // Soft outer glow for unlocked paths
+      if (isUnlocked) {
+        const glowPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        glowPath.setAttribute('d', d);
+        glowPath.setAttribute('fill', 'none');
+        glowPath.setAttribute('stroke', node.accentColor);
+        glowPath.setAttribute('stroke-width', '18');
+        glowPath.setAttribute('stroke-linecap', 'round');
+        glowPath.setAttribute('opacity', '0.24');
+        this.treeSvg.appendChild(glowPath);
+      }
 
       // Dark wood/navy outline under-stroke
       const bgPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -818,8 +924,11 @@ export class EvolutionOverlay {
       fgPath.setAttribute('stroke-linecap', 'round');
       if (!isUnlocked) {
         fgPath.setAttribute('stroke-dasharray', isAvail ? '14 10' : '8 10');
+        if (isAvail) {
+          fgPath.classList.add('chomp-evo-flow-line');
+        }
       }
-      fgPath.setAttribute('opacity', isUnlocked ? '1' : isAvail ? '0.88' : '0.5');
+      fgPath.setAttribute('opacity', isUnlocked ? '1' : isAvail ? '0.92' : '0.45');
       this.treeSvg.appendChild(fgPath);
     }
 
@@ -871,6 +980,7 @@ export class EvolutionOverlay {
     const canBuy = !isUnlocked && prereqMet && growthPearls >= sel.cost;
     const isActiveForm = sel.isForm && activeForm === sel.id;
     const branchMeta = BRANCH_LABELS[sel.branch];
+    const parentNode = sel.prereqId ? getEvolutionNode(sel.prereqId) : undefined;
 
     this.detailBranchEl.textContent = sel.isForm
       ? `${branchMeta.label} • EVOLVED FORM`
@@ -878,7 +988,12 @@ export class EvolutionOverlay {
     this.detailBranchEl.style.background = sel.accentColor;
 
     this.detailNameEl.textContent = sel.name;
-    this.detailPerkEl.textContent = sel.shortPerk;
+    this.detailPerkEl.textContent = `PERK: ${sel.shortPerk}`;
+    this.detailPrereqEl.textContent = parentNode
+      ? prereqMet
+        ? `✓ REQUIRES: ${parentNode.name.toUpperCase()}`
+        : `🔒 REQUIRES: ${parentNode.name.toUpperCase()}`
+      : '★ STARTING ORIGIN NODE';
     this.detailDescEl.textContent = sel.description;
 
     this.detailActionBtn.className = 'chomp-evo-action-btn';
@@ -903,9 +1018,10 @@ export class EvolutionOverlay {
       this.detailActionBtn.innerHTML = `NEED ${WHITE_PEARL_SVG} ${sel.cost}`;
       this.detailActionBtn.disabled = true;
     } else {
-      const parent = sel.prereqId ? getEvolutionNode(sel.prereqId) : undefined;
       this.detailActionBtn.classList.add('locked');
-      this.detailActionBtn.textContent = parent ? `UNLOCK ${parent.name.toUpperCase()} FIRST` : 'LOCKED';
+      this.detailActionBtn.textContent = parentNode
+        ? `UNLOCK ${parentNode.name.toUpperCase()} FIRST`
+        : 'LOCKED';
       this.detailActionBtn.disabled = true;
     }
 
@@ -979,11 +1095,16 @@ export class EvolutionOverlay {
       }
     }
 
-    // Draw Evolved Form Dorsal Crest behind Finny
+    // Draw Evolved Form Dorsal Crest behind Finny (with gradient membrane & fin rays)
     if (previewFormId === 'evo_form_zephyr') {
-      ctx.fillStyle = '#5BF4FF';
-      ctx.strokeStyle = '#0B2340';
+      const cg = ctx.createLinearGradient(cx, cy - 66, cx, cy - 18);
+      cg.addColorStop(0, '#B8FCFF');
+      cg.addColorStop(0.55, '#5BF4FF');
+      cg.addColorStop(1, '#1A9FD9');
+      ctx.fillStyle = cg;
+      ctx.strokeStyle = '#101C3A';
       ctx.lineWidth = 3.5;
+      ctx.lineJoin = 'round';
       ctx.beginPath();
       ctx.moveTo(cx - 28, cy - 26);
       ctx.quadraticCurveTo(cx - 10, cy - 66, cx + 22, cy - 30);
@@ -991,10 +1112,24 @@ export class EvolutionOverlay {
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(16, 28, 58, 0.35)';
+      ctx.lineWidth = 1.6;
+      for (const ox of [-12, -2, 8]) {
+        ctx.beginPath();
+        ctx.moveTo(cx + ox, cy - 22);
+        ctx.quadraticCurveTo(cx + ox - 4, cy - 38, cx + ox - 8, cy - 48);
+        ctx.stroke();
+      }
     } else if (previewFormId === 'evo_form_titan') {
-      ctx.fillStyle = '#FFE047';
-      ctx.strokeStyle = '#0B2340';
+      const cg = ctx.createLinearGradient(cx, cy - 56, cx, cy - 22);
+      cg.addColorStop(0, '#FFF6A8');
+      cg.addColorStop(0.55, '#FFE047');
+      cg.addColorStop(1, '#E07A1A');
+      ctx.fillStyle = cg;
+      ctx.strokeStyle = '#101C3A';
       ctx.lineWidth = 3.5;
+      ctx.lineJoin = 'round';
       ctx.beginPath();
       ctx.moveTo(cx - 32, cy - 22);
       ctx.lineTo(cx - 18, cy - 52);
@@ -1012,31 +1147,22 @@ export class EvolutionOverlay {
       ctx.stroke();
     }
 
-    // Draw Finny sprite (with equipped skin or evolved form signature tint)
+    // Draw Finny sprite using the same upgraded integrated skin painter as Shop & gameplay
     if (this.fishImg.complete && this.fishImg.naturalWidth > 0) {
       const skin = getShopItem(this.save.equippedSkin);
-      let tintHex = skin?.tintHex ?? 0xffffff;
-      if (this.save.equippedSkin === 'skin_cadet') {
-        if (previewFormId === 'evo_form_zephyr') tintHex = 0x9ef8ff;
-        else if (previewFormId === 'evo_form_titan') tintHex = 0xffd785;
-        else if (previewFormId === 'evo_form_lumina') tintHex = 0xdec4ff;
-      }
-
-      const off = document.createElement('canvas');
-      off.width = 144;
-      off.height = 144;
-      const octx = off.getContext('2d');
-      if (octx) {
-        octx.drawImage(this.fishImg, 0, 0, 144, 144);
-        if (tintHex !== 0xffffff) {
-          octx.globalCompositeOperation = 'multiply';
-          octx.fillStyle = `#${tintHex.toString(16).padStart(6, '0')}`;
-          octx.fillRect(0, 0, 144, 144);
-          octx.globalCompositeOperation = 'destination-in';
-          octx.drawImage(this.fishImg, 0, 0, 144, 144);
-        }
-        ctx.drawImage(off, cx - 72, cy - 72);
-      }
+      paintIntegratedSkinFrame(
+        ctx,
+        this.fishImg,
+        0,
+        0,
+        this.fishImg.naturalWidth,
+        this.fishImg.naturalHeight,
+        cx - 72,
+        cy - 72,
+        144,
+        144,
+        skin?.skinPattern ?? 'cadet'
+      );
     }
   }
 
