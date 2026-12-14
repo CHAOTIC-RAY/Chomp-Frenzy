@@ -1,20 +1,11 @@
 import Phaser from 'phaser';
 
-const MERMAID_TEX_KEY = 'mermaid_majestic';
-const MERMAID_OPAQUE_H = 333;
-// Opaque trim box of mermaid_majestic.png (512x512): 504x333+4+175 -> visual center Y = 341.5
-const MERMAID_ORIGIN_Y = 341.5 / 512;
-// Outstretched hand holding glowing pearl in 512x512 texture: center around (483, 321)
-const HAND_TEX_DX = 483 - 256;
-const HAND_TEX_DY = 321 - 341.5;
+// The pearl sits at 95% of the figure's width. Both the fallback and the
+// kick cycle use the same centred body and keep the hand still during a kick.
+const BODY_WIDTH = 296;
+const HAND_X = 0.454 * BODY_WIDTH;
+const HAND_Y = 0.020 * BODY_WIDTH;
 
-/**
- * Majestic image-generated Vector Toon Mermaid for the end-of-level bonus sequence:
- * - High-detail Vector Toon mermaid sprite with luminous aqua-gold magic aura
- * - Smooth harmonic swimming undulation, gentle velocity-linked pitch tilt & bob
- * - Shimmering glowing pearl aura at her outstretched hand with graceful toss pop
- * - Sparkling stardust & pearl-bubble trail streaming behind her gossamer tail fluke
- */
 export class MermaidVisual {
   public readonly container: Phaser.GameObjects.Container;
   private scene: Phaser.Scene;
@@ -33,23 +24,21 @@ export class MermaidVisual {
     this.scene = scene;
     this.container = scene.add.container(x, y).setDepth(depth).setScale(scale);
 
-    // Target a majestic ~196px visual height on screen
-    const targetHeightPx = 196;
-    this.baseSpriteScale = targetHeightPx / MERMAID_OPAQUE_H;
+    this.baseSpriteScale = BODY_WIDTH / 504;
 
     // Soft radiant magical ocean aura behind her
     this.outerAura = scene.add.circle(0, 0, 118, 0x6bffea, 0.16);
     this.innerAura = scene.add.circle(16, -6, 74, 0xffe680, 0.18);
 
-    const texKey = scene.textures.exists(MERMAID_TEX_KEY) ? MERMAID_TEX_KEY : 'mermaid';
+    const texKey = 'mermaid_majestic';
     this.sprite = scene.add
       .image(0, 0, texKey)
-      .setOrigin(0.5, MERMAID_ORIGIN_Y)
+      .setOrigin(0.5)
       .setScale(this.baseSpriteScale);
 
     // Luminous glow & sparkle perched right at her outstretched pearl hand
-    const handLocalX = HAND_TEX_DX * this.baseSpriteScale;
-    const handLocalY = HAND_TEX_DY * this.baseSpriteScale;
+    const handLocalX = HAND_X;
+    const handLocalY = HAND_Y;
     this.heldPearlGlow = scene.add.circle(handLocalX, handLocalY, 20, 0xffa8f2, 0.42);
     this.heldPearlSpark = scene.add
       .image(handLocalX, handLocalY, 'fx_spark')
@@ -75,41 +64,30 @@ export class MermaidVisual {
   public getHandWorldPos(): { x: number; y: number } {
     const sc = this.container.scaleX;
     const bodyRad = Phaser.Math.DegToRad(this.container.angle);
-    const localHandX = HAND_TEX_DX * this.baseSpriteScale;
-    const localHandY = HAND_TEX_DY * this.baseSpriteScale;
+    const localHandX = HAND_X;
+    const localHandY = HAND_Y;
     const rx = (localHandX * Math.cos(bodyRad) - localHandY * Math.sin(bodyRad)) * sc;
     const ry = (localHandX * Math.sin(bodyRad) + localHandY * Math.cos(bodyRad)) * sc;
     return { x: this.container.x + rx, y: this.container.y + ry };
   }
 
   public update(dt: number, t: number, vy: number): void {
-    const wavePhase = t * 4.4;
+    if (this.sprite.texture.key !== 'swim-mermaid_majestic' &&
+        this.scene.textures.exists('swim-mermaid_majestic')) {
+      this.sprite.setTexture('swim-mermaid_majestic', 0).setScale(BODY_WIDTH / 368);
+    }
+    if (this.sprite.texture.key === 'swim-mermaid_majestic') {
+      this.sprite.setFrame(Math.floor(t * 11) % 12);
+    }
 
     if (this.tossAnim > 0) {
       this.tossAnim = Math.max(0, this.tossAnim - dt * 3.4);
     }
     const tossPop = Math.sin(this.tossAnim * Math.PI);
 
-    // 1. Gentle majestic swimming undulation (hydrodynamic stretch + toss pop)
-    const swimStretchX = 1 + Math.sin(wavePhase) * 0.032 + tossPop * 0.055;
-    const swimStretchY = 1 - Math.sin(wavePhase) * 0.026 + tossPop * 0.04;
-    this.sprite.setScale(
-      this.baseSpriteScale * swimStretchX,
-      this.baseSpriteScale * swimStretchY
-    );
-
-    // 2. Smooth velocity-linked pitch tilt + subtle harmonic sway + toss lift
-    const pitchTilt =
-      Phaser.Math.Clamp(vy * 0.06, -12, 12) +
-      Math.sin(wavePhase + 0.5) * 3.2 -
-      tossPop * 4.5;
-    this.container.setAngle(pitchTilt);
-
-    // 3. Radiant pulsing magical aura
-    this.outerAura.setScale(1 + Math.sin(t * 3.2) * 0.09);
-    this.outerAura.setAlpha(0.14 + Math.sin(t * 2.6) * 0.05);
-    this.innerAura.setScale(1 + Math.cos(t * 4.0) * 0.1 + tossPop * 0.18);
-    this.innerAura.setAlpha(0.16 + tossPop * 0.18);
+    this.container.setAngle(Phaser.Math.Clamp(vy * 0.035, -5, 5));
+    this.outerAura.setAlpha(0.045);
+    this.innerAura.setAlpha(0.04 + tossPop * 0.07);
 
     // 4. Shimmering pearl glow & twinkling star at her outstretched hand
     const pearlPulse = 1 + Math.sin(t * 8.5) * 0.18 + tossPop * 0.55;
@@ -121,7 +99,7 @@ export class MermaidVisual {
     // 5. Sparkling stardust & pearl-bubble trail streaming behind her gossamer tail
     this.trailTimer -= dt;
     if (this.trailTimer <= 0) {
-      this.trailTimer = 0.075;
+      this.trailTimer = 0.22;
       const sc = this.container.scaleX;
       const tailX = this.container.x - 125 * sc + Phaser.Math.Between(-18, 18);
       const tailY = this.container.y + Phaser.Math.Between(-28, 28);

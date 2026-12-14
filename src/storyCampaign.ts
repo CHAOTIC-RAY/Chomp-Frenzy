@@ -401,8 +401,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Pip hatches in the warm shallows and learns to eat drifting plankton.',
       scene: 'hatch_plankton',
       beats: [
-        { speaker: 'NARRATOR', text: 'Warm sunbeams dance across the Sunlit Lagoon—Pip’s peaceful home.', mood: 'calm', cameraZoom: 1.0 },
-        { speaker: 'PIP', text: 'Whoa! Everything is so bright! Time to chomp my very first plankton!', mood: 'calm', cameraZoom: 1.08 },
+        { speaker: 'NARRATOR', text: "At first light, Pip poked his nose into the current. Something tiny drifted past, bright as a star.", mood: 'calm', cameraZoom: 1.0 },
+        { speaker: 'PIP', text: "Come back, little spark. I haven’t had breakfast yet.", mood: 'calm', cameraZoom: 1.08 },
       ],
     },
     {
@@ -410,8 +410,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Pip races school friends through the shallows and practices growing bigger.',
       scene: 'school_race',
       beats: [
-        { speaker: 'PIP', text: 'Last one to the coral arch is sea-kelp! Watch how fast I grow!', mood: 'calm', cameraZoom: 1.0 },
-        { speaker: 'NARRATOR', text: 'Eat smaller fish to grow from SMALL to MEGA size and rule the shallows.', mood: 'calm', cameraZoom: 1.06 },
+        { speaker: 'PIP', text: "Cove! First one through the arch gets to pick the next race.", mood: 'calm', cameraZoom: 1.0 },
+        { speaker: 'NARRATOR', text: "Pip followed the silver bubbles. His friend was already turning to see if he’d kept up.", mood: 'calm', cameraZoom: 1.06 },
       ],
     },
     {
@@ -419,8 +419,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'A strange hulking shadow passes over the lagoon and every fish goes quiet.',
       scene: 'trawler_shadow',
       beats: [
-        { speaker: 'NARRATOR', text: 'Suddenly, the golden sunlight vanishes beneath a massive iron hull.', mood: 'mystery', cameraZoom: 1.0 },
-        { speaker: 'PIP', text: 'Huh? Why did the whole school stop swimming? What is that shadow?!', mood: 'tense', cameraZoom: 1.1 },
+        { speaker: 'NARRATOR', text: "The shadow reached the reef before the sound did. Even the shrimp stopped clicking.", mood: 'mystery', cameraZoom: 1.0 },
+        { speaker: 'PIP', text: "Stay close. I can’t see who’s at the back.", mood: 'tense', cameraZoom: 1.1 },
       ],
     },
     {
@@ -428,8 +428,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Chaos! Dodge the giant trawler net and the panicking crowd.',
       scene: 'net_chaos',
       beats: [
-        { speaker: 'NARRATOR', text: 'SPLASH! A colossal rope net drops from the trawler, sweeping up the school!', mood: 'action', cameraZoom: 1.05 },
-        { speaker: 'PIP', text: 'Hold on, everyone! Swim for the gap—I have to break through!', mood: 'action', cameraZoom: 1.12 },
+        { speaker: 'NARRATOR', text: "A rope brushed Pip’s cheek. Beyond it, the whole school rose together.", mood: 'action', cameraZoom: 1.05 },
+        { speaker: 'PIP', text: "This way! There’s a hole by the knot. Can you hear me?", mood: 'action', cameraZoom: 1.12 },
       ],
     },
     {
@@ -437,8 +437,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Pip searches the quiet lagoon and finds the reef completely empty.',
       scene: 'empty_lagoon',
       beats: [
-        { speaker: 'NARRATOR', text: 'When the bubbles settle, the trawler is gone. Pip is the only one left.', mood: 'mystery', cameraZoom: 1.0 },
-        { speaker: 'PIP', text: 'Hello? Anyone?! ...I have to grow stronger and bring my family back!', mood: 'tense', cameraZoom: 1.08 },
+        { speaker: 'NARRATOR', text: "The arch was just where they’d left it. Nobody came through.", mood: 'mystery', cameraZoom: 1.0 },
+        { speaker: 'PIP', text: "I know which way the rope went.", mood: 'tense', cameraZoom: 1.08 },
       ],
     },
     {
@@ -446,8 +446,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Hungry crabs and swooping gulls close in on the lone survivor.',
       scene: 'crab_gull_patrol',
       beats: [
-        { speaker: 'NARRATOR', text: 'With the school gone, scavenging crabs and gulls prowl the empty lagoon.', mood: 'tense', cameraZoom: 1.02 },
-        { speaker: 'PIP', text: 'Back off, pinchers! I’m bigger and faster than I look!', mood: 'action', cameraZoom: 1.09 },
+        { speaker: 'NARRATOR', text: "A crab walked sideways into the empty channel. Above it, two wings held still.", mood: 'tense', cameraZoom: 1.02 },
+        { speaker: 'PIP', text: "One eye on the sand. One eye on the sky.", mood: 'action', cameraZoom: 1.09 },
       ],
     },
     {
@@ -456,8 +456,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       scene: 'boss_gull',
       isBoss: true,
       beats: [
-        { speaker: 'GULL CAPTAIN', text: 'SQUAWK! One stray minnow left behind? You’re mine, little fish!', mood: 'action', cameraZoom: 1.04 },
-        { speaker: 'NARRATOR', text: 'Outsmart the Gull Captain—a torn net scrap stamped with a razor-fin symbol drifts nearby!', mood: 'tense', cameraZoom: 1.12 },
+        { speaker: 'GULL CAPTAIN', text: "Looking for your school? Funny place to look. They went up.", mood: 'action', cameraZoom: 1.04 },
+        { speaker: 'NARRATOR', text: "A scrap of net caught on the coral. The knot carried a mark shaped like a fin.", mood: 'tense', cameraZoom: 1.12 },
       ],
     },
   ],
@@ -469,8 +469,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Pip meets Marlo, a nervous seahorse who hides at every rustle in the seagrass.',
       scene: 'marlo_grass',
       beats: [
-        { speaker: 'MARLO', text: 'Eep! Don’t eat me! Wait... you’re searching for the trawler net too?', mood: 'mystery', cameraZoom: 1.0 },
-        { speaker: 'PIP', text: 'I’m Pip! Stick with me, Marlo—I’ll protect you if you show me where they went!', mood: 'calm', cameraZoom: 1.08 },
+        { speaker: 'MARLO', text: "Your friend slipped out of the net. He's been hiding under my leaf all night.", mood: 'mystery', cameraZoom: 1.0 },
+        { speaker: 'PIP', text: "Cove! I went back to the arch for you. Come on, Marlo. There's room for three.", mood: 'calm', cameraZoom: 1.08 },
       ],
     },
     {
@@ -478,8 +478,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Weave past glowing stinging jellyfish drifting on the meadow tide.',
       scene: 'jelly_drift',
       beats: [
-        { speaker: 'MARLO', text: 'Careful, Pip! Those drifting jellyfish zap anything that brushes their tentacles!', mood: 'tense', cameraZoom: 1.0 },
-        { speaker: 'PIP', text: 'Got it! Dash cleanly around the stingers and grab every bite we can!', mood: 'action', cameraZoom: 1.08 },
+        { speaker: 'MARLO', text: "Wait for the bells to close. See that gap?", mood: 'tense', cameraZoom: 1.0 },
+        { speaker: 'PIP', text: "I see two. You take the wide one.", mood: 'action', cameraZoom: 1.08 },
       ],
     },
     {
@@ -487,8 +487,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Collect shimmering shells that piece together Marlo’s hand-drawn route map.',
       scene: 'shell_map',
       beats: [
-        { speaker: 'MARLO', text: 'My shell map scattered when the trawler swept through! Help me gather the pieces!', mood: 'calm', cameraZoom: 1.0 },
-        { speaker: 'NARRATOR', text: 'Each recovered shell reveals the current leading deeper into the meadows.', mood: 'mystery', cameraZoom: 1.07 },
+        { speaker: 'MARLO', text: "I scratched our route into shells. The tide took them apart.", mood: 'calm', cameraZoom: 1.0 },
+        { speaker: 'NARRATOR', text: "Two broken edges fitted together. A channel appeared between them.", mood: 'mystery', cameraZoom: 1.07 },
       ],
     },
     {
@@ -496,8 +496,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Pip and Marlo find Marlo’s abandoned seagrass home.',
       scene: 'empty_nest',
       beats: [
-        { speaker: 'MARLO', text: 'My family’s seagrass nest... it’s empty. Those nets took them too.', mood: 'mystery', cameraZoom: 1.02 },
-        { speaker: 'PIP', text: 'I promise we’ll find both our families, Marlo. We won’t stop until they’re safe!', mood: 'calm', cameraZoom: 1.08 },
+        { speaker: 'MARLO', text: "This is my door. I used to have to squeeze past everybody.", mood: 'mystery', cameraZoom: 1.02 },
+        { speaker: 'PIP', text: "Take your time, Marlo. I'll wait outside.", mood: 'calm', cameraZoom: 1.08 },
       ],
     },
     {
@@ -505,8 +505,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'A gang of territorial snappers guards the narrow exit out of the meadow.',
       scene: 'snapper_ambush',
       beats: [
-        { speaker: 'MARLO', text: 'Ambush! A whole snapper gang is blocking the meadow pass!', mood: 'action', cameraZoom: 1.04 },
-        { speaker: 'PIP', text: 'Stay behind me, Marlo—once I power up, those snappers are dinner!', mood: 'action', cameraZoom: 1.1 },
+        { speaker: 'MARLO', text: "The snappers always watch the wide channel.", mood: 'action', cameraZoom: 1.04 },
+        { speaker: 'PIP', text: "Good. I like the little one.", mood: 'action', cameraZoom: 1.1 },
       ],
     },
     {
@@ -514,8 +514,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Hide among the dark blades from glowing nocturnal hunters.',
       scene: 'night_meadow',
       beats: [
-        { speaker: 'NARRATOR', text: 'Dusk falls over the seagrass, and hungry eyes begin to glow in the dark.', mood: 'tense', cameraZoom: 1.0 },
-        { speaker: 'MARLO', text: 'Stick to the shadows until you’re big enough to turn the tables, Pip!', mood: 'mystery', cameraZoom: 1.08 },
+        { speaker: 'NARRATOR', text: "In the dark, each blade of grass cast two shadows. One of them moved.", mood: 'tense', cameraZoom: 1.0 },
+        { speaker: 'MARLO', text: "Pip? If that's your fin, wiggle it twice.", mood: 'mystery', cameraZoom: 1.08 },
       ],
     },
     {
@@ -524,8 +524,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       scene: 'boss_barracuda',
       isBoss: true,
       beats: [
-        { speaker: 'BARRACUDA BRUISER', text: 'Nobody leaves these meadows! Lord Razorfin pays double for strays!', mood: 'action', cameraZoom: 1.05 },
-        { speaker: 'NARRATOR', text: 'Defeat the Bruiser to follow the eerie bleached-water trail toward the Coral Reef!', mood: 'tense', cameraZoom: 1.12 },
+        { speaker: 'BARRACUDA BRUISER', text: "Come out of the grass. I can wait all tide.", mood: 'action', cameraZoom: 1.05 },
+        { speaker: 'NARRATOR', text: "Beyond the barracuda's patrol, the green water faded to chalk.", mood: 'tense', cameraZoom: 1.12 },
       ],
     },
   ],
@@ -537,8 +537,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Pip arrives at the once-vibrant reef, now turning pale and silent.',
       scene: 'bleaching_reef',
       beats: [
-        { speaker: 'NARRATOR', text: 'The rainbow corals are fading to chalky white—something is draining the reef’s life.', mood: 'mystery', cameraZoom: 1.0 },
-        { speaker: 'PIP', text: 'Look at the coral, Marlo... who could do something this awful?', mood: 'tense', cameraZoom: 1.08 },
+        { speaker: 'NARRATOR', text: "The coral still had all its branches. Only the color had gone.", mood: 'mystery', cameraZoom: 1.0 },
+        { speaker: 'PIP', text: "Marlo, was it like this on your map?", mood: 'tense', cameraZoom: 1.08 },
       ],
     },
     {
@@ -546,8 +546,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Meet Old Pinch, a grumpy hermit crab who barks orders and reveals the stolen Tide Pearl.',
       scene: 'old_pinch',
       beats: [
-        { speaker: 'OLD PINCH', text: 'Watch the fins, kid! The reef’s dying because someone stole the Tide Pearl!', mood: 'tense', cameraZoom: 1.03 },
-        { speaker: 'OLD PINCH', text: 'Quit gawking and bulk up—if you want answers, prove you can survive out here!', mood: 'action', cameraZoom: 1.1 },
+        { speaker: 'OLD PINCH', text: "Mind the little pink tip. That's the last living bit on this branch.", mood: 'tense', cameraZoom: 1.03 },
+        { speaker: 'OLD PINCH', text: "When they took the Tide Pearl, the color went with it.", mood: 'action', cameraZoom: 1.1 },
       ],
     },
     {
@@ -555,8 +555,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Collect glowing coral fragments that reveal the ancient history of the Tide Pearl.',
       scene: 'pearl_legends',
       beats: [
-        { speaker: 'OLD PINCH', text: 'Those glowing coral shards hold the Pearl’s memory. Gather ’em while they still shine!', mood: 'mystery', cameraZoom: 1.0 },
-        { speaker: 'NARRATOR', text: 'Without the Tide Pearl’s warmth, currents turn cold and reefs lose their color.', mood: 'calm', cameraZoom: 1.08 },
+        { speaker: 'OLD PINCH', text: "Hold that piece against the light. Turn it. There.", mood: 'mystery', cameraZoom: 1.0 },
+        { speaker: 'NARRATOR', text: "In the coral, a pearl shone above a reef bright enough to see from the surface.", mood: 'calm', cameraZoom: 1.08 },
       ],
     },
     {
@@ -564,8 +564,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Spiky crown-of-thorns starfish are devouring the weakened coral.',
       scene: 'starfish_swarm',
       beats: [
-        { speaker: 'OLD PINCH', text: 'Blast it! Crown-of-thorns starfish are swarming the coral gardens!', mood: 'action', cameraZoom: 1.04 },
-        { speaker: 'PIP', text: 'Not on my watch! Let’s clear them out before the reef disappears!', mood: 'action', cameraZoom: 1.1 },
+        { speaker: 'OLD PINCH', text: "Look underneath the stars. See the white tracks?", mood: 'action', cameraZoom: 1.04 },
+        { speaker: 'PIP', text: "They're eating the last patch. I'll draw them away.", mood: 'action', cameraZoom: 1.1 },
       ],
     },
     {
@@ -573,8 +573,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Save a frightened fish family trapped inside a collapsing anemone.',
       scene: 'clownfish_rescue',
       beats: [
-        { speaker: 'MARLO', text: 'Pip, look! A clownfish family is trapped beneath that collapsing anemone!', mood: 'tense', cameraZoom: 1.04 },
-        { speaker: 'PIP', text: 'Hang tight! I’ll clear the predators so you can swim free!', mood: 'action', cameraZoom: 1.1 },
+        { speaker: 'MARLO', text: "There's a little orange face in there. Two, actually.", mood: 'tense', cameraZoom: 1.04 },
+        { speaker: 'PIP', text: "Follow my star. Both of you. I've got room.", mood: 'action', cameraZoom: 1.1 },
       ],
     },
     {
@@ -582,8 +582,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Race through narrowing coral tunnels before the currents shift.',
       scene: 'reef_run',
       beats: [
-        { speaker: 'OLD PINCH', text: 'The reef tunnels are closing in! Dash fast and don’t look back!', mood: 'action', cameraZoom: 1.05 },
-        { speaker: 'PIP', text: 'Full speed ahead—we’re almost to the starfish nest!', mood: 'action', cameraZoom: 1.12 },
+        { speaker: 'OLD PINCH', text: "Feel that pull? The tide's about to change its mind.", mood: 'action', cameraZoom: 1.05 },
+        { speaker: 'PIP', text: "Then we take the short tunnel together.", mood: 'action', cameraZoom: 1.12 },
       ],
     },
     {
@@ -592,8 +592,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       scene: 'boss_starfish',
       isBoss: true,
       beats: [
-        { speaker: 'STARFISH QUEEN', text: 'Lord Razorfin promised me the whole reef! Begone, tiny trespasser!', mood: 'action', cameraZoom: 1.06 },
-        { speaker: 'OLD PINCH', text: 'Take her down, Pip! Then I’m joining your crew—next stop, the Kelp Forest!', mood: 'triumph', cameraZoom: 1.12 },
+        { speaker: 'STARFISH QUEEN', text: "He promised me this whole reef. Every last branch.", mood: 'action', cameraZoom: 1.06 },
+        { speaker: 'OLD PINCH', text: "Razorfin paid her in promises. Come on. His trail runs through the kelp.", mood: 'triumph', cameraZoom: 1.12 },
       ],
     },
   ],
@@ -605,8 +605,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Pip enters the towering, swaying emerald walls of the Kelp Forest.',
       scene: 'kelp_green',
       beats: [
-        { speaker: 'NARRATOR', text: 'Cold currents bend the giant kelp like green curtains hiding unknown hunters.', mood: 'mystery', cameraZoom: 1.0 },
-        { speaker: 'OLD PINCH', text: 'Keep your eyes peeled—Lord Razorfin hired an otter gang to watch these waters.', mood: 'tense', cameraZoom: 1.08 },
+        { speaker: 'NARRATOR', text: "A single blade rose so high that Pip lost sight of its tip.", mood: 'mystery', cameraZoom: 1.0 },
+        { speaker: 'OLD PINCH', text: "Down here you can hear an otter before you see one.", mood: 'tense', cameraZoom: 1.08 },
       ],
     },
     {
@@ -614,8 +614,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Weave through the swaying kelp fronds to slip past patrolling otters.',
       scene: 'kelp_sneak',
       beats: [
-        { speaker: 'MARLO', text: 'Shhh! Patrolling otters overhead! Use the kelp cover to stay out of sight!', mood: 'tense', cameraZoom: 1.02 },
-        { speaker: 'PIP', text: 'Quiet fins, quick chomps—they’ll never even know we were here.', mood: 'mystery', cameraZoom: 1.09 },
+        { speaker: 'MARLO', text: "There's a pawprint in the silt. The edges haven't settled.", mood: 'tense', cameraZoom: 1.02 },
+        { speaker: 'PIP', text: "When the kelp leans, we go with it.", mood: 'mystery', cameraZoom: 1.09 },
       ],
     },
     {
@@ -623,8 +623,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Dodge a hungry seal pack charging through the forest canopy.',
       scene: 'seal_stampede',
       beats: [
-        { speaker: 'OLD PINCH', text: 'Incoming! Cold currents drove a whole seal stampede right through the kelp!', mood: 'action', cameraZoom: 1.06 },
-        { speaker: 'PIP', text: 'Whoa—dodge the rush and surf the wake!', mood: 'action', cameraZoom: 1.12 },
+        { speaker: 'OLD PINCH', text: "Hear that thumping? That's a whole pack coming through.", mood: 'action', cameraZoom: 1.06 },
+        { speaker: 'PIP', text: "Under the roots! Leave the channel to them.", mood: 'action', cameraZoom: 1.12 },
       ],
     },
     {
@@ -632,8 +632,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Pip discovers a giant scarred scale glinting on the forest floor.',
       scene: 'shiny_scale',
       beats: [
-        { speaker: 'PIP', text: 'Wait... what’s that gleaming in the sand? A giant scarred scale!', mood: 'mystery', cameraZoom: 1.04 },
-        { speaker: 'OLD PINCH', text: 'By my shell... that’s Lord Razorfin’s mark. He was right here!', mood: 'tense', cameraZoom: 1.12 },
+        { speaker: 'PIP', text: "This scale is bigger than my face. Look at the notch.", mood: 'mystery', cameraZoom: 1.04 },
+        { speaker: 'OLD PINCH', text: "Same cut as the mark on the net. Keep it.", mood: 'tense', cameraZoom: 1.12 },
       ],
     },
     {
@@ -641,8 +641,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Infiltrate the otter gang’s hidden stash of stolen fish and clues.',
       scene: 'otter_hideout',
       beats: [
-        { speaker: 'MARLO', text: 'There’s their hideout! Look at all the stolen supplies stacked in the kelp!', mood: 'tense', cameraZoom: 1.03 },
-        { speaker: 'PIP', text: 'Time to crash the party and find out where they took our schools!', mood: 'action', cameraZoom: 1.1 },
+        { speaker: 'MARLO', text: "They've tucked everything away behind those stems.", mood: 'tense', cameraZoom: 1.03 },
+        { speaker: 'PIP', text: "Even the missing fish? Let's look before we leave.", mood: 'action', cameraZoom: 1.1 },
       ],
     },
     {
@@ -650,8 +650,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'The otters slice the giant kelp stalks to trap Pip in a falling tangle.',
       scene: 'kelp_collapse',
       beats: [
-        { speaker: 'NARRATOR', text: 'SNIP! The otter gang cuts the towering kelp stalks to seal the exit!', mood: 'action', cameraZoom: 1.06 },
-        { speaker: 'PIP', text: 'Dash through the falling fronds—nobody traps Cadet Pip!', mood: 'action', cameraZoom: 1.12 },
+        { speaker: 'NARRATOR', text: "One stalk tipped. Then the next. The otters had cut a whole row.", mood: 'action', cameraZoom: 1.06 },
+        { speaker: 'PIP', text: "Marlo, follow the bubbles. There's daylight above us.", mood: 'action', cameraZoom: 1.12 },
       ],
     },
     {
@@ -660,8 +660,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       scene: 'boss_otter',
       isBoss: true,
       beats: [
-        { speaker: 'SLICK', text: 'Heh! You’re the little fish causing trouble? You’re not getting Lord Razorfin’s route map!', mood: 'action', cameraZoom: 1.05 },
-        { speaker: 'NARRATOR', text: 'Defeat Slick to seize the map—a sunken trawler wreck is circled in red!', mood: 'triumph', cameraZoom: 1.12 },
+        { speaker: 'SLICK', text: "Looking for a wreck? Funny how much a map is worth down here.", mood: 'action', cameraZoom: 1.05 },
+        { speaker: 'NARRATOR', text: "One corner of Slick's chart showed a broken hull. Someone had circled it twice.", mood: 'triumph', cameraZoom: 1.12 },
       ],
     },
   ],
@@ -673,8 +673,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Pip swims into the creaking, broken hull of the rotting trawler.',
       scene: 'wreck_hull',
       beats: [
-        { speaker: 'NARRATOR', text: 'Groaning iron plates and rising rust-bubbles mark the sunken trawler from the map.', mood: 'mystery', cameraZoom: 1.0 },
-        { speaker: 'PIP', text: 'This is the ship that took my school... the captain’s log must be inside!', mood: 'tense', cameraZoom: 1.09 },
+        { speaker: 'NARRATOR', text: "A slow knock came from inside the hull. Then three bubbles slipped through a seam.", mood: 'mystery', cameraZoom: 1.0 },
+        { speaker: 'PIP', text: "That's the boat from our lagoon. I remember that sound.", mood: 'tense', cameraZoom: 1.09 },
       ],
     },
     {
@@ -682,8 +682,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'A prickly gang of pufferfish blocks the corridor and demands payment.',
       scene: 'puffer_pals',
       beats: [
-        { speaker: 'OLD PINCH', text: 'Hmph! Prickly pufferfish squatters—don’t bump ’em without a shield, kid!', mood: 'tense', cameraZoom: 1.02 },
-        { speaker: 'PIP', text: 'No toll for you, spike-balls! I’ll grow big enough to breeze right past!', mood: 'action', cameraZoom: 1.08 },
+        { speaker: 'OLD PINCH', text: "Puffers want a toll. Typical. I haven't even got pockets.", mood: 'tense', cameraZoom: 1.02 },
+        { speaker: 'PIP', text: "Would a pearl get all three of us through?", mood: 'action', cameraZoom: 1.08 },
       ],
     },
     {
@@ -691,8 +691,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Squeeze through tight, rattling machinery and drifting whirlpools.',
       scene: 'engine_room',
       beats: [
-        { speaker: 'MARLO', text: 'The old propellers are still spinning in the current! Watch the whirlpools!', mood: 'action', cameraZoom: 1.04 },
-        { speaker: 'PIP', text: 'Tight squeeze, big rewards—let’s weave through the gears!', mood: 'action', cameraZoom: 1.1 },
+        { speaker: 'MARLO', text: "That wheel keeps turning after the water stops.", mood: 'action', cameraZoom: 1.04 },
+        { speaker: 'PIP', text: "Count the spokes. We go after the bent one.", mood: 'action', cameraZoom: 1.1 },
       ],
     },
     {
@@ -700,8 +700,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Search the sunken cabin for the logbook while moray eels lurk in the shadows.',
       scene: 'captains_quarters',
       beats: [
-        { speaker: 'NARRATOR', text: 'Tattered charts drift through the captain’s cabin as glowing moray eyes watch from the woodwork.', mood: 'mystery', cameraZoom: 1.02 },
-        { speaker: 'OLD PINCH', text: 'Keep moving, Pip—those eels strike fast from the dark!', mood: 'tense', cameraZoom: 1.1 },
+        { speaker: 'NARRATOR', text: "A logbook lay open under a brass lamp. Two yellow eyes watched from the wall.", mood: 'mystery', cameraZoom: 1.02 },
+        { speaker: 'OLD PINCH', text: "Take the book by its spine. Leave those eyes alone.", mood: 'tense', cameraZoom: 1.1 },
       ],
     },
     {
@@ -709,8 +709,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Navigate a shifting maze of drifting crates and loose anchor chains.',
       scene: 'flooded_cargo',
       beats: [
-        { speaker: 'MARLO', text: 'Crates and chains everywhere! This hold was built to carry huge nets!', mood: 'tense', cameraZoom: 1.03 },
-        { speaker: 'PIP', text: 'Stay sharp and chomp through the maze—we’re close to the logbook!', mood: 'action', cameraZoom: 1.09 },
+        { speaker: 'MARLO', text: "The crates move every time the chain lifts.", mood: 'tense', cameraZoom: 1.03 },
+        { speaker: 'PIP', text: "Hold here. That heavy one will clear us a path.", mood: 'action', cameraZoom: 1.09 },
       ],
     },
     {
@@ -718,8 +718,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Pip reads proof that Lord Razorfin is herding every captured school down to the Abyss.',
       scene: 'the_log',
       beats: [
-        { speaker: 'PIP', text: 'I found it! The captain’s log... Lord Razorfin paid them to herd every school to the Abyss!', mood: 'mystery', cameraZoom: 1.05 },
-        { speaker: 'OLD PINCH', text: 'Then we know where they’re headed! Grab that log and move!', mood: 'tense', cameraZoom: 1.12 },
+        { speaker: 'PIP', text: "Every school. Every date. Here, Marlo. This one's mine.", mood: 'mystery', cameraZoom: 1.05 },
+        { speaker: 'OLD PINCH', text: "And every line ends at the Abyss. Now we know where to go.", mood: 'tense', cameraZoom: 1.12 },
       ],
     },
     {
@@ -728,8 +728,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       scene: 'boss_mora',
       isBoss: true,
       beats: [
-        { speaker: 'MADAME MORA', text: 'HISSSS! Everything in this wreck belongs to ME! Leave the log behind!', mood: 'action', cameraZoom: 1.06 },
-        { speaker: 'NARRATOR', text: 'Outlast Madame Mora as the hull groans—open water lies just beyond the breach!', mood: 'action', cameraZoom: 1.12 },
+        { speaker: 'MADAME MORA', text: "Set that book down. Wood gives way so easily these days.", mood: 'action', cameraZoom: 1.06 },
+        { speaker: 'NARRATOR', text: "A beam split behind them. Pip carried the log into open water.", mood: 'action', cameraZoom: 1.12 },
       ],
     },
   ],
@@ -741,8 +741,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Pip bursts into the endless blue and meets a swift tuna migration crew.',
       scene: 'tuna_migration',
       beats: [
-        { speaker: 'NARRATOR', text: 'Endless sunlit blue stretches in every direction as hundreds of sleek tuna race past.', mood: 'calm', cameraZoom: 1.0 },
-        { speaker: 'TUNA CAPTAIN', text: 'Headed toward the Abyss, kid? Swim with our migration if you can keep up!', mood: 'calm', cameraZoom: 1.08 },
+        { speaker: 'NARRATOR', text: "Without reef or wreck, the blue went on in every direction. Then it flashed silver.", mood: 'calm', cameraZoom: 1.0 },
+        { speaker: 'TUNA CAPTAIN', text: "Take the last spot in our line. We'll make room.", mood: 'calm', cameraZoom: 1.08 },
       ],
     },
     {
@@ -750,8 +750,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Swim in the tuna crew’s slipstream wake to conserve energy and build speed.',
       scene: 'tuna_draft',
       beats: [
-        { speaker: 'TUNA CAPTAIN', text: 'Tuck into our wake! Ride the current and chain your chomps!', mood: 'action', cameraZoom: 1.03 },
-        { speaker: 'PIP', text: 'WOOHOO! This slipstream makes me feel like a torpedo!', mood: 'triumph', cameraZoom: 1.1 },
+        { speaker: 'TUNA CAPTAIN', text: "Stay just behind my tail. Feel the water ease?", mood: 'action', cameraZoom: 1.03 },
+        { speaker: 'PIP', text: "I could swim like this all morning.", mood: 'triumph', cameraZoom: 1.1 },
       ],
     },
     {
@@ -759,8 +759,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Weave carefully around dangling fishing hooks and drifting lines.',
       scene: 'longline_alley',
       beats: [
-        { speaker: 'MARLO', text: 'Look up! Hundreds of shiny fishing hooks are hanging from the surface!', mood: 'tense', cameraZoom: 1.02 },
-        { speaker: 'PIP', text: 'Don’t bite the bait! Stick to real fish and dash clear of the lines!', mood: 'action', cameraZoom: 1.09 },
+        { speaker: 'MARLO', text: "The bait's still fresh. That's what worries me.", mood: 'tense', cameraZoom: 1.02 },
+        { speaker: 'PIP', text: "Look up before you bite. Every one has a line.", mood: 'action', cameraZoom: 1.09 },
       ],
     },
     {
@@ -768,8 +768,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Fight through roaring ocean swells and swirling storm currents.',
       scene: 'storm_surge',
       beats: [
-        { speaker: 'NARRATOR', text: 'Thunder rumbles overhead as wild whirlpools churn the open sea!', mood: 'action', cameraZoom: 1.05 },
-        { speaker: 'OLD PINCH', text: 'Hold fast to the school, Pip—ride the surge right through the storm!', mood: 'action', cameraZoom: 1.12 },
+        { speaker: 'NARRATOR', text: "The swell lifted the school until the sea floor vanished below them.", mood: 'action', cameraZoom: 1.05 },
+        { speaker: 'OLD PINCH', text: "Let it carry you up. Save your strength for the way down.", mood: 'action', cameraZoom: 1.12 },
       ],
     },
     {
@@ -777,8 +777,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Survive coordinated attacks from open-ocean sharks stalking the migration.',
       scene: 'shark_pack',
       beats: [
-        { speaker: 'TUNA CAPTAIN', text: 'Sharks on both flanks! They hunt anyone who falls behind!', mood: 'tense', cameraZoom: 1.05 },
-        { speaker: 'PIP', text: 'Then let’s grow to MEGA size and send those sharks packing!', mood: 'action', cameraZoom: 1.12 },
+        { speaker: 'TUNA CAPTAIN', text: "Count your neighbors. The sharks want a gap in our line.", mood: 'tense', cameraZoom: 1.05 },
+        { speaker: 'PIP', text: "I've got the outside. Nobody breaks away.", mood: 'action', cameraZoom: 1.12 },
       ],
     },
     {
@@ -786,8 +786,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Rescue a stranded baby tuna and earn the lasting respect of the migration crew.',
       scene: 'baby_tuna',
       beats: [
-        { speaker: 'PIP', text: 'Hold on, little tuna! I won’t leave anyone behind—ever again!', mood: 'action', cameraZoom: 1.04 },
-        { speaker: 'TUNA CAPTAIN', text: 'You saved our youngster! The whole tuna crew has your back, Pip!', mood: 'triumph', cameraZoom: 1.1 },
+        { speaker: 'PIP', text: "We're one short. I saw the little one fall behind.", mood: 'action', cameraZoom: 1.04 },
+        { speaker: 'TUNA CAPTAIN', text: "Bring her back to my fin. We'll hold the line for you.", mood: 'triumph', cameraZoom: 1.1 },
       ],
     },
     {
@@ -796,8 +796,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       scene: 'boss_hammerhead',
       isBoss: true,
       beats: [
-        { speaker: 'HAMMERHEAD HUNTER', text: 'Fresh tuna AND a reef runt? Today’s my lucky day!', mood: 'action', cameraZoom: 1.06 },
-        { speaker: 'TUNA CAPTAIN', text: 'Beat this hunter and we’ll guide you to the Frozen Waters—the shortcut north!', mood: 'tense', cameraZoom: 1.12 },
+        { speaker: 'HAMMERHEAD HUNTER', text: "That last place in line looks awfully lonely.", mood: 'action', cameraZoom: 1.06 },
+        { speaker: 'TUNA CAPTAIN', text: "When the hunter turns, swim north. I'll keep him watching me.", mood: 'tense', cameraZoom: 1.12 },
       ],
     },
   ],
@@ -809,8 +809,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'The missing Tide Pearl has frozen the northern sea thick with drifting ice.',
       scene: 'cold_snap',
       beats: [
-        { speaker: 'NARRATOR', text: 'Without the Tide Pearl’s warmth, frost and towering icebergs grip the northern sea.', mood: 'mystery', cameraZoom: 1.0 },
-        { speaker: 'PIP', text: 'Brrr! The water’s freezing! We have to bring that Pearl back soon!', mood: 'tense', cameraZoom: 1.08 },
+        { speaker: 'NARRATOR', text: "The first ice sounded like a shell cracking. Then the sound spread across the sea.", mood: 'mystery', cameraZoom: 1.0 },
+        { speaker: 'PIP', text: "I can see the sky. Why can't I reach it?", mood: 'tense', cameraZoom: 1.08 },
       ],
     },
     {
@@ -818,8 +818,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Nova, a kind narwhal, offers to guide Pip through a secret path to the trench.',
       scene: 'meet_nova',
       beats: [
-        { speaker: 'NOVA', text: 'Greetings, brave little fish. I’m Nova—I know a hidden passage toward the Abyss.', mood: 'calm', cameraZoom: 1.02 },
-        { speaker: 'NOVA', text: 'Stay close to my tusk. Orcas loyal to Lord Razorfin patrol beneath the ice.', mood: 'tense', cameraZoom: 1.09 },
+        { speaker: 'NOVA', text: "I'm Nova. That white line in the ice is air.", mood: 'calm', cameraZoom: 1.02 },
+        { speaker: 'NOVA', text: "It runs all the way to the trench. Follow my tusk.", mood: 'tense', cameraZoom: 1.09 },
       ],
     },
     {
@@ -827,8 +827,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Dart through narrow sunlit gaps between shifting sheets of glacial ice.',
       scene: 'ice_floe',
       beats: [
-        { speaker: 'NOVA', text: 'The ice floes are drifting together! Dash cleanly through the open gaps!', mood: 'action', cameraZoom: 1.03 },
-        { speaker: 'PIP', text: 'Slippery, chilly, and fast—just how I like it!', mood: 'action', cameraZoom: 1.1 },
+        { speaker: 'NOVA', text: "When two floes touch, the gap opens somewhere else.", mood: 'action', cameraZoom: 1.03 },
+        { speaker: 'PIP', text: "There! A stripe of sunlight, just past your tail.", mood: 'action', cameraZoom: 1.1 },
       ],
     },
     {
@@ -836,8 +836,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Slip between safe pockets of open water while orca scouts prowl nearby.',
       scene: 'breathing_holes',
       beats: [
-        { speaker: 'NOVA', text: 'Orca scouts ahead! Time your dashes between the bright breathing holes!', mood: 'tense', cameraZoom: 1.04 },
-        { speaker: 'MARLO', text: 'My fins are shaking—and not just from the cold!', mood: 'tense', cameraZoom: 1.1 },
+        { speaker: 'NOVA', text: "This hole is safe. Listen before we try the next.", mood: 'tense', cameraZoom: 1.04 },
+        { speaker: 'MARLO', text: "I hear a breath that isn't yours.", mood: 'tense', cameraZoom: 1.1 },
       ],
     },
     {
@@ -845,8 +845,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Rowdy diving penguins squabble over scraps and tumble right into Pip’s path.',
       scene: 'penguin_patrol',
       beats: [
-        { speaker: 'OLD PINCH', text: 'Watch out! A squad of diving penguins is torpedo-sliding right into the reef!', mood: 'action', cameraZoom: 1.03 },
-        { speaker: 'PIP', text: 'Excuse me, tuxedos—coming through!', mood: 'calm', cameraZoom: 1.09 },
+        { speaker: 'OLD PINCH', text: "Look at those penguins. Six of them after one scrap.", mood: 'action', cameraZoom: 1.03 },
+        { speaker: 'PIP', text: "Wait until they all dive. Then the path is ours.", mood: 'calm', cameraZoom: 1.09 },
       ],
     },
     {
@@ -854,8 +854,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Pip discovers a school of fish trapped in ice and shatters their prison.',
       scene: 'frozen_school',
       beats: [
-        { speaker: 'PIP', text: 'Look, Nova—a whole school is trapped inside that glacier wall!', mood: 'tense', cameraZoom: 1.04 },
-        { speaker: 'NOVA', text: 'Build your strength and smash the frost! Together we’ll set them free!', mood: 'triumph', cameraZoom: 1.1 },
+        { speaker: 'PIP', text: "They're still in there. That little fin just moved.", mood: 'tense', cameraZoom: 1.04 },
+        { speaker: 'NOVA', text: "Put your star where they can see it. I'll work on the ice.", mood: 'triumph', cameraZoom: 1.1 },
       ],
     },
     {
@@ -864,8 +864,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       scene: 'boss_orca',
       isBoss: true,
       beats: [
-        { speaker: 'ORCA MATRIARCH', text: 'Lord Razorfin commands these frozen waters! Turn back before you freeze!', mood: 'action', cameraZoom: 1.06 },
-        { speaker: 'NOVA', text: 'Keep her busy, Pip—once she falls, I’ll ram open the southern trench!', mood: 'triumph', cameraZoom: 1.12 },
+        { speaker: 'ORCA MATRIARCH', text: "Every opening in this ice belongs to my family.", mood: 'action', cameraZoom: 1.06 },
+        { speaker: 'NOVA', text: "Just one more crack, Pip. Then we can slip south.", mood: 'triumph', cameraZoom: 1.12 },
       ],
     },
   ],
@@ -877,8 +877,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Pip enters murky green waters poisoned by Lord Razorfin’s factory ships.',
       scene: 'oil_slick',
       beats: [
-        { speaker: 'NARRATOR', text: 'Dark oil clouds drift beneath roaring factory ships—the Toxic Dumping Grounds.', mood: 'mystery', cameraZoom: 1.0 },
-        { speaker: 'OLD PINCH', text: 'Ugh, what a stench! Stay sharp—this sludge twists sea life into monsters!', mood: 'tense', cameraZoom: 1.08 },
+        { speaker: 'NARRATOR', text: "The ice gave way to a rainbow skin on the water. Nothing stirred beneath it.", mood: 'mystery', cameraZoom: 1.0 },
+        { speaker: 'OLD PINCH', text: "Keep your mouth shut through this stretch. Even the bubbles taste of oil.", mood: 'tense', cameraZoom: 1.08 },
       ],
     },
     {
@@ -886,8 +886,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Weave through leaking toxic barrels drifting down from the factory fleet.',
       scene: 'barrel_maze',
       beats: [
-        { speaker: 'MARLO', text: 'Leaking barrels everywhere! One wrong bump and we’ll be coated in ooze!', mood: 'tense', cameraZoom: 1.03 },
-        { speaker: 'PIP', text: 'Grab every Pearl Shield we spot and thread the needle!', mood: 'action', cameraZoom: 1.1 },
+        { speaker: 'MARLO', text: "That barrel is leaking. So is the one behind it.", mood: 'tense', cameraZoom: 1.03 },
+        { speaker: 'PIP', text: "We'll take the clear water along the wall.", mood: 'action', cameraZoom: 1.1 },
       ],
     },
     {
@@ -895,8 +895,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Battle unnaturally large, neon-glowing mutated fish.',
       scene: 'mutant_minnows',
       beats: [
-        { speaker: 'PIP', text: 'Whoa! Those minnows are glowing bright green—and they’re HUGE!', mood: 'action', cameraZoom: 1.04 },
-        { speaker: 'OLD PINCH', text: 'Grow bigger fast, kid—out-chomp the mutants before they corner us!', mood: 'action', cameraZoom: 1.1 },
+        { speaker: 'PIP', text: "Those minnows keep circling the same patch. Are they hurt?", mood: 'action', cameraZoom: 1.04 },
+        { speaker: 'OLD PINCH', text: "Give them room, little one. This water's changed them.", mood: 'action', cameraZoom: 1.1 },
       ],
     },
     {
@@ -904,8 +904,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Pip finds Dot, a captured school-mate from the Sunlit Lagoon, locked in a cage!',
       scene: 'dot_prisoner',
       beats: [
-        { speaker: 'DOT', text: 'PIP?! Is that really you?! I knew you escaped the net!', mood: 'triumph', cameraZoom: 1.05 },
-        { speaker: 'PIP', text: 'Dot! Hang on—I’m busting you out! Tell me where the rest of our school is!', mood: 'action', cameraZoom: 1.12 },
+        { speaker: 'DOT', text: "Pip? I thought I'd forgotten what your star looked like.", mood: 'triumph', cameraZoom: 1.05 },
+        { speaker: 'PIP', text: "Dot! Keep talking. I'll follow your voice to the latch.", mood: 'action', cameraZoom: 1.12 },
       ],
     },
     {
@@ -913,8 +913,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Outswim a roaring flood of toxic waste surging through the trench.',
       scene: 'sludge_rapids',
       beats: [
-        { speaker: 'DOT', text: 'The factory valves just opened! A tidal wave of sludge is heading right for us!', mood: 'action', cameraZoom: 1.05 },
-        { speaker: 'PIP', text: 'Dash at full speed—ride the clean currents ahead of the flood!', mood: 'action', cameraZoom: 1.12 },
+        { speaker: 'DOT', text: "The current pulls hardest where the sludge turns black.", mood: 'action', cameraZoom: 1.05 },
+        { speaker: 'PIP', text: "Get behind me. We'll cross at the thin streak.", mood: 'action', cameraZoom: 1.12 },
       ],
     },
     {
@@ -922,8 +922,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Pip and Marlo clear a blocked passage by chomping pollution-feeding algae.',
       scene: 'cleanup_crew',
       beats: [
-        { speaker: 'MARLO', text: 'Look! If we eat through these glowing algae blooms, the trench gate will open!', mood: 'calm', cameraZoom: 1.02 },
-        { speaker: 'PIP', text: 'Cleanup crew reporting for duty—chomp time!', mood: 'triumph', cameraZoom: 1.09 },
+        { speaker: 'MARLO', text: "It's clear enough to see my tail again.", mood: 'calm', cameraZoom: 1.02 },
+        { speaker: 'PIP', text: "A little farther. There's a whole school waiting for clean water.", mood: 'triumph', cameraZoom: 1.09 },
       ],
     },
     {
@@ -932,8 +932,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       scene: 'boss_sludge',
       isBoss: true,
       beats: [
-        { speaker: 'SLUDGE GULPER', text: 'GLORRRP! Nobody leaves the dumping grounds alive!', mood: 'action', cameraZoom: 1.06 },
-        { speaker: 'DOT', text: 'Beat this monster, Pip! Our whole school is still alive down in the Abyss!', mood: 'triumph', cameraZoom: 1.12 },
+        { speaker: 'SLUDGE GULPER', text: "Everything that sinks down here is mine.", mood: 'action', cameraZoom: 1.06 },
+        { speaker: 'DOT', text: "Even he has to breathe. Look for the gap when he rises.", mood: 'triumph', cameraZoom: 1.12 },
       ],
     },
   ],
@@ -945,8 +945,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Pip dives past the last ray of sunlight into the crushing darkness of the Abyss.',
       scene: 'dark_descent',
       beats: [
-        { speaker: 'NARRATOR', text: 'The final blue rays fade overhead. Down here, only the strongest survive.', mood: 'mystery', cameraZoom: 1.0 },
-        { speaker: 'PIP', text: 'I’m not that tiny hatchling anymore. Hold on, family—I’m coming!', mood: 'tense', cameraZoom: 1.09 },
+        { speaker: 'NARRATOR', text: "The last ribbon of daylight narrowed to a thread and slipped away.", mood: 'mystery', cameraZoom: 1.0 },
+        { speaker: 'PIP', text: "Dot, tap my fin if I get too far ahead.", mood: 'tense', cameraZoom: 1.09 },
       ],
     },
     {
@@ -954,8 +954,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Follow gentle bioluminescent lanternfish lighting the safe path through the dark.',
       scene: 'glow_trail',
       beats: [
-        { speaker: 'DOT', text: 'Follow the friendly lanternfish! Their glow marks the safe currents!', mood: 'calm', cameraZoom: 1.02 },
-        { speaker: 'NARRATOR', text: 'Ribbons of neon cyan and violet shimmer through the midnight trench.', mood: 'mystery', cameraZoom: 1.09 },
+        { speaker: 'DOT', text: "See the little lights? We used to leave them for each other.", mood: 'calm', cameraZoom: 1.02 },
+        { speaker: 'NARRATOR', text: "One light became two. For the first time, the dark had a path.", mood: 'mystery', cameraZoom: 1.09 },
       ],
     },
     {
@@ -963,8 +963,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Resist deceptive deep-sea lures that glow just like safety.',
       scene: 'angler_trap',
       beats: [
-        { speaker: 'OLD PINCH', text: 'Don’t trust every light down here! Some of those lanterns have giant teeth behind ’em!', mood: 'tense', cameraZoom: 1.04 },
-        { speaker: 'PIP', text: 'Good eye, Old Pinch—we’ll dodge the traps and chomp our way through!', mood: 'action', cameraZoom: 1.1 },
+        { speaker: 'OLD PINCH', text: "That light moved against the current. Fish do that. Lanterns don't.", mood: 'tense', cameraZoom: 1.04 },
+        { speaker: 'PIP', text: "I can see the teeth behind it now.", mood: 'action', cameraZoom: 1.1 },
       ],
     },
     {
@@ -973,8 +973,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       scene: 'hydrothermal_vents',
       hasThermalVentsOverride: true,
       beats: [
-        { speaker: 'NOVA', text: 'Use the warm hydrothermal vents to launch across the deep trench!', mood: 'action', cameraZoom: 1.04 },
-        { speaker: 'PIP', text: 'Warm bubbles at last! Let’s ride these plumes straight to the cages!', mood: 'triumph', cameraZoom: 1.1 },
+        { speaker: 'NOVA', text: "Wait for the vent to go quiet. You'll feel it through your fins.", mood: 'action', cameraZoom: 1.04 },
+        { speaker: 'PIP', text: "Now. Stay close to the rock.", mood: 'triumph', cameraZoom: 1.1 },
       ],
     },
     {
@@ -982,8 +982,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Pip finally finds the captive Sunlit Lagoon school locked inside deep-sea cages.',
       scene: 'the_cages',
       beats: [
-        { speaker: 'PIP', text: 'THERE THEY ARE! My whole school—and Marlo’s family too!', mood: 'triumph', cameraZoom: 1.05 },
-        { speaker: 'MARLO', text: 'They’re okay! Now let’s smash those locks before the guards spot us!', mood: 'action', cameraZoom: 1.12 },
+        { speaker: 'PIP', text: "That tapping. We used to do it under the coral arch.", mood: 'triumph', cameraZoom: 1.05 },
+        { speaker: 'MARLO', text: "Tap back, Pip. Let them know it's you.", mood: 'action', cameraZoom: 1.12 },
       ],
     },
     {
@@ -991,8 +991,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Free the captive schools while abyssal guards sound the alarm!',
       scene: 'jailbreak',
       beats: [
-        { speaker: 'NARRATOR', text: 'CLANG! The cage doors burst open as warning sirens echo across the Abyss!', mood: 'action', cameraZoom: 1.06 },
-        { speaker: 'PIP', text: 'Swim for the light, everyone! I’ll hold off the guards!', mood: 'action', cameraZoom: 1.12 },
+        { speaker: 'NARRATOR', text: "The first latch lifted. Fins appeared behind the next three doors.", mood: 'action', cameraZoom: 1.06 },
+        { speaker: 'PIP', text: "Follow Dot's lights. I'll stay until the last cage is empty.", mood: 'action', cameraZoom: 1.12 },
       ],
     },
     {
@@ -1001,8 +1001,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       scene: 'boss_squid',
       isBoss: true,
       beats: [
-        { speaker: 'GIANT SQUID WARDEN', text: 'MY PRISONERS! No tiny reef fish breaks out of the Abyss!', mood: 'action', cameraZoom: 1.06 },
-        { speaker: 'DOT', text: 'Everyone’s free! Now take down the Warden—Lord Razorfin has the Tide Pearl in his lair!', mood: 'triumph', cameraZoom: 1.12 },
+        { speaker: 'GIANT SQUID WARDEN', text: "I counted every fish that came in. I will count every fish that leaves.", mood: 'action', cameraZoom: 1.06 },
+        { speaker: 'DOT', text: "Then count us together. Pip, the exit's behind his arms.", mood: 'triumph', cameraZoom: 1.12 },
       ],
     },
   ],
@@ -1014,8 +1014,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Allies from every single map arrive together at the gates of Lord Razorfin’s fortress!',
       scene: 'the_gate',
       beats: [
-        { speaker: 'NARRATOR', text: 'At the gates of Lord Razorfin’s Lair, every friend Pip helped rallies behind one banner!', mood: 'triumph', cameraZoom: 1.02 },
-        { speaker: 'PIP', text: 'Marlo, Old Pinch, Nova, Dot, the tuna, our whole school... let’s take back our ocean!', mood: 'triumph', cameraZoom: 1.1 },
+        { speaker: 'NARRATOR', text: "Two stone jaws framed the gate. Beyond them, a light beat like a heart.", mood: 'triumph', cameraZoom: 1.02 },
+        { speaker: 'PIP', text: "That's the Pearl. I can feel it from here.", mood: 'triumph', cameraZoom: 1.1 },
       ],
     },
     {
@@ -1023,8 +1023,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Battle through every enemy type from across the ten seas.',
       scene: 'guard_gauntlet',
       beats: [
-        { speaker: 'OLD PINCH', text: 'He’s throwing every enforcer in the ocean at us! Show ’em how far you’ve grown, Pip!', mood: 'action', cameraZoom: 1.05 },
-        { speaker: 'PIP', text: 'Chain those combos—nothing stops us now!', mood: 'action', cameraZoom: 1.12 },
+        { speaker: 'OLD PINCH', text: "Watch the guards' eyes. They all turn at the same bell.", mood: 'action', cameraZoom: 1.05 },
+        { speaker: 'PIP', text: "Then that's when the smallest of us goes through.", mood: 'action', cameraZoom: 1.12 },
       ],
     },
     {
@@ -1032,8 +1032,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Storm Lord Razorfin’s hoard of stolen treasures and reunite lost keepsakes with their owners.',
       scene: 'treasure_hall',
       beats: [
-        { speaker: 'MARLO', text: 'Look at this vault—stolen shells, corals, and pearls from every atoll!', mood: 'mystery', cameraZoom: 1.03 },
-        { speaker: 'PIP', text: 'Take it all back! Every reef is getting its treasure returned today!', mood: 'triumph', cameraZoom: 1.1 },
+        { speaker: 'MARLO', text: "That's my shell! I drew the crooked line myself.", mood: 'mystery', cameraZoom: 1.03 },
+        { speaker: 'PIP', text: "Take it, Marlo. We'll find the owners of the others.", mood: 'triumph', cameraZoom: 1.1 },
       ],
     },
     {
@@ -1041,8 +1041,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Pip beholds the radiant Tide Pearl pulsing inside a fortified vault.',
       scene: 'pearl_chamber',
       beats: [
-        { speaker: 'NARRATOR', text: 'In the heart of the lair, the Tide Pearl glows like a captured sunrise.', mood: 'mystery', cameraZoom: 1.04 },
-        { speaker: 'NOVA', text: 'There it is, Pip! Free the Tide Pearl and the whole ocean will heal!', mood: 'triumph', cameraZoom: 1.12 },
+        { speaker: 'NARRATOR', text: "Behind the vault bars, the Tide Pearl lit each face in turn.", mood: 'mystery', cameraZoom: 1.04 },
+        { speaker: 'NOVA', text: "The ice moved with that rhythm once. Lift it gently.", mood: 'triumph', cameraZoom: 1.12 },
       ],
     },
     {
@@ -1050,8 +1050,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Slick the Otter Boss and the Gull Captain return for one last ambush to stop Pip!',
       scene: 'betrayal',
       beats: [
-        { speaker: 'SLICK', text: 'Surprise, minnow! Did you really think we’d let you stroll into the throne room?!', mood: 'action', cameraZoom: 1.06 },
-        { speaker: 'PIP', text: 'Beat you once, I’ll beat you twice! Out of my way!', mood: 'action', cameraZoom: 1.12 },
+        { speaker: 'SLICK', text: "Miss me? The Captain and I kept your way out nice and narrow.", mood: 'action', cameraZoom: 1.06 },
+        { speaker: 'PIP', text: "I remember both of you. I remember the way under, too.", mood: 'action', cameraZoom: 1.12 },
       ],
     },
     {
@@ -1059,8 +1059,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'The fortress floods with wild currents—race to keep your allies together!',
       scene: 'rising_tide',
       beats: [
-        { speaker: 'OLD PINCH', text: 'The lair’s flooding! Keep the whole crew together and ride the rising tide!', mood: 'action', cameraZoom: 1.05 },
-        { speaker: 'PIP', text: 'Hold on, everyone—Lord Razorfin’s throne room is right ahead!', mood: 'action', cameraZoom: 1.12 },
+        { speaker: 'OLD PINCH', text: "Water's coming in faster than these old claws can climb.", mood: 'action', cameraZoom: 1.05 },
+        { speaker: 'PIP', text: "Hang on to my fin. Nobody swims alone today.", mood: 'action', cameraZoom: 1.12 },
       ],
     },
     {
@@ -1069,8 +1069,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       scene: 'boss_razorfin',
       isBoss: true,
       beats: [
-        { speaker: 'LORD RAZORFIN', text: 'A puny lagoon hatchling dares challenge ME?! The Tide Pearl—and the entire ocean—are MINE!', mood: 'action', cameraZoom: 1.06 },
-        { speaker: 'PIP', text: 'Not anymore, Razorfin! With all my friends behind me, I’ll outgrow you and heal the sea!', mood: 'triumph', cameraZoom: 1.12 },
+        { speaker: 'LORD RAZORFIN', text: "A whole ocean answered when I called. What do you have, little fish?", mood: 'action', cameraZoom: 1.06 },
+        { speaker: 'PIP', text: "I tapped on one cage. Listen to how many tapped back.", mood: 'triumph', cameraZoom: 1.12 },
       ],
     },
   ],
@@ -1082,8 +1082,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Sunlight refracts into rainbows inside the shimmering crystal caves beyond the lair.',
       scene: 'pearl_legends',
       beats: [
-        { speaker: 'NARRATOR', text: 'A hidden rift opens behind the fortress—walls of glowing turquoise crystal shimmer in the deep!', mood: 'mystery', cameraZoom: 1.0 },
-        { speaker: 'PIP', text: 'Whoa! Fragments of the Tide Pearl drifted in here! Let’s gather every last one!', mood: 'calm', cameraZoom: 1.08 },
+        { speaker: 'NARRATOR', text: "When the color returned, a new light slipped through a crack in the reef.", mood: 'mystery', cameraZoom: 1.0 },
+        { speaker: 'PIP', text: "Look, a rainbow on the sand. It goes right inside.", mood: 'calm', cameraZoom: 1.08 },
       ],
     },
     {
@@ -1091,8 +1091,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Every chomp echoes through the vaulted crystal domes, drawing curious deep-reef schools.',
       scene: 'glow_trail',
       beats: [
-        { speaker: 'MARLO', text: 'Hear that echo? Every splash rings like a chime in this grotto!', mood: 'calm', cameraZoom: 1.02 },
-        { speaker: 'PIP', text: 'Stay nimble and ride the glowing currents!', mood: 'action', cameraZoom: 1.09 },
+        { speaker: 'MARLO', text: "Was that you calling me? It sounded like six of you.", mood: 'calm', cameraZoom: 1.02 },
+        { speaker: 'PIP', text: "Just one. Listen for the bubbles after my voice.", mood: 'action', cameraZoom: 1.09 },
       ],
     },
     {
@@ -1100,8 +1100,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Zip through crystalline vortex currents surging between giant amethyst pillars.',
       scene: 'reef_run',
       beats: [
-        { speaker: 'OLD PINCH', text: 'Careful around those quartz eddies—they spin faster than a lagoon whirlpool!', mood: 'tense', cameraZoom: 1.04 },
-        { speaker: 'PIP', text: 'Time to surf the crystal rush and grow MEGA-sized!', mood: 'action', cameraZoom: 1.1 },
+        { speaker: 'OLD PINCH', text: "That quartz has worn smooth. Water's been racing past it for years.", mood: 'tense', cameraZoom: 1.04 },
+        { speaker: 'PIP', text: "I'll follow the polished side. Meet you at the next pillar.", mood: 'action', cameraZoom: 1.1 },
       ],
     },
     {
@@ -1109,8 +1109,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Dazzling prism reflections confuse patrolling predators while tiny chromis dart in formation.',
       scene: 'school_race',
       beats: [
-        { speaker: 'NOVA', text: 'The crystal walls mirror every fin—keep your eyes sharp for real predators!', mood: 'mystery', cameraZoom: 1.03 },
-        { speaker: 'PIP', text: 'No reflection can out-chomp the real Cadet Pip!', mood: 'action', cameraZoom: 1.1 },
+        { speaker: 'NOVA', text: "Three schools in front of us. Only one casts a shadow.", mood: 'mystery', cameraZoom: 1.03 },
+        { speaker: 'PIP', text: "I've got it. Follow the fins that stir the sand.", mood: 'action', cameraZoom: 1.1 },
       ],
     },
     {
@@ -1119,8 +1119,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       scene: 'hydrothermal_vents',
       hasThermalVentsOverride: true,
       beats: [
-        { speaker: 'DOT', text: 'Look at the pearls lining these geodes! Watch out for electric rays guarding them!', mood: 'tense', cameraZoom: 1.04 },
-        { speaker: 'PIP', text: 'Shield up, dash fast, and scoop the treasure!', mood: 'triumph', cameraZoom: 1.1 },
+        { speaker: 'DOT', text: "Those little pearl lights are real. The ones behind them have tails.", mood: 'tense', cameraZoom: 1.04 },
+        { speaker: 'PIP', text: "Let the rays pass first. The pearls can wait.", mood: 'triumph', cameraZoom: 1.1 },
       ],
     },
     {
@@ -1128,8 +1128,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Ancient crystal pillars tremble as the rift’s guardian awakens beneath the vault.',
       scene: 'rising_tide',
       beats: [
-        { speaker: 'ORACLE', text: 'Only a true champion of the reef can calm the Crystal Leviathan ahead.', mood: 'mystery', cameraZoom: 1.05 },
-        { speaker: 'PIP', text: 'We didn’t swim this far to turn back—bring on the guardian!', mood: 'action', cameraZoom: 1.12 },
+        { speaker: 'ORACLE', text: "Listen to the falling shards. Something below is answering them.", mood: 'mystery', cameraZoom: 1.05 },
+        { speaker: 'PIP', text: "Then we should find out what we woke.", mood: 'action', cameraZoom: 1.12 },
       ],
     },
     {
@@ -1138,8 +1138,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       scene: 'boss_orca',
       isBoss: true,
       beats: [
-        { speaker: 'CRYSTAL LEVIATHAN', text: 'WHO DARES DISTURB THE PRISM RIFT?! PROVE YOUR STRENGTH, LITTLE FISH!', mood: 'action', cameraZoom: 1.06 },
-        { speaker: 'PIP', text: 'We’re here to heal the sea! Grab the stun orbs and show it our chomp!', mood: 'triumph', cameraZoom: 1.12 },
+        { speaker: 'CRYSTAL LEVIATHAN', text: "These shards have held the rift together longer than your reef has stood.", mood: 'action', cameraZoom: 1.06 },
+        { speaker: 'PIP', text: "Tell me where the missing piece goes. I'll carry it.", mood: 'triumph', cameraZoom: 1.12 },
       ],
     },
   ],
@@ -1151,8 +1151,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Golden sandstone arches rise from azure waters at the entrance to the legendary Sunken Citadel.',
       scene: 'the_gate',
       beats: [
-        { speaker: 'ORACLE', text: 'Welcome, Cadet Pip, to the Sunken Citadel—heart of the ancient Golden Current.', mood: 'triumph', cameraZoom: 1.0 },
-        { speaker: 'PIP', text: 'This place is incredible! Let’s awaken the tide-engines and restore the whole ocean!', mood: 'triumph', cameraZoom: 1.09 },
+        { speaker: 'ORACLE', text: "When light reaches the last arch, the city wakes.", mood: 'triumph', cameraZoom: 1.0 },
+        { speaker: 'PIP', text: "It's reached the sand. Come see, everyone.", mood: 'triumph', cameraZoom: 1.09 },
       ],
     },
     {
@@ -1160,8 +1160,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Swift reef champions gather in the sunlit arena for a high-speed frenzy trial.',
       scene: 'guard_gauntlet',
       beats: [
-        { speaker: 'TUNA CAPTAIN', text: 'Welcome to the Tidal Colosseum! Show these ancient waters your fastest dash!', mood: 'action', cameraZoom: 1.04 },
-        { speaker: 'PIP', text: 'Chain those combos—let’s put on a show!', mood: 'triumph', cameraZoom: 1.1 },
+        { speaker: 'TUNA CAPTAIN', text: "You still remember how to take the last place in line?", mood: 'action', cameraZoom: 1.04 },
+        { speaker: 'PIP', text: "I remember. This time I'll lead the turn.", mood: 'triumph', cameraZoom: 1.1 },
       ],
     },
     {
@@ -1169,8 +1169,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Weave past brass tide-wheels and mechanical submarines patrolling the golden channels.',
       scene: 'engine_room',
       beats: [
-        { speaker: 'OLD PINCH', text: 'Ancient clockwork pumps and clockwork subs! Keep your shield handy, kid!', mood: 'tense', cameraZoom: 1.04 },
-        { speaker: 'PIP', text: 'Nothing stops us—time to chomp through the gears!', mood: 'action', cameraZoom: 1.1 },
+        { speaker: 'OLD PINCH', text: "There's a tooth missing from that brass wheel. Hear the pause?", mood: 'tense', cameraZoom: 1.04 },
+        { speaker: 'PIP', text: "That's our opening. Through on the quiet beat.", mood: 'action', cameraZoom: 1.1 },
       ],
     },
     {
@@ -1179,8 +1179,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       scene: 'storm_surge',
       allowBreachOverride: true,
       beats: [
-        { speaker: 'NOVA', text: 'Sky-breach over the temple arches to grab the golden pearl arcs above!', mood: 'calm', cameraZoom: 1.03 },
-        { speaker: 'PIP', text: 'Up, up, and splash—watch this aerial flip!', mood: 'triumph', cameraZoom: 1.1 },
+        { speaker: 'NOVA', text: "From the surface you'll see which pillar catches the light.", mood: 'calm', cameraZoom: 1.03 },
+        { speaker: 'PIP', text: "Wait for my splash. I'll show you the channel.", mood: 'triumph', cameraZoom: 1.1 },
       ],
     },
     {
@@ -1188,8 +1188,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       story: 'Place the restored Tide Pearl onto the sunlit altar as the citadel begins to glow.',
       scene: 'pearl_chamber',
       beats: [
-        { speaker: 'ORACLE', text: 'The Tide Pearl sings again! Defend the Sanctum while the Golden Current charges!', mood: 'triumph', cameraZoom: 1.05 },
-        { speaker: 'MARLO', text: 'The whole ocean is lighting up—we’re almost there, Pip!', mood: 'triumph', cameraZoom: 1.12 },
+        { speaker: 'ORACLE', text: "Set the Pearl into the hollow. The stone remembers its shape.", mood: 'triumph', cameraZoom: 1.05 },
+        { speaker: 'MARLO', text: "Pip, look down. The light's running between the tiles.", mood: 'triumph', cameraZoom: 1.12 },
       ],
     },
     {
@@ -1198,8 +1198,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       scene: 'rising_tide',
       hasThermalVentsOverride: true,
       beats: [
-        { speaker: 'DOT', text: 'The Golden Current is waking the Emperor Kraken at the top of the spire!', mood: 'action', cameraZoom: 1.06 },
-        { speaker: 'PIP', text: 'One last climb—let’s earn the Crown of the Ancient Sea!', mood: 'action', cameraZoom: 1.12 },
+        { speaker: 'DOT', text: "Each vent carries you a little higher. Don't fight the turn.", mood: 'action', cameraZoom: 1.06 },
+        { speaker: 'PIP', text: "I can see the throne now. One more lift.", mood: 'action', cameraZoom: 1.12 },
       ],
     },
     {
@@ -1208,8 +1208,8 @@ const MAP_STAGES: Record<number, StageDef[]> = {
       scene: 'boss_squid',
       isBoss: true,
       beats: [
-        { speaker: 'EMPEROR KRAKEN', text: 'AT LAST, A WORTHY CHAMPION! FACE THE MIGHT OF THE SUNKEN CITADEL!', mood: 'action', cameraZoom: 1.06 },
-        { speaker: 'PIP', text: 'For the Sunlit Lagoon and every reef in the sea—LET’S CHOMP!', mood: 'triumph', cameraZoom: 1.14 },
+        { speaker: 'EMPEROR KRAKEN', text: "The tide has carried many champions here. What will you carry home?", mood: 'action', cameraZoom: 1.06 },
+        { speaker: 'PIP', text: "A story for the little fish under the arch. And everyone who helped me get back.", mood: 'triumph', cameraZoom: 1.14 },
       ],
     },
   ],

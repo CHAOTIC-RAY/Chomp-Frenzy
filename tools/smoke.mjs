@@ -1,0 +1,190 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { chromium } from 'playwright';
+import { build } from 'esbuild';
+
+const campaign = await build({ entryPoints: ['src/storyCampaign.ts'], format: 'esm', bundle: true, write: false });
+const { CAMPAIGN_LEVELS } = await import('data:text/javascript;base64,' + Buffer.from(campaign.outputFiles[0].contents).toString('base64'));
+
+const port = Number(process.env.CHOMP_TEST_PORT || 43829);
+const server = spawn(process.execPath, ['server.js'], {
+  env: { ...process.env, PORT: String(port) }, stdio: ['ignore', 'pipe', 'inherit'],
+});
+let browser;
+try {
+  await Promise.race([
+    once(server.stdout, 'data'),
+    once(server, 'exit').then(([code]) => { throw new Error('Server exited: ' + code); }),
+  ]);
+  browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined });
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 720 }]) {
+    const page = await browser.newPage({ viewport });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto('http://127.0.0.1:' + port, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.game?.state.screen === 'title', null, { timeout: 60000 });
+    const titleScale = Math.min(1, (viewport.width - 24) / (viewport.height > viewport.width ? 510 : 540));
+    await page.mouse.click(viewport.width / 2, viewport.height * .52 + 18 * titleScale);
+    await page.getByRole('button', { name: /skip/i }).click();
+    await page.waitForFunction(() => window.game?.state.screen === 'playing');
+    assert.equal(await page.evaluate(() => window.game.state.levelName), 'First Bite');
+    await page.evaluate(() => window.game.triggerMermaidTest());
+    await page.waitForFunction(() => window.game.state.mermaidActive);
+    await page.evaluate(() => window.game.sim(0.75));
+    assert.ok(await page.evaluate(() => window.game.state.mermaidActive));
+    // Capture the running scene for deterministic wins and pickups, then click the actual UI.
+    await page.evaluate(() => {
+      const prototype = Phaser.Cameras.Scene2D.Camera.prototype;
+      const preRender = prototype.preRender;
+      prototype.preRender = function (...args) {
+        if (this.scene?.sys.settings.key === 'ReefScene') {
+          window.testReef = this.scene;
+          prototype.preRender = preRender;
+        }
+        return preRender.apply(this, args);
+      };
+    });
+    await page.waitForFunction(() => !!window.testReef);
+    await page.evaluate(() => {
+      const reef = window.testReef;
+      reef.activatePowerup('megajaw', reef.player.x, reef.player.y);
+      window.game.sim(0.5);
+    });
+    assert.ok(await page.evaluate(() => {
+      const reef = window.testReef;
+      return reef.megaJawTimer > 0 && reef.player.anims.currentAnim.key === reef.activeSkinAssets.swimAnimKey;
+    }));
+    await page.evaluate(() => window.testReef.finishGame(true));
+    async function clickGameButton(key) {
+      const point = await page.evaluate(key => {
+        const scene = window.testReef;
+        const bounds = scene.hud[key].getBounds();
+        const canvas = scene.game.canvas;
+        const rect = canvas.getBoundingClientRect();
+        return { x: rect.left + bounds.centerX * rect.width / canvas.width,
+          y: rect.top + bounds.centerY * rect.height / canvas.height };
+      }, key);
+      await page.mouse.click(point.x, point.y);
+    }
+    await page.waitForFunction(() => !window.testReef.tweens.isTweening(window.testReef.hud.endCard));
+    await clickGameButton('nextLevelBtn');
+    await page.getByRole('button', { name: /next/i }).click();
+    await page.getByRole('button', { name: /dive in/i }).click();
+    await page.waitForFunction(() => window.game.state.levelId === 2 && !window.testReef.cutscene.isOpen());
+    await page.evaluate(() => window.game.openMap());
+    await clickGameButton('diveInBtn');
+    await page.waitForFunction(() => window.game.state.screen === 'playing' &&
+      !window.testReef.hud.transitionVeil.visible);
+    await page.evaluate(() => { window.game.skipCutscene(); window.game.openMap(); });
+    await page.evaluate(() => window.game.selectMapChapter(2));
+    assert.ok(await page.evaluate(() => {
+      const hud = window.testReef.hud;
+      const portrait = hud.storyPortrait.getBounds();
+      const description = hud.storyText.getBounds();
+      const box = hud.storyBarBg.getBounds?.();
+      const scale = hud.storyBarContainer.scaleX;
+      const diameter = innerWidth < innerHeight ? 38 : 76;
+      return portrait.width <= diameter * scale && portrait.right < description.left &&
+        (!box || description.right <= box.right);
+    }), 'Map portrait and text fit their slots');
+    const panelCount = await page.evaluate(async levels => {
+      const overlay = window.testReef.cutscene;
+      let count = 0;
+      for (const level of levels) {
+        overlay.open(level);
+        for (let i = 0; i < level.cutsceneBeats.length; i++) {
+          const images = [...overlay.panels.values()];
+          const image = images[i];
+          await image.decode();
+          const portrait = innerWidth < overlay.canvas.clientHeight - overlay.headerEl.offsetHeight - overlay.subbarEl.offsetHeight;
+          if ((image.naturalWidth < image.naturalHeight) !== portrait) throw Error('Wrong art orientation: ' + image.src);
+          if (level.id > 2 && !image.src.endsWith('/' + level.id + '-' + (i + 1) + '.webp')) throw Error(image.src);
+          overlay.drawPage();
+          count++;
+          if (i + 1 < level.cutsceneBeats.length) overlay.advanceOrFinish();
+        }
+      }
+      overlay.close();
+      return count;
+    }, CAMPAIGN_LEVELS);
+    assert.equal(panelCount, 176);
+
+    const gameplay = await page.evaluate(() => {
+      const r = window.testReef;
+      const play = id => r.startGame(id, false, true);
+      play(8);
+      const ally = r.companion;
+      r.spawnFishAt('shark', ally.sprite.x, ally.sprite.y, 1);
+      const enemy = r.fishes.at(-1);
+      if (!enemy) throw Error('Missing escort threat');
+      const encounter = guarded => {
+        r.player.setPosition(1000, 520);
+        ally.sprite.setPosition(guarded ? 970 : 730, 520);
+        enemy.targetObj.setPosition(ally.sprite.x, 520);
+        ally.cooldown = 0;
+        for (let i = 0; i < 15; i++) {
+          ally.sprite.x = guarded ? 970 : 730;
+          r.updateCompanion(0.05);
+        }
+      };
+      encounter(true);
+      const guarded = ally.hearts === 3;
+      encounter(false);
+      const hurt = ally.hearts === 2;
+      encounter(false);
+      encounter(false);
+      const lost = r.screen === 'gameover' && !r.victory && !ally.hearts;
+      play(9);
+      r.dashCooldown = 1;
+      r.updateCompanion(0.1);
+      const current = r.dashCooldown < 1;
+      play(16);
+      r.hasShield = false;
+      r.invulnTimer = 0;
+      const lives = r.lives;
+      r.damagePlayer(r.player.x + 30, r.player.y);
+      const shell = r.lives === lives && r.companion.cooldown > 0;
+      play(44);
+      r.spawnFishAt('shark', r.companion.sprite.x, r.companion.sprite.y, 1);
+      r.updateCompanion(0.05);
+      const scatter = r.fishes.some(f => f.fleeing) && r.companion.cooldown > 0;
+      play(1);
+      const solo = !r.companion;
+      const origRandom = Math.random;
+      let locked, rare;
+      try {
+        Math.random = () => 0.02;
+        r.megaJawSpawnCooldown = 0;
+        r.fishEaten = 11;
+        r.spawnPowerup();
+        locked = r.powerups.at(-1).type !== 'megajaw';
+        r.fishEaten++;
+        r.spawnPowerup();
+        rare = r.powerups.at(-1).type === 'megajaw' && r.megaJawSpawnCooldown === 65;
+      } finally { Math.random = origRandom; }
+      const fish = r.fishes[0];
+      const sprite = fish.sprite || fish.spriteRig.mesh;
+      // Deliberately transparent margins, tested in both facing directions.
+      const tex = r.textures.createCanvas('contact-test', 100, 64);
+      tex.context.fillStyle = 'white';
+      tex.context.fillRect(62, 20, 36, 24);
+      tex.refresh();
+      r.player.setTexture('contact-test').setScale(1).setAngle(0).setFlipX(false).setPosition(1000, 500);
+      sprite.setTexture('contact-test').setScale(1).setAngle(0).setFlipX(false).setPosition(1000, 500);
+      const hit = r.touchesFish(fish, false);
+      sprite.setFlipX(true);
+      const clear = !r.touchesFish(fish, false);
+      sprite.x += 55;
+      const flipped = r.touchesFish(fish, false);
+      return { guarded, hurt, lost, current, shell, scatter, solo, locked, rare, hit, clear, flipped };
+    });
+    for (const [check, result] of Object.entries(gameplay)) assert.ok(result, check);
+    assert.deepEqual(errors, []);
+    console.log(viewport.width + 'px: first dive, Mega Jaw, Next Level, map dive, 176 story panels, companions, collision masks and rare pickup passed');
+    await page.close();
+  }
+} finally {
+  await browser?.close();
+  server.kill();
+}

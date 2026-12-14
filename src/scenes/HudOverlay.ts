@@ -1,3 +1,4 @@
+import { mapNodePosition } from './mapLayout';
 import Phaser from 'phaser';
 import {
   FISH_SPECIES,
@@ -175,6 +176,8 @@ export class HudOverlay {
   private mapMuteLabel: Phaser.GameObjects.Text;
   private mapSetBtn: Phaser.GameObjects.Container;
   private mapChapterBar: Phaser.GameObjects.Container;
+  private prevChapterBtn: Phaser.GameObjects.Container;
+  private nextChapterBtn: Phaser.GameObjects.Container;
   private mapChapterTabs: {
     mapId: number;
     container: Phaser.GameObjects.Container;
@@ -698,17 +701,7 @@ export class HudOverlay {
 
     // Cute Biteable Candy-Coated CHOMP! Logo Sprite prominent at top-center
     this.titleLogoImg = scene.add.image(0, -118, 'chomp_logo').setScale(0.6);
-    scene.tweens.add({
-      targets: this.titleLogoImg,
-      scaleX: 0.625,
-      scaleY: 0.58,
-      duration: 1100,
-      yoyo: true,
-      repeat: -1,
-      ease: 'Sine.easeInOut',
-    });
-
-    this.titleHeroSprite = scene.add.image(230, -144, 'player_fish').setScale(0.22).setFlipX(true);
+    this.titleHeroSprite = scene.add.image(230, -144, 'pip-portrait').setScale(0.22).setFlipX(true);
     scene.tweens.add({
       targets: this.titleHeroSprite,
       y: -158,
@@ -726,8 +719,8 @@ export class HudOverlay {
       138,
       58,
       'DAILY',
-      0xffba47,
-      0xc47812,
+      0xa86938,
+      0x684022,
       () => this.callbacks.onOpenDaily(),
       '22px'
     );
@@ -740,7 +733,13 @@ export class HudOverlay {
       'PLAY',
       0x39d966,
       0x1c9942,
-      () => this.playTitleToMapTransition(),
+      () => {
+        if (this.currentSave.unlockedLevel === 1 && !this.currentSave.levelStars[1]) {
+          this.callbacks.onStartLevel(1);
+        } else {
+          this.playTitleToMapTransition();
+        }
+      },
       '35px'
     );
 
@@ -750,8 +749,8 @@ export class HudOverlay {
       138,
       58,
       'ENDLESS',
-      0xff6b4a,
-      0xb8351c,
+      0xa86938,
+      0x684022,
       () => this.callbacks.onStartEndless(),
       '20px'
     );
@@ -763,8 +762,8 @@ export class HudOverlay {
       122,
       54,
       'EVOLVE',
-      0x9b5de5,
-      0x5e2ca5,
+      0xa86938,
+      0x684022,
       () => this.callbacks.onOpenEvolution(),
       '19px'
     );
@@ -775,8 +774,8 @@ export class HudOverlay {
       122,
       54,
       'SHOP',
-      0xffb830,
-      0xc97b10,
+      0xa86938,
+      0x684022,
       () => this.callbacks.onOpenShop(),
       '20px'
     );
@@ -787,8 +786,8 @@ export class HudOverlay {
       122,
       54,
       'FISHDEX',
-      0x3ba8e6,
-      0x1b6394,
+      0xa86938,
+      0x684022,
       () => this.callbacks.onOpenFishDex(),
       '18px'
     );
@@ -799,8 +798,8 @@ export class HudOverlay {
       122,
       54,
       'GUIDE',
-      0x2bc4a8,
-      0x147a6a,
+      0xa86938,
+      0x684022,
       () => this.callbacks.onOpenGuide(),
       '20px'
     );
@@ -956,7 +955,7 @@ export class HudOverlay {
 
     // Chapter selector bar (◀  1  2  3  4  5  6  7  8  9  10  11  12  ★  ▶)
     this.mapChapterBar = scene.add.container(0, 0);
-    const prevChapterBtn = this.createCartoonButton(
+    this.prevChapterBtn = this.createCartoonButton(
       -278,
       0,
       40,
@@ -967,7 +966,7 @@ export class HudOverlay {
       () => this.stepMapChapter(-1),
       '17px'
     );
-    const nextChapterBtn = this.createCartoonButton(
+    this.nextChapterBtn = this.createCartoonButton(
       278,
       0,
       40,
@@ -978,7 +977,7 @@ export class HudOverlay {
       () => this.stepMapChapter(1),
       '17px'
     );
-    this.mapChapterBar.add([prevChapterBtn, nextChapterBtn]);
+    this.mapChapterBar.add([this.prevChapterBtn, this.nextChapterBtn]);
 
     const tabOrder = [...STORY_MAPS.map((m) => m.mapId), 0]; // 1..12 story maps + 0 bonus atolls
     const tabSpacing = 39;
@@ -1043,12 +1042,12 @@ export class HudOverlay {
 
       const namePill = scene.add
         .text(0, 36, '', {
-          fontFamily: 'LilitaOne, sans-serif',
-          fontSize: '13.5px',
+          fontFamily: 'VarelaRound, sans-serif',
+          fontSize: '16px',
           color: '#FFFFFF',
           stroke: '#0B2340',
-          strokeThickness: 3,
-          backgroundColor: 'rgba(11, 35, 64, 0.88)',
+          strokeThickness: 0,
+          backgroundColor: 'rgba(8, 42, 54, 0.94)',
           padding: { x: 8, y: 3 },
         })
         .setOrigin(0.5, 0);
@@ -1174,12 +1173,12 @@ export class HudOverlay {
 
       const namePill = scene.add
         .text(0, 27, 'Pearl Cove', {
-          fontFamily: 'LilitaOne, sans-serif',
-          fontSize: '11.5px',
+          fontFamily: 'VarelaRound, sans-serif',
+          fontSize: '15px',
           color: '#FFE65C',
           stroke: '#0B2340',
-          strokeThickness: 4,
-          backgroundColor: 'rgba(11, 35, 64, 0.88)',
+          strokeThickness: 0,
+          backgroundColor: 'rgba(8, 42, 54, 0.94)',
           padding: { x: 6, y: 2 },
         })
         .setOrigin(0.5, 0);
@@ -1243,7 +1242,7 @@ export class HudOverlay {
       this.mapBranchBonusNodes.push(bonusRef);
     }
 
-    this.mapFinnyAvatar = scene.add.image(0, 0, 'player_fish').setScale(0.16);
+    this.mapFinnyAvatar = scene.add.image(0, 0, 'pip-portrait').setScale(0.16);
     this.mapContainer.add(this.mapFinnyAvatar);
     for (const n of this.mapNodes) {
       this.mapContainer.bringToTop(n.container);
@@ -1266,7 +1265,7 @@ export class HudOverlay {
     this.storyBarBg = scene.add.graphics();
     this.storyPortraitRing = scene.add.graphics();
 
-    this.storyPortrait = scene.add.image(-366, 0, 'player_fish').setScale(0.155);
+    this.storyPortrait = scene.add.image(-366, 0, 'pip-portrait').setScale(0.155);
     this.storyLevelTitle = scene.add
       .text(-308, -42, 'MAP 1 • LEVEL 1: FIRST BITE', {
         fontFamily: 'LilitaOne, sans-serif',
@@ -1357,17 +1356,17 @@ export class HudOverlay {
         fontSize: '50px',
         color: '#FFE047',
         stroke: '#0B2340',
-        strokeThickness: 10,
+        strokeThickness: 0,
       })
       .setOrigin(0.5);
 
     this.endSub = scene.add
       .text(0, -112, 'Watch out for bigger predators!', {
         fontFamily: 'VarelaRound, sans-serif',
-        fontSize: '15px',
+        fontSize: '19px',
         color: '#C9F3FF',
         stroke: '#0B2340',
-        strokeThickness: 4,
+        strokeThickness: 0,
         align: 'center',
         wordWrap: { width: 452, useAdvancedWrap: true },
       })
@@ -1381,10 +1380,10 @@ export class HudOverlay {
     this.endScoreVal = scene.add
       .text(0, -18, 'SCORE: 0', {
         fontFamily: 'LilitaOne, sans-serif',
-        fontSize: '32px',
+        fontSize: '40px',
         color: '#FFFFFF',
         stroke: '#0B2340',
-        strokeThickness: 7,
+        strokeThickness: 0,
       })
       .setOrigin(0.5);
 
@@ -1394,7 +1393,7 @@ export class HudOverlay {
         fontSize: '21px',
         color: '#FFE047',
         stroke: '#0B2340',
-        strokeThickness: 5,
+        strokeThickness: 0,
       })
       .setOrigin(0.5);
 
@@ -1404,7 +1403,7 @@ export class HudOverlay {
         fontSize: '20px',
         color: '#6BFF8A',
         stroke: '#0B2340',
-        strokeThickness: 5,
+        strokeThickness: 0,
       })
       .setOrigin(0.5)
       .setVisible(false);
@@ -1415,17 +1414,17 @@ export class HudOverlay {
         fontSize: '20px',
         color: '#9BF9FF',
         stroke: '#0B2340',
-        strokeThickness: 5,
+        strokeThickness: 0,
       })
       .setOrigin(0.5);
 
     this.endStatsText = scene.add
       .text(0, 82, 'Fish Chomped: 0  •  Best Combo: x1', {
         fontFamily: 'VarelaRound, sans-serif',
-        fontSize: '15px',
+        fontSize: '19px',
         color: '#C9F3FF',
         stroke: '#0B2340',
-        strokeThickness: 3,
+        strokeThickness: 0,
       })
       .setOrigin(0.5);
 
@@ -1547,7 +1546,7 @@ export class HudOverlay {
     this.appliedTextDpr = dpr;
     for (const root of this.getScreenObjects()) {
       this.walkTexts(root, (txt) => {
-        txt.setResolution(dpr);
+        txt.setResolution(Math.max(1.5, Math.min(2, dpr)));
       });
     }
   }
@@ -1785,7 +1784,7 @@ export class HudOverlay {
     });
 
     // 3. Smooth Quintic ease-in-out zoom toward the selected node, STRICTLY CLAMPED so no map edge is EVER exposed!
-    const relZoom = 1.62;
+    const relZoom = 1.12;
     const zoomScale = baseDpr * relZoom;
     const rawZoomX = viewW * 0.5 - tx * zoomScale;
     const rawZoomY = viewH * 0.5 - ty * zoomScale;
@@ -1914,11 +1913,12 @@ export class HudOverlay {
 
     const txt = this.scene.add
       .text(0, -2, label, {
-        fontFamily: 'LilitaOne, sans-serif',
+        fontFamily: 'VarelaRound, sans-serif',
+        fontStyle: 'bold',
         fontSize,
         color: '#FFF9EC',
-        stroke: '#2E1608',
-        strokeThickness: 6,
+        stroke: '#452612',
+        strokeThickness: 2,
       })
       .setOrigin(0.5);
     this.fitTextWidth(txt, Math.max(24, w - 22), Math.max(18, h - 14));
@@ -1929,16 +1929,13 @@ export class HudOverlay {
       .setScrollFactor(0);
 
     hit.on('pointerover', () => {
-      btn.setScale(1.05);
       drawBtn(hoverColor);
     });
     hit.on('pointerout', () => {
-      btn.setScale(1.0);
       drawBtn(topColor);
     });
     hit.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       pointer.event?.stopPropagation();
-      btn.setScale(0.95);
       onClick();
     });
 
@@ -2140,7 +2137,7 @@ export class HudOverlay {
 
   private getMapBgAsset(mapId: number): { key: string; path: string } {
     const MAP_BG_TABLE: Record<number, { key: string; path: string }> = {
-      1: { key: 'reef_map', path: 'assets/backgrounds/reef_map.png' },
+      1: { key: 'reef_map', path: 'assets/backgrounds/lagoon-chart.webp' },
       2: { key: 'map_seagrass', path: 'assets/backgrounds/map_seagrass.png' },
       3: { key: 'map_coral_reef', path: 'assets/backgrounds/map_coral_reef.png' },
       4: { key: 'map_kelp', path: 'assets/backgrounds/map_kelp.png' },
@@ -2188,13 +2185,7 @@ export class HudOverlay {
     const applyTex = (key: string) => {
       if (!this.mapBgImage || !this.scene.textures.exists(key)) return;
       this.mapBgImage.setTexture(key);
-      const tex = this.scene.textures.get(key);
-      const src = tex.getSourceImage() as { width?: number; height?: number } | null;
-      const tw = src?.width || 2048;
-      const th = src?.height || 1024;
-      const w = this.lastLayoutCssW;
-      const h = this.lastLayoutCssH;
-      this.mapBgImage.setPosition(w / 2, h / 2).setScale(Math.max(w / tw, h / th) * 1.04);
+      this.fitMapArt(this.lastLayoutCssW, this.lastLayoutCssH);
     };
 
     if (this.scene.textures.exists(asset.key)) {
@@ -2218,18 +2209,18 @@ export class HudOverlay {
     }
   }
 
+  private fitMapArt(width: number, height: number): void {
+    const frame = this.mapBgImage.frame;
+    const scale = Math.max(width / frame.width, height / frame.height) * 1.04;
+    // Keep the west island in view when the opening chart is cropped to a phone.
+    const overflow = Math.max(0, frame.width * scale - width);
+    const offset = height > width && this.mapBgImage.texture.key === 'reef_map' ? overflow * 0.32 : 0;
+    this.mapBgImage.setPosition(width / 2 + offset, height / 2).setScale(scale);
+  }
+
   private layoutMap(width: number, height: number): void {
     this.mapTintOverlay.setSize(width, height);
-
-    const activeTexKey = this.mapBgImage.texture?.key || 'reef_map';
-    const texSrc = this.scene.textures.exists(activeTexKey)
-      ? (this.scene.textures.get(activeTexKey).getSourceImage() as { width?: number; height?: number } | null)
-      : null;
-    const bgW = texSrc?.width || 2048;
-    const bgH = texSrc?.height || 1024;
-    const coverScale = Math.max(width / bgW, height / bgH) * 1.04;
-    this.mapBgImage.setPosition(width / 2, height / 2).setScale(coverScale);
-
+    this.fitMapArt(width, height);
     const isPortrait = height > width;
     const isShortLandscape = !isPortrait && height < 500;
     const isTwoRowHeader = isPortrait || (width < 640 && !isShortLandscape);
@@ -2314,14 +2305,21 @@ export class HudOverlay {
       chapterBarY = isShortLandscape ? 64 : 82;
     }
 
-    const chapterScale = Math.min(
+    const chapterScale = isPortrait ? Math.min(1, (width - 20) / 160) : Math.min(
       isShortLandscape ? 0.84 : 1,
       Math.max(0.54, (width - 16) / 590)
     );
+    this.prevChapterBtn.setX(isPortrait ? -56 : -278);
+    this.nextChapterBtn.setX(isPortrait ? 56 : 278);
+    for (const tab of this.mapChapterTabs) {
+      tab.container.setVisible(!isPortrait || tab.mapId === this.activeMapId);
+      if (isPortrait) tab.container.setX(0);
+      else tab.container.setX((this.mapChapterTabs.indexOf(tab) - 6) * 39);
+    }
     this.mapChapterBar.setPosition(width / 2, chapterBarY).setScale(chapterScale);
 
     // Hide the long flavor sub-banner on very short mobile landscape screens so stage nodes have full room
-    const showChapterBanner = !(isShortLandscape && height < 440);
+    const showChapterBanner = !isPortrait && !(isShortLandscape && height < 440);
     this.mapChapterBanner.setVisible(showChapterBanner);
     const bannerTop = chapterBarY + Math.round(22 * chapterScale) + 6;
     let bannerBottom = bannerTop;
@@ -2345,7 +2343,7 @@ export class HudOverlay {
     if (isPortrait) {
       // Dedicated readable portrait story card (no squished 860px scale!)
       const cardW = Math.min(width - 16, 460);
-      const cardH = 118;
+      const cardH = 142;
       this.storyBarBg.clear();
       this.drawCartoonPill(
         this.storyBarBg,
@@ -2360,7 +2358,7 @@ export class HudOverlay {
       );
 
       const pX = -cardW / 2 + 28;
-      const pY = 8;
+      const pY = -8;
       this.storyPortraitRing.clear();
       this.storyPortraitRing.fillStyle(0x0b3f6b, 1);
       this.storyPortraitRing.fillCircle(pX, pY, 19);
@@ -2368,30 +2366,30 @@ export class HudOverlay {
       this.storyPortraitRing.strokeCircle(pX, pY, 19);
       this.storyPortraitRing.lineStyle(2, 0x7cf2ff, 0.75);
       this.storyPortraitRing.strokeCircle(pX, pY, 15.5);
-      this.storyPortrait.setPosition(pX, pY).setScale(0.088);
+      this.storyPortrait.setPosition(pX, pY).setScale(28 / this.storyPortrait.width);
 
       const btnScale = 0.64;
       const btnW = 180 * btnScale;
       const btnX = cardW / 2 - 10 - btnW * 0.5;
-      const btnY = 12;
+      const btnY = cardH / 2 - 29;
       this.diveInBtn.setPosition(btnX, btnY).setScale(btnScale);
       this.diveInLockedOverlay.setPosition(btnX, btnY).setScale(btnScale);
 
       const titleLeft = -cardW / 2 + 12;
       const textLeft = -cardW / 2 + 54;
-      const textRight = btnX - btnW * 0.5 - 10;
+      const textRight = cardW / 2 - 14;
       this.storyTitleMaxW = cardW - 24;
-      this.storyTextMaxW = Math.max(120, textRight - textLeft);
+      this.storyTextMaxW = textRight - textLeft;
       this.storyTextMaxH = 44;
-      this.storyMetaMaxW = Math.max(140, textRight - titleLeft);
+      this.storyMetaMaxW = btnX - btnW * 0.5 - 10 - titleLeft;
 
-      this.storyLevelTitle.setFontSize(16).setStroke('#2E1608', 4).setPosition(titleLeft, -cardH / 2 + 19);
+      this.storyLevelTitle.setFontSize(16).setStroke('#102b36', 1).setPosition(titleLeft, -cardH / 2 + 19);
       this.storyText
-        .setFontSize(12.5)
-        .setStroke('#2E1608', 2)
-        .setPosition(textLeft, 6)
+        .setFontSize(15)
+        .setStroke('#102b36', 0)
+        .setPosition(textLeft, -8)
         .setWordWrapWidth(this.storyTextMaxW, true);
-      this.storyMetaText.setFontSize(11.5).setStroke('#2E1608', 3).setPosition(titleLeft, cardH / 2 - 15);
+      this.storyMetaText.setFontSize(13).setStroke('#102b36', 0).setPosition(titleLeft, btnY);
 
       this.storyBarContainer.setPosition(width / 2, height - cardH * 0.5 - 8).setScale(1);
       mapBottom = height - cardH - 16;
@@ -2414,7 +2412,7 @@ export class HudOverlay {
       this.storyPortraitRing.strokeCircle(-366, 0, 38);
       this.storyPortraitRing.lineStyle(2.5, 0x7cf2ff, 0.75);
       this.storyPortraitRing.strokeCircle(-366, 0, 33);
-      this.storyPortrait.setPosition(-366, 0).setScale(0.155);
+      this.storyPortrait.setPosition(-366, 0).setScale(54 / this.storyPortrait.width);
 
       this.diveInBtn.setPosition(316, 0).setScale(1);
       this.diveInLockedOverlay.setPosition(316, 0).setScale(1);
@@ -2427,7 +2425,7 @@ export class HudOverlay {
       this.storyLevelTitle.setFontSize(21).setStroke('#2E1608', 5).setPosition(-308, -42);
       this.storyText
         .setFontSize(13.5)
-        .setStroke('#2E1608', 2)
+        .setStroke('#102b36', 0)
         .setPosition(-308, 0)
         .setWordWrapWidth(500, true);
       this.storyMetaText.setFontSize(13).setStroke('#2E1608', 3).setPosition(-308, 44);
@@ -2448,18 +2446,6 @@ export class HudOverlay {
         : Math.min(1, Math.max(0.64, Math.min(width / 980, height / 660)));
 
     // In portrait mode, vary the vertical winding curve per map so every chapter feels distinct and uncrowded
-    const portraitPatterns: number[][] = [
-      [0.24, 0.72, 0.28, 0.74, 0.26, 0.72, 0.50], // S-wave left-start
-      [0.74, 0.28, 0.72, 0.26, 0.74, 0.30, 0.50], // S-wave right-start
-      [0.26, 0.52, 0.76, 0.62, 0.34, 0.24, 0.54], // Sweeping C-arc
-      [0.72, 0.48, 0.24, 0.38, 0.66, 0.76, 0.46], // Reverse C-arc
-      [0.22, 0.46, 0.74, 0.50, 0.26, 0.54, 0.76], // Ascending cascade
-      [0.76, 0.52, 0.24, 0.50, 0.74, 0.46, 0.24], // Descending cascade
-    ];
-    const portraitXPattern =
-      portraitPatterns[Math.max(0, this.activeMapId - 1) % portraitPatterns.length] ??
-      portraitPatterns[0];
-
     for (let i = 0; i < this.mapNodes.length; i++) {
       const nodeUI = this.mapNodes[i];
       const lvl = chapterLevels[i];
@@ -2469,26 +2455,8 @@ export class HudOverlay {
       }
       nodeUI.container.setVisible(true);
 
-      let nx: number;
-      let ny: number;
-      if (isPortrait) {
-        const count = chapterLevels.length;
-        if (count <= 2) {
-          nx = width * (i === 0 ? 0.32 : 0.68);
-          ny = mapTop + usableH * (i === 0 ? 0.38 : 0.64);
-        } else {
-          const frac = count > 1 ? i / (count - 1) : 0.5;
-          nx = width * (portraitXPattern[i % portraitXPattern.length] ?? 0.5);
-          ny = mapTop + 34 + (usableH - 76) * frac;
-        }
-      } else {
-        nx = width * (0.08 + lvl.mapX * 0.84);
-        ny = mapTop + usableH * ((lvl.mapY - 0.16) / 0.62);
-      }
-
-      const marginTop = Math.round(46 * nodeScale) + 8;
-      const marginBot = Math.round(44 * nodeScale) + 6;
-      const clampedY = Phaser.Math.Clamp(ny, mapTop + marginTop, Math.max(mapTop + marginTop, mapBottom - marginBot));
+      const { x: nx, y: clampedY } = mapNodePosition(i, chapterLevels.length, this.activeMapId,
+        lvl.mapX, lvl.mapY, width, mapTop, mapBottom, nodeScale, isPortrait);
       nodePositions.push({ x: nx, y: clampedY });
       nodeUI.container.setPosition(nx, clampedY).setScale(nodeScale);
       nodeUI.container.setData('baseScale', nodeScale);
@@ -2697,6 +2665,7 @@ export class HudOverlay {
 
       bonusUI.container.setPosition(clampedBx, clampedBy).setScale(branchScale).setVisible(true);
       bonusUI.container.setData('baseScale', branchScale);
+      bonusUI.tagPill?.setVisible(!isPortrait);
 
       // Keep bonus namePill safely inside viewport horizontal bounds
       const halfPillW = bonusUI.namePill.width * branchScale * 0.5;
@@ -2923,7 +2892,7 @@ export class HudOverlay {
       bNode.namePill.setAlpha(unlocked ? 1 : 0.72);
 
       if (bNode.tagPill) {
-        bNode.tagPill.setVisible(true);
+        bNode.tagPill.setVisible(this.lastLayoutCssW >= this.lastLayoutCssH);
         bNode.tagPill.setText(isSky ? 'SKY BONUS' : 'BONUS');
         bNode.tagPill.setBackgroundColor(isSky ? '#4EE1FF' : '#FFE047');
         bNode.tagPill.setColor('#0B2340');
@@ -3016,7 +2985,7 @@ export class HudOverlay {
       } else {
         this.mapFinnyAvatar.setPosition(avatarX, avatarY);
       }
-      this.mapFinnyAvatar.setScale(0.16 * sc).setVisible(true);
+      this.mapFinnyAvatar.setScale(36 * sc / this.mapFinnyAvatar.width).setVisible(true);
     } else {
       this.mapSelectRing.clear();
       this.mapFinnyAvatar.setVisible(false);
@@ -3084,7 +3053,7 @@ export class HudOverlay {
     this.currentSave = save;
     this.transitioning = false;
     this.titleContainer.setAlpha(1);
-    this.mapContainer.setScale(1).setPosition(0, 0).setAlpha(1);
+    this.mapContainer.setScale(this.currentDpr).setPosition(0, 0).setAlpha(1);
     this.setMapChromeAlpha(1);
     this.mapFinnyAvatar.setAlpha(1);
     this.applySkinPreview(save);
@@ -3119,6 +3088,7 @@ export class HudOverlay {
     levelId: number;
     levelName: string;
     hasNextLevel: boolean;
+    escortLost?: string;
     starsEarned: number;
     score: number;
     highScore: number;
@@ -3140,7 +3110,7 @@ export class HudOverlay {
       this.endHeader.setText(params.victory ? 'DAILY CLEARED!' : 'DAILY ENDED!');
       this.endHeader.setColor(params.victory ? '#6BFF8A' : '#FFE047');
     } else {
-      this.endHeader.setText(params.victory ? 'LEVEL CLEAR!' : 'FIN-ISHED!');
+      this.endHeader.setText(params.victory ? 'Level clear' : 'Dive complete');
       this.endHeader.setColor(params.victory ? '#6BFF8A' : '#FFE047');
     }
     this.fitTextWidth(this.endHeader, 456);
@@ -3159,9 +3129,9 @@ export class HudOverlay {
       this.endSub.setText(
         params.victory
           ? params.hasNextLevel
-            ? `${params.levelName} cleared! Spend your Pearls in the Shop or Evolution Tree!`
+            ? params.levelName
             : 'You mastered the reef! Evolve & customize Finny!'
-          : `Watch out for nearby predators in ${params.levelName}!`
+          : params.escortLost ? `Swim close to guard ${params.escortLost} from predators.` : `Watch out for nearby predators in ${params.levelName}!`
       );
     }
     this.fitTextWidth(this.endSub, 456, 40);
@@ -3171,13 +3141,13 @@ export class HudOverlay {
       this.endStars[s].setTexture(s < params.starsEarned ? 'ui_star_gold' : 'ui_star_dim');
     }
 
-    this.endScoreVal.setText(`SCORE: ${params.score}`);
+    this.endScoreVal.setText(`Score  ${params.score.toLocaleString()}`);
     this.fitTextWidth(this.endScoreVal, 456);
 
     this.endBestVal.setText(
       mode === 'endless'
         ? `ENDLESS BEST: ${params.highScore} (WAVE ${params.endlessBestWave ?? 1})`
-        : `HIGH SCORE: ${params.highScore}`
+        : `Personal best  ${params.highScore.toLocaleString()}`
     );
     this.fitTextWidth(this.endBestVal, params.isNewBest ? 360 : 456);
     this.endNewBest.setVisible(params.isNewBest);
@@ -3203,12 +3173,13 @@ export class HudOverlay {
     this.playAgainBtn.setVisible(!showNext);
 
     this.endContainer.setVisible(true);
-    this.endCard.setScale(0.84);
+    this.scene.tweens.killTweensOf(this.endCard);
     const targetScale = Math.min(
       1,
       (this.lastLayoutCssW - 32) / 540,
       (this.lastLayoutCssH - 32) / 460
     );
+    this.endCard.setScale(targetScale * 0.98);
     this.scene.tweens.add({
       targets: this.endCard,
       scale: targetScale,

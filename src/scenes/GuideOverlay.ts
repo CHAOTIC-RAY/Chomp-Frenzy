@@ -39,7 +39,14 @@ const GUIDE_SECTIONS: Record<GuideTabId, { heading: string; intro: string; cards
         badge: 'COMBOS',
         badgeColor: '#FF9E3D',
         title: 'Chomp Multipliers',
-        body: 'Eat fish rapidly to build x2, x3, x4, and x5 score multipliers! Watch the center CHOMP! meter and pitch-rising chimes.',
+        body: 'Keep biting before the combo timer runs out. A streak of 15 earns the x5 Mega Chomp multiplier.',
+      },
+      {
+        icon: '🐚',
+        badge: 'COMPANIONS',
+        badgeColor: '#FFD268',
+        title: 'Swim Together',
+        body: 'When hearts appear by a friend, keep close to guard them from bigger fish. On other dives Marlo speeds up dash recovery, Old Pinch blocks a hit, Nova scatters predators, and Dot draws pearls closer.',
       },
     ],
   },
@@ -64,9 +71,9 @@ const GUIDE_SECTIONS: Record<GuideTabId, { heading: string; intro: string; cards
       {
         icon: '🦷',
         badge: 'RARE • MEGA JAW',
-        badgeColor: '#FF7096',
-        title: 'Brief Apex Transformation',
-        body: 'A rare, short-duration powerup! Temporarily lets you chomp ANY fish—even giant sharks—before wearing off.',
+        badgeColor: '#FFD268',
+        title: 'Eat Any Fish',
+        body: 'Eat at least 12 fish to give Mega Jaw a chance to appear. Its golden glow lets Pip eat even giant sharks for a short time.',
       },
       {
         icon: '🦪',

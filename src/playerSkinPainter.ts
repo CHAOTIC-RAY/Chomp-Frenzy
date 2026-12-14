@@ -660,7 +660,6 @@ export interface PlayerSkinAssets {
   swimAnimKey: string;
   chompTexKey: string;
   chompAnimKey: string;
-  megaTexKey: string;
   /** Scale multiplier to compensate for 256px vs 512px spritesheet frames */
   frameScaleMult: number;
 }
@@ -679,7 +678,6 @@ export function ensurePlayerSkinAssets(
   const swimAnimKey = `player-swim-${skinPattern}-v2-${FSIZE}`;
   const chompTexKey = `player_chomp_${skinPattern}_v2_${FSIZE}`;
   const chompAnimKey = `player-chomp-${skinPattern}-v2-${FSIZE}`;
-  const megaTexKey = `player_megajaw_${skinPattern}_v2_${FSIZE}`;
 
   // 1. Swim sheet (14 frames: original frames 2..15 packed into 4x4 grid)
   if (!scene.textures.exists(swimTexKey) && scene.textures.exists('player_swim')) {
@@ -767,38 +765,11 @@ export function ensurePlayerSkinAssets(
     });
   }
 
-  // 3. MegaJaw static texture
-  if (!scene.textures.exists(megaTexKey) && scene.textures.exists('player_megajaw')) {
-    const srcImg = scene.textures.get('player_megajaw').getSourceImage() as HTMLImageElement;
-    if (srcImg) {
-      const tex = scene.textures.createCanvas(megaTexKey, FSIZE, FSIZE);
-      if (tex) {
-        const ctx = tex.context;
-        ctx.clearRect(0, 0, FSIZE, FSIZE);
-        paintIntegratedSkinFrame(
-          ctx,
-          srcImg,
-          0,
-          0,
-          srcImg.width,
-          srcImg.height,
-          0,
-          0,
-          FSIZE,
-          FSIZE,
-          skinPattern
-        );
-        tex.refresh();
-      }
-    }
-  }
-
   return {
     swimTexKey,
     swimAnimKey,
     chompTexKey,
     chompAnimKey,
-    megaTexKey,
     frameScaleMult: 512 / FSIZE,
   };
 }

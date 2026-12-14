@@ -33,7 +33,7 @@
   });
 
   // src/main.ts
-  var import_phaser8 = __toESM(require_phaser());
+  var import_phaser10 = __toESM(require_phaser());
 
   // src/scenes/BootScene.ts
   var import_phaser = __toESM(require_phaser());
@@ -66,10 +66,16 @@
         title.destroy();
       });
       this.load.image("reef_far", "assets/backgrounds/reef_far.png");
-      this.load.image("reef_mid", "assets/backgrounds/reef_mid.png");
-      this.load.image("reef_map", "assets/backgrounds/reef_map.png");
+      this.load.image("reef_mid", "assets/backgrounds/reef-shelf.webp");
+      this.load.image("reef_map", "assets/backgrounds/lagoon-chart.webp");
+      this.load.image("pip-portrait", "assets/sprites/pip-portrait.webp");
+      for (const name of ["marlo", "pinch", "nova", "dot"]) {
+        this.load.image("ally-" + name, "assets/sprites/ally-" + name + ".webp");
+      }
+      for (const habitat of ["coral", "grass", "sponge", "sandstone"]) {
+        this.load.image("bed-" + habitat, "assets/backgrounds/bed-" + habitat + ".webp");
+      }
       this.load.image("player_fish", "assets/sprites/player_fish.png");
-      this.load.image("player_megajaw", "assets/sprites/player_megajaw.png");
       this.load.image("minnow", "assets/sprites/minnow.png");
       this.load.image("seahorse", "assets/sprites/seahorse.png");
       this.load.image("clownfish", "assets/sprites/clownfish.png");
@@ -86,7 +92,10 @@
       this.load.image("shark", "assets/sprites/shark.png");
       this.load.image("fish_chromis", "assets/sprites/fish_chromis.png");
       this.load.image("mermaid_majestic", "assets/sprites/mermaid_majestic.png");
-      this.load.image("coastal_swooper", "assets/sprites/coastal_swooper.png");
+      for (const age of ["young", "adult"]) {
+        const key = age + "-swooper";
+        this.load.spritesheet(key, "assets/swim/" + key + ".webp", { frameWidth: 384, frameHeight: 384 });
+      }
       this.load.image("pearl_gem", "assets/sprites/pearl_gem.png");
       this.load.image("chomp_logo", "assets/sprites/chomp_logo.png");
       this.load.spritesheet("seabed_clam", "assets/sprites/seabed_clam_4x1.png", {
@@ -105,19 +114,11 @@
         frameWidth: 512,
         frameHeight: 512
       });
-      this.load.spritesheet("player_swim", "assets/sprites/player_swim_8x4.png", {
+      this.load.spritesheet("player_swim", "assets/swim/pip-swim.webp", {
         frameWidth: 512,
         frameHeight: 512
       });
       this.load.spritesheet("player_chomp", "assets/sprites/player_chomp_8x4.png", {
-        frameWidth: 512,
-        frameHeight: 512
-      });
-      this.load.spritesheet("barracuda_swim", "assets/sprites/barracuda_swim_8x4.png", {
-        frameWidth: 512,
-        frameHeight: 512
-      });
-      this.load.spritesheet("shark_swim", "assets/sprites/shark_swim_8x4.png", {
         frameWidth: 512,
         frameHeight: 512
       });
@@ -349,6 +350,36 @@
           canvasTex.refresh();
         }
       }
+      if (!this.textures.exists("ui_alert_bang")) {
+        const canvasTex = this.textures.createCanvas("ui_alert_bang", 48, 56);
+        if (canvasTex) {
+          const ctx = canvasTex.context;
+          ctx.clearRect(0, 0, 48, 56);
+          ctx.lineJoin = "round";
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(18, 8);
+          ctx.lineTo(30, 8);
+          ctx.lineTo(27, 33);
+          ctx.lineTo(21, 33);
+          ctx.closePath();
+          ctx.lineWidth = 7;
+          ctx.strokeStyle = "#0B2340";
+          ctx.stroke();
+          ctx.fillStyle = "#FF5A72";
+          ctx.fill();
+          ctx.fillStyle = "rgba(255,255,255,0.45)";
+          ctx.fillRect(20, 11, 4, 14);
+          ctx.beginPath();
+          ctx.arc(24, 45, 5.5, 0, Math.PI * 2);
+          ctx.lineWidth = 7;
+          ctx.strokeStyle = "#0B2340";
+          ctx.stroke();
+          ctx.fillStyle = "#FF5A72";
+          ctx.fill();
+          canvasTex.refresh();
+        }
+      }
     }
     createAnimations() {
       if (!this.anims.exists("player-swim")) {
@@ -369,828 +400,70 @@
           repeat: 0
         });
       }
-      if (!this.anims.exists("barracuda-swim")) {
-        this.anims.create({
-          key: "barracuda-swim",
-          frames: this.anims.generateFrameNumbers("barracuda_swim", { start: 2, end: 15 }),
-          frameRate: 12,
-          repeat: -1
-        });
-      }
-      if (!this.anims.exists("shark-swim")) {
-        this.anims.create({
-          key: "shark-swim",
-          frames: this.anims.generateFrameNumbers("shark_swim", { start: 2, end: 15 }),
-          frameRate: 10,
-          repeat: -1
-        });
-      }
     }
   };
 
-  // src/scenes/ReefScene.ts
-  var import_phaser7 = __toESM(require_phaser());
+  // src/fishContact.ts
+  var cells = 40;
+  var silhouettes = /* @__PURE__ */ new WeakMap();
+  var sampler = null;
+  function silhouette(frame) {
+    const cached = silhouettes.get(frame);
+    if (cached) return cached;
+    if (!sampler) {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = cells;
+      sampler = canvas.getContext("2d", { willReadFrequently: true });
+    }
+    sampler.clearRect(0, 0, cells, cells);
+    sampler.drawImage(
+      frame.source.image,
+      frame.cutX,
+      frame.cutY,
+      frame.cutWidth,
+      frame.cutHeight,
+      0,
+      0,
+      cells,
+      cells
+    );
+    const pixels = sampler.getImageData(0, 0, cells, cells).data;
+    const mask = new Uint8Array(cells * cells);
+    for (let i = 0; i < mask.length; i++) mask[i] = pixels[4 * i + 3] >= 96 ? 1 : 0;
+    silhouettes.set(frame, mask);
+    return mask;
+  }
+  function worldMask(sprite, reach) {
+    const mask = silhouette(sprite.frame);
+    const cos = Math.cos(sprite.rotation), sin = Math.sin(sprite.rotation);
+    const w = sprite.displayWidth * reach, h = sprite.displayHeight * reach;
+    return (x, y) => {
+      const dx = x - sprite.x, dy = y - sprite.y;
+      const u = Math.floor((sprite.originX + (cos * dx + sin * dy) / w * (sprite.flipX ? -1 : 1)) * cells);
+      const v = Math.floor((sprite.originY + (cos * dy - sin * dx) / h * (sprite.flipY ? -1 : 1)) * cells);
+      return u >= 0 && u < cells && v >= 0 && v < cells && mask[v * cells + u] === 1;
+    };
+  }
+  function fishTouch(a, b, biteReach = 1) {
+    const radius = (Math.hypot(a.displayWidth, a.displayHeight) * biteReach + Math.hypot(b.displayWidth, b.displayHeight)) / 2;
+    if (Math.abs(a.x - b.x) > radius || Math.abs(a.y - b.y) > radius) return false;
+    const p = a.getBounds(), q = b.getBounds();
+    const growX = p.width * (biteReach - 1) / 2, growY = p.height * (biteReach - 1) / 2;
+    const left = Math.max(p.left - growX, q.left), top = Math.max(p.top - growY, q.top);
+    const right = Math.min(p.right + growX, q.right), bottom = Math.min(p.bottom + growY, q.bottom);
+    if (left >= right || top >= bottom) return false;
+    const inPlayer = worldMask(a, biteReach), inFish = worldMask(b, 1);
+    const step = Math.max(1, Math.min(5, a.displayHeight / 20, b.displayHeight / 20));
+    for (let y = top + Math.min(step, bottom - top) / 2; y < bottom; y += step) {
+      for (let x = left + Math.min(step, right - left) / 2; x < right; x += step) {
+        if (inPlayer(x, y) && inFish(x, y)) return true;
+      }
+    }
+    return false;
+  }
 
-  // src/audio.ts
+  // src/reefCompanion.ts
   var import_phaser2 = __toESM(require_phaser());
-  var BIOME_AUDIO_PROFILES = {
-    // 0: Bonus Atoll (bright festive)
-    0: {
-      filterType: "lowpass",
-      filterFreq: 300,
-      filterQ: 1.2,
-      ambientGain: 0.048,
-      bgmRate: 1.06,
-      bgmDetune: 80,
-      chimeScaleCents: [0, 200, 400, 700, 900, 1200, 1400],
-      cueKind: "marimba",
-      cueIntervalMs: 1450,
-      cueNotes: [523.25, 659.25, 783.99, 1046.5]
-    },
-    // 1: Sunlit Lagoon (warm cheerful reef)
-    1: {
-      filterType: "lowpass",
-      filterFreq: 240,
-      filterQ: 1.3,
-      ambientGain: 0.052,
-      bgmRate: 1,
-      bgmDetune: 0,
-      chimeScaleCents: [0, 200, 400, 700, 900, 1200],
-      cueKind: "marimba",
-      cueIntervalMs: 1750,
-      cueNotes: [392, 440, 523.25, 587.33, 659.25]
-    },
-    // 2: Seagrass Meadows (breezy pastoral)
-    2: {
-      filterType: "bandpass",
-      filterFreq: 280,
-      filterQ: 1.8,
-      ambientGain: 0.056,
-      bgmRate: 0.98,
-      bgmDetune: -40,
-      chimeScaleCents: [0, 200, 500, 700, 900, 1200],
-      cueKind: "kelp",
-      cueIntervalMs: 1900,
-      cueNotes: [329.63, 392, 440, 523.25]
-    },
-    // 3: Coral Reef (vibrant Lydian tropical)
-    3: {
-      filterType: "lowpass",
-      filterFreq: 265,
-      filterQ: 1.5,
-      ambientGain: 0.054,
-      bgmRate: 1.03,
-      bgmDetune: 50,
-      chimeScaleCents: [0, 200, 400, 600, 700, 900, 1100, 1200],
-      cueKind: "marimba",
-      cueIntervalMs: 1650,
-      cueNotes: [440, 493.88, 554.37, 659.25, 739.99]
-    },
-    // 4: Kelp Forest (swaying Dorian mystery)
-    4: {
-      filterType: "bandpass",
-      filterFreq: 220,
-      filterQ: 2.2,
-      ambientGain: 0.06,
-      bgmRate: 0.95,
-      bgmDetune: -90,
-      chimeScaleCents: [0, 200, 300, 500, 700, 900, 1e3, 1200],
-      cueKind: "kelp",
-      cueIntervalMs: 1850,
-      cueNotes: [293.66, 349.23, 392, 440, 523.25]
-    },
-    // 5: Sunken Shipwreck (hollow wooden/metallic sonar)
-    5: {
-      filterType: "bandpass",
-      filterFreq: 190,
-      filterQ: 2.8,
-      ambientGain: 0.064,
-      bgmRate: 0.93,
-      bgmDetune: -130,
-      chimeScaleCents: [0, 100, 300, 500, 700, 800, 1e3, 1200],
-      cueKind: "sonar",
-      cueIntervalMs: 2100,
-      cueNotes: [311.13, 392, 466.16, 622.25]
-    },
-    // 6: Open Ocean (deep blue whale swells)
-    6: {
-      filterType: "lowpass",
-      filterFreq: 175,
-      filterQ: 1.6,
-      ambientGain: 0.068,
-      bgmRate: 1.02,
-      bgmDetune: -30,
-      chimeScaleCents: [0, 200, 400, 700, 900, 1100, 1200],
-      cueKind: "whale",
-      cueIntervalMs: 2400,
-      cueNotes: [196, 246.94, 293.66, 329.63]
-    },
-    // 7: Frozen Waters (icy high crystalline sparkle)
-    7: {
-      filterType: "bandpass",
-      filterFreq: 420,
-      filterQ: 2.4,
-      ambientGain: 0.048,
-      bgmRate: 0.97,
-      bgmDetune: 110,
-      chimeScaleCents: [0, 200, 400, 600, 900, 1100, 1200],
-      cueKind: "crystal",
-      cueIntervalMs: 1600,
-      cueNotes: [880, 1046.5, 1174.66, 1318.51, 1567.98]
-    },
-    // 8: Toxic Dumping Grounds (murky bubbling hazard)
-    8: {
-      filterType: "bandpass",
-      filterFreq: 160,
-      filterQ: 3.2,
-      ambientGain: 0.066,
-      bgmRate: 0.94,
-      bgmDetune: -180,
-      chimeScaleCents: [0, 100, 400, 600, 700, 1e3, 1200],
-      cueKind: "toxic",
-      cueIntervalMs: 1650,
-      cueNotes: [185, 220, 261.63, 277.18]
-    },
-    // 9: The Abyss (deep sub-bass sonar & pressure)
-    9: {
-      filterType: "lowpass",
-      filterFreq: 120,
-      filterQ: 2.4,
-      ambientGain: 0.075,
-      bgmRate: 0.89,
-      bgmDetune: -240,
-      chimeScaleCents: [0, 100, 300, 600, 700, 800, 1200],
-      cueKind: "abyss",
-      cueIntervalMs: 2300,
-      cueNotes: [130.81, 164.81, 196, 246.94]
-    },
-    // 10: Lord Razorfin's Lair (volcanic intense minor)
-    10: {
-      filterType: "lowpass",
-      filterFreq: 145,
-      filterQ: 2.6,
-      ambientGain: 0.072,
-      bgmRate: 1.07,
-      bgmDetune: -150,
-      chimeScaleCents: [0, 100, 400, 500, 700, 800, 1100, 1200],
-      cueKind: "abyss",
-      cueIntervalMs: 1700,
-      cueNotes: [146.83, 174.61, 220, 261.63]
-    },
-    // 11: Crystal Caverns (luminous prism chime echo)
-    11: {
-      filterType: "bandpass",
-      filterFreq: 520,
-      filterQ: 2.6,
-      ambientGain: 0.05,
-      bgmRate: 1.01,
-      bgmDetune: 140,
-      chimeScaleCents: [0, 200, 400, 700, 900, 1200, 1400],
-      cueKind: "crystal",
-      cueIntervalMs: 1500,
-      cueNotes: [783.99, 987.77, 1174.66, 1479.98]
-    },
-    // 12: Sunken Citadel (majestic ancient bells)
-    12: {
-      filterType: "lowpass",
-      filterFreq: 210,
-      filterQ: 1.9,
-      ambientGain: 0.06,
-      bgmRate: 1.04,
-      bgmDetune: 60,
-      chimeScaleCents: [0, 200, 400, 700, 900, 1100, 1200],
-      cueKind: "citadel",
-      cueIntervalMs: 1950,
-      cueNotes: [523.25, 659.25, 783.99, 987.77, 1046.5]
-    }
-  };
-  var AudioManager = class {
-    scene;
-    bgm = null;
-    muted = false;
-    unlocked = false;
-    // Procedural WebAudio underwater ambience (biome-reactive filter + ambient cues)
-    ambientGain = null;
-    ambientFilter = null;
-    ambientSource = null;
-    ambientBubbleTimer = null;
-    activeProfile = BIOME_AUDIO_PROFILES[1];
-    activeMode = "campaign";
-    activeWave = 1;
-    constructor(scene, initialMuted = false) {
-      this.scene = scene;
-      this.muted = initialMuted;
-      this.scene.sound.mute = this.muted;
-    }
-    isMuted() {
-      return this.muted;
-    }
-    getAudioContext() {
-      const soundMgr = this.scene.sound;
-      return soundMgr?.context ?? null;
-    }
-    setBiomeSoundscape(mapId, mode = "campaign", endlessWave = 1) {
-      this.activeProfile = BIOME_AUDIO_PROFILES[mapId] ?? BIOME_AUDIO_PROFILES[1];
-      this.activeMode = mode;
-      this.activeWave = endlessWave;
-      const ctx = this.getAudioContext();
-      if (ctx && this.ambientFilter && this.ambientGain) {
-        try {
-          const now = ctx.currentTime;
-          this.ambientFilter.type = this.activeProfile.filterType;
-          this.ambientFilter.frequency.setTargetAtTime(this.activeProfile.filterFreq, now, 0.35);
-          this.ambientFilter.Q.setTargetAtTime(this.activeProfile.filterQ, now, 0.35);
-          this.ambientGain.gain.setTargetAtTime(
-            this.muted ? 0 : this.activeProfile.ambientGain,
-            now,
-            0.35
-          );
-        } catch {
-        }
-      }
-      if (this.bgm) {
-        const rateBoost = mode === "endless" ? Math.min(0.14, (endlessWave - 1) * 0.014) : mode === "daily" ? 0.04 : 0;
-        const webSound = this.bgm;
-        if (typeof webSound.setRate === "function") {
-          webSound.setRate(import_phaser2.default.Math.Clamp(this.activeProfile.bgmRate + rateBoost, 0.85, 1.22));
-        }
-        if (typeof webSound.setDetune === "function") {
-          webSound.setDetune(this.activeProfile.bgmDetune);
-        }
-      }
-      this.restartAmbientCueTimer();
-    }
-    unlockAndStartMusic() {
-      this.unlocked = true;
-      const ctx = this.getAudioContext();
-      if (ctx && ctx.state === "suspended") {
-        ctx.resume().catch(() => {
-        });
-      }
-      this.scene.sound.mute = this.muted;
-      if (!this.bgm && this.scene.cache.audio.exists("bgm_reef")) {
-        this.bgm = this.scene.sound.add("bgm_reef", {
-          loop: true,
-          volume: 0.3
-        });
-      }
-      if (this.bgm && !this.bgm.isPlaying) {
-        try {
-          this.bgm.play();
-        } catch {
-        }
-      }
-      this.ensureUnderwaterAmbience();
-      this.setBiomeSoundscape(1, this.activeMode, this.activeWave);
-    }
-    ensureUnderwaterAmbience() {
-      const ctx = this.getAudioContext();
-      if (!ctx || this.ambientSource) return;
-      try {
-        const sampleRate = ctx.sampleRate;
-        const len = sampleRate * 2;
-        const buf = ctx.createBuffer(1, len, sampleRate);
-        const data = buf.getChannelData(0);
-        let lastOut = 0;
-        for (let i = 0; i < len; i++) {
-          const white = Math.random() * 2 - 1;
-          lastOut = (lastOut + 0.02 * white) / 1.02;
-          data[i] = lastOut * 2.4;
-        }
-        const src = ctx.createBufferSource();
-        src.buffer = buf;
-        src.loop = true;
-        const filter = ctx.createBiquadFilter();
-        filter.type = this.activeProfile.filterType;
-        filter.frequency.value = this.activeProfile.filterFreq;
-        filter.Q.value = this.activeProfile.filterQ;
-        const gain = ctx.createGain();
-        gain.gain.value = this.muted ? 0 : this.activeProfile.ambientGain;
-        src.connect(filter);
-        filter.connect(gain);
-        gain.connect(ctx.destination);
-        src.start();
-        this.ambientSource = src;
-        this.ambientFilter = filter;
-        this.ambientGain = gain;
-        this.restartAmbientCueTimer();
-      } catch {
-      }
-    }
-    restartAmbientCueTimer() {
-      if (this.ambientBubbleTimer !== null) {
-        window.clearInterval(this.ambientBubbleTimer);
-        this.ambientBubbleTimer = null;
-      }
-      if (!this.ambientSource) return;
-      const intervalMs = this.activeMode === "endless" ? Math.max(1150, this.activeProfile.cueIntervalMs - (this.activeWave - 1) * 55) : this.activeProfile.cueIntervalMs;
-      this.ambientBubbleTimer = window.setInterval(() => {
-        if (this.muted || !this.unlocked) return;
-        const roll = Math.random();
-        if (roll < 0.36) {
-          this.playBubblePop(0.028);
-        } else if (roll < 0.78) {
-          this.playBiomeAmbientCue();
-        }
-      }, intervalMs);
-    }
-    playBiomeAmbientCue() {
-      const ctx = this.getAudioContext();
-      if (!ctx) return;
-      const p = this.activeProfile;
-      const note = p.cueNotes[Math.floor(Math.random() * p.cueNotes.length)] ?? 440;
-      try {
-        const now = ctx.currentTime;
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        if (p.cueKind === "marimba") {
-          osc.type = "triangle";
-          osc.frequency.setValueAtTime(note, now);
-          gain.gain.setValueAtTime(1e-3, now);
-          gain.gain.exponentialRampToValueAtTime(0.03, now + 0.015);
-          gain.gain.exponentialRampToValueAtTime(8e-4, now + 0.28);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(now);
-          osc.stop(now + 0.3);
-        } else if (p.cueKind === "kelp") {
-          osc.type = "sine";
-          osc.frequency.setValueAtTime(note, now);
-          osc.frequency.linearRampToValueAtTime(note * 1.04, now + 0.45);
-          gain.gain.setValueAtTime(1e-3, now);
-          gain.gain.exponentialRampToValueAtTime(0.024, now + 0.14);
-          gain.gain.exponentialRampToValueAtTime(8e-4, now + 0.55);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(now);
-          osc.stop(now + 0.58);
-        } else if (p.cueKind === "sonar") {
-          osc.type = "sine";
-          osc.frequency.setValueAtTime(note * 1.5, now);
-          gain.gain.setValueAtTime(1e-3, now);
-          gain.gain.exponentialRampToValueAtTime(0.028, now + 0.02);
-          gain.gain.exponentialRampToValueAtTime(6e-4, now + 0.72);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(now);
-          osc.stop(now + 0.75);
-        } else if (p.cueKind === "whale") {
-          osc.type = "sine";
-          osc.frequency.setValueAtTime(note, now);
-          osc.frequency.exponentialRampToValueAtTime(note * 1.32, now + 0.42);
-          osc.frequency.exponentialRampToValueAtTime(note * 0.88, now + 0.95);
-          gain.gain.setValueAtTime(1e-3, now);
-          gain.gain.exponentialRampToValueAtTime(0.026, now + 0.25);
-          gain.gain.exponentialRampToValueAtTime(6e-4, now + 0.98);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(now);
-          osc.stop(now + 1);
-        } else if (p.cueKind === "crystal") {
-          osc.type = "sine";
-          osc.frequency.setValueAtTime(note, now);
-          gain.gain.setValueAtTime(1e-3, now);
-          gain.gain.exponentialRampToValueAtTime(0.022, now + 0.012);
-          gain.gain.exponentialRampToValueAtTime(6e-4, now + 0.52);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(now);
-          osc.stop(now + 0.54);
-        } else if (p.cueKind === "toxic") {
-          osc.type = "sawtooth";
-          const lp = ctx.createBiquadFilter();
-          lp.type = "lowpass";
-          lp.frequency.setValueAtTime(420, now);
-          osc.frequency.setValueAtTime(note, now);
-          osc.frequency.exponentialRampToValueAtTime(note * 1.65, now + 0.14);
-          gain.gain.setValueAtTime(1e-3, now);
-          gain.gain.exponentialRampToValueAtTime(0.022, now + 0.03);
-          gain.gain.exponentialRampToValueAtTime(8e-4, now + 0.2);
-          osc.connect(lp);
-          lp.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(now);
-          osc.stop(now + 0.22);
-        } else if (p.cueKind === "abyss") {
-          osc.type = "sine";
-          osc.frequency.setValueAtTime(note, now);
-          osc.frequency.exponentialRampToValueAtTime(note * 0.78, now + 0.85);
-          gain.gain.setValueAtTime(1e-3, now);
-          gain.gain.exponentialRampToValueAtTime(0.036, now + 0.18);
-          gain.gain.exponentialRampToValueAtTime(6e-4, now + 0.92);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(now);
-          osc.stop(now + 0.95);
-        } else {
-          osc.type = "triangle";
-          osc.frequency.setValueAtTime(note, now);
-          gain.gain.setValueAtTime(1e-3, now);
-          gain.gain.exponentialRampToValueAtTime(0.028, now + 0.025);
-          gain.gain.exponentialRampToValueAtTime(6e-4, now + 0.68);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(now);
-          osc.stop(now + 0.7);
-        }
-      } catch {
-      }
-    }
-    playWaveStart(wave) {
-      if (this.muted || !this.unlocked) return;
-      const ctx = this.getAudioContext();
-      if (!ctx) {
-        this.playGrow();
-        return;
-      }
-      try {
-        const now = ctx.currentTime;
-        const base = 392 + Math.min(wave, 12) * 18;
-        const freqs = [base, base * 1.25, base * 1.5, base * 2];
-        freqs.forEach((f, idx) => {
-          const osc = ctx.createOscillator();
-          const gain = ctx.createGain();
-          osc.type = idx === freqs.length - 1 ? "triangle" : "sine";
-          const t0 = now + idx * 0.065;
-          osc.frequency.setValueAtTime(f, t0);
-          gain.gain.setValueAtTime(1e-3, t0);
-          gain.gain.exponentialRampToValueAtTime(0.085, t0 + 0.02);
-          gain.gain.exponentialRampToValueAtTime(8e-4, t0 + 0.34);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(t0);
-          osc.stop(t0 + 0.36);
-        });
-      } catch {
-      }
-    }
-    playDailyStart() {
-      if (this.muted || !this.unlocked) return;
-      const ctx = this.getAudioContext();
-      if (!ctx) {
-        this.playPowerup();
-        return;
-      }
-      try {
-        const now = ctx.currentTime;
-        const freqs = [523.25, 659.25, 783.99, 1046.5, 1318.51];
-        freqs.forEach((f, idx) => {
-          const osc = ctx.createOscillator();
-          const gain = ctx.createGain();
-          osc.type = "triangle";
-          const t0 = now + idx * 0.05;
-          osc.frequency.setValueAtTime(f, t0);
-          gain.gain.setValueAtTime(1e-3, t0);
-          gain.gain.exponentialRampToValueAtTime(0.08, t0 + 0.018);
-          gain.gain.exponentialRampToValueAtTime(8e-4, t0 + 0.3);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(t0);
-          osc.stop(t0 + 0.32);
-        });
-      } catch {
-      }
-    }
-    toggleMute() {
-      this.muted = !this.muted;
-      this.scene.sound.mute = this.muted;
-      if (this.ambientGain) {
-        this.ambientGain.gain.value = this.muted ? 0 : this.activeProfile.ambientGain;
-      }
-      if (!this.muted && this.unlocked) {
-        this.unlockAndStartMusic();
-      }
-      return this.muted;
-    }
-    playChomp(comboCount) {
-      if (this.muted || !this.unlocked) return;
-      if (this.scene.cache.audio.exists("sfx_chomp")) {
-        this.scene.sound.play("sfx_chomp", {
-          volume: 0.52,
-          detune: import_phaser2.default.Math.Between(-90, 110) + Math.round(this.activeProfile.bgmDetune * 0.35)
-        });
-      }
-      this.playCrunchLayer(comboCount);
-      if (this.scene.cache.audio.exists("sfx_chime")) {
-        const scale = this.activeProfile.chimeScaleCents;
-        const idx = Math.max(0, comboCount - 1);
-        const octave = Math.floor(idx / scale.length);
-        const degree = scale[idx % scale.length] ?? 0;
-        const detuneCents = Math.min(1600, octave * 1200 + degree + Math.round(this.activeProfile.bgmDetune * 0.4));
-        this.scene.sound.play("sfx_chime", {
-          volume: 0.46,
-          detune: detuneCents
-        });
-      }
-    }
-    playDash() {
-      this.playOneShot("sfx_dash", 0.42, import_phaser2.default.Math.Between(-60, 90));
-      this.playWaterWhoosh(0.11, 220, 640, 0.22);
-    }
-    playSwimTurn() {
-      if (this.muted || !this.unlocked) return;
-      this.playWaterWhoosh(0.045, 160, 340, 0.12);
-    }
-    playClamOpen() {
-      if (this.muted || !this.unlocked) return;
-      const ctx = this.getAudioContext();
-      if (!ctx) return;
-      try {
-        const now = ctx.currentTime;
-        const notes = [523.25, 659.25, 783.99];
-        notes.forEach((freq, idx) => {
-          const osc = ctx.createOscillator();
-          const gain = ctx.createGain();
-          osc.type = "sine";
-          osc.frequency.setValueAtTime(freq, now + idx * 0.055);
-          gain.gain.setValueAtTime(1e-3, now + idx * 0.055);
-          gain.gain.exponentialRampToValueAtTime(0.055, now + idx * 0.055 + 0.02);
-          gain.gain.exponentialRampToValueAtTime(8e-4, now + idx * 0.055 + 0.24);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(now + idx * 0.055);
-          osc.stop(now + idx * 0.055 + 0.26);
-        });
-      } catch {
-      }
-    }
-    playPearlChime(isWhiteGrowthPearl = false) {
-      if (this.muted || !this.unlocked) return;
-      const ctx = this.getAudioContext();
-      if (!ctx) {
-        this.playOneShot("sfx_chime", 0.5, isWhiteGrowthPearl ? 240 : 120);
-        return;
-      }
-      try {
-        const now = ctx.currentTime;
-        const chord = isWhiteGrowthPearl ? [587.33, 880, 1174.66, 1567.98] : [659.25, 987.77, 1318.51];
-        chord.forEach((freq, idx) => {
-          const osc = ctx.createOscillator();
-          const gain = ctx.createGain();
-          osc.type = "triangle";
-          osc.frequency.setValueAtTime(freq, now + idx * 0.045);
-          gain.gain.setValueAtTime(1e-3, now + idx * 0.045);
-          gain.gain.exponentialRampToValueAtTime(0.075, now + idx * 0.045 + 0.02);
-          gain.gain.exponentialRampToValueAtTime(8e-4, now + idx * 0.045 + 0.32);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(now + idx * 0.045);
-          osc.stop(now + idx * 0.045 + 0.34);
-        });
-      } catch {
-      }
-    }
-    playChestBonus() {
-      if (this.muted || !this.unlocked) return;
-      this.playOneShot("sfx_chime", 0.52, 220);
-      const ctx = this.getAudioContext();
-      if (!ctx) return;
-      try {
-        const now = ctx.currentTime;
-        const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98];
-        notes.forEach((freq, idx) => {
-          const osc = ctx.createOscillator();
-          const gain = ctx.createGain();
-          osc.type = idx % 2 === 0 ? "triangle" : "sine";
-          const t0 = now + idx * 0.042;
-          osc.frequency.setValueAtTime(freq, t0);
-          osc.frequency.exponentialRampToValueAtTime(freq * 1.03, t0 + 0.14);
-          gain.gain.setValueAtTime(1e-3, t0);
-          gain.gain.exponentialRampToValueAtTime(0.085, t0 + 0.018);
-          gain.gain.exponentialRampToValueAtTime(8e-4, t0 + 0.3);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(t0);
-          osc.stop(t0 + 0.32);
-        });
-      } catch {
-      }
-    }
-    playChestSnap() {
-      if (this.muted || !this.unlocked) return;
-      const ctx = this.getAudioContext();
-      if (!ctx) {
-        this.playOneShot("sfx_chomp", 0.55, -180);
-        return;
-      }
-      try {
-        const now = ctx.currentTime;
-        const thump = ctx.createOscillator();
-        const thumpGain = ctx.createGain();
-        thump.type = "triangle";
-        thump.frequency.setValueAtTime(240, now);
-        thump.frequency.exponentialRampToValueAtTime(62, now + 0.11);
-        thumpGain.gain.setValueAtTime(0.14, now);
-        thumpGain.gain.exponentialRampToValueAtTime(1e-3, now + 0.13);
-        thump.connect(thumpGain);
-        thumpGain.connect(ctx.destination);
-        thump.start(now);
-        thump.stop(now + 0.14);
-        const len = Math.floor(ctx.sampleRate * 0.07);
-        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-        const data = buf.getChannelData(0);
-        for (let i = 0; i < len; i++) {
-          data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.25));
-        }
-        const noise = ctx.createBufferSource();
-        noise.buffer = buf;
-        const bp = ctx.createBiquadFilter();
-        bp.type = "bandpass";
-        bp.frequency.setValueAtTime(1450, now);
-        bp.Q.value = 2.4;
-        const nGain = ctx.createGain();
-        nGain.gain.setValueAtTime(0.24, now);
-        nGain.gain.exponentialRampToValueAtTime(1e-3, now + 0.07);
-        noise.connect(bp);
-        bp.connect(nGain);
-        nGain.connect(ctx.destination);
-        noise.start(now);
-        noise.stop(now + 0.075);
-        const bite = ctx.createOscillator();
-        const biteGain = ctx.createGain();
-        bite.type = "square";
-        bite.frequency.setValueAtTime(520, now);
-        bite.frequency.exponentialRampToValueAtTime(150, now + 0.085);
-        biteGain.gain.setValueAtTime(0.045, now);
-        biteGain.gain.exponentialRampToValueAtTime(1e-3, now + 0.09);
-        bite.connect(biteGain);
-        biteGain.connect(ctx.destination);
-        bite.start(now);
-        bite.stop(now + 0.095);
-      } catch {
-      }
-    }
-    playChestRattle() {
-      if (this.muted || !this.unlocked) return;
-      const ctx = this.getAudioContext();
-      if (!ctx) return;
-      try {
-        const now = ctx.currentTime;
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = "triangle";
-        osc.frequency.setValueAtTime(340 + Math.random() * 70, now);
-        osc.frequency.exponentialRampToValueAtTime(190, now + 0.035);
-        gain.gain.setValueAtTime(0.032, now);
-        gain.gain.exponentialRampToValueAtTime(1e-3, now + 0.04);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(now);
-        osc.stop(now + 0.045);
-      } catch {
-      }
-    }
-    playStatusEffect(effect) {
-      if (this.muted || !this.unlocked) return;
-      const ctx = this.getAudioContext();
-      if (!ctx) return;
-      try {
-        const now = ctx.currentTime;
-        if (effect === "shock") {
-          const osc = ctx.createOscillator();
-          const gain = ctx.createGain();
-          osc.type = "sawtooth";
-          osc.frequency.setValueAtTime(620, now);
-          osc.frequency.linearRampToValueAtTime(140, now + 0.09);
-          osc.frequency.linearRampToValueAtTime(520, now + 0.16);
-          osc.frequency.linearRampToValueAtTime(110, now + 0.25);
-          gain.gain.setValueAtTime(0.07, now);
-          gain.gain.exponentialRampToValueAtTime(1e-3, now + 0.26);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(now);
-          osc.stop(now + 0.27);
-        } else if (effect === "poison") {
-          for (let i = 0; i < 3; i++) {
-            this.playBubblePop(0.06, 240 + i * 75, now + i * 0.065);
-          }
-        } else {
-          this.playWaterWhoosh(0.11, 480, 95, 0.26);
-        }
-      } catch {
-      }
-    }
-    playPowerup() {
-      this.playOneShot("sfx_powerup", 0.58, 0);
-    }
-    playGrow() {
-      this.playOneShot("sfx_grow", 0.65, 0);
-    }
-    playHurt() {
-      this.playOneShot("sfx_hurt", 0.62, 0);
-    }
-    playBoom() {
-      this.playOneShot("sfx_boom", 0.65, import_phaser2.default.Math.Between(-80, 40));
-    }
-    playClick() {
-      this.playOneShot("sfx_click", 0.5, 0);
-    }
-    playCrunchLayer(comboCount) {
-      const ctx = this.getAudioContext();
-      if (!ctx) return;
-      try {
-        const now = ctx.currentTime;
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = "triangle";
-        const startFreq = 260 + Math.min(comboCount, 10) * 28;
-        osc.frequency.setValueAtTime(startFreq, now);
-        osc.frequency.exponentialRampToValueAtTime(88, now + 0.075);
-        gain.gain.setValueAtTime(0.06, now);
-        gain.gain.exponentialRampToValueAtTime(1e-3, now + 0.08);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(now);
-        osc.stop(now + 0.085);
-      } catch {
-      }
-    }
-    playWaterWhoosh(volume, startFreq, endFreq, dur) {
-      if (this.muted || !this.unlocked) return;
-      const ctx = this.getAudioContext();
-      if (!ctx) return;
-      try {
-        const now = ctx.currentTime;
-        const len = Math.floor(ctx.sampleRate * dur);
-        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-        const data = buf.getChannelData(0);
-        for (let i = 0; i < len; i++) {
-          data[i] = Math.random() * 2 - 1;
-        }
-        const src = ctx.createBufferSource();
-        src.buffer = buf;
-        const filter = ctx.createBiquadFilter();
-        filter.type = "bandpass";
-        filter.frequency.setValueAtTime(startFreq, now);
-        filter.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), now + dur);
-        filter.Q.value = 1.8;
-        const gain = ctx.createGain();
-        gain.gain.setValueAtTime(1e-3, now);
-        gain.gain.exponentialRampToValueAtTime(volume, now + dur * 0.25);
-        gain.gain.exponentialRampToValueAtTime(1e-3, now + dur);
-        src.connect(filter);
-        filter.connect(gain);
-        gain.connect(ctx.destination);
-        src.start(now);
-        src.stop(now + dur + 0.02);
-      } catch {
-      }
-    }
-    playBubblePop(volume = 0.04, baseFreq = 320, startTime) {
-      const ctx = this.getAudioContext();
-      if (!ctx) return;
-      try {
-        const now = startTime ?? ctx.currentTime;
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = "sine";
-        const f = baseFreq + Math.random() * 140;
-        osc.frequency.setValueAtTime(f, now);
-        osc.frequency.exponentialRampToValueAtTime(f * 2.1, now + 0.085);
-        gain.gain.setValueAtTime(1e-3, now);
-        gain.gain.exponentialRampToValueAtTime(volume, now + 0.015);
-        gain.gain.exponentialRampToValueAtTime(8e-4, now + 0.09);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(now);
-        osc.stop(now + 0.095);
-      } catch {
-      }
-    }
-    playOneShot(key, volume, detune) {
-      if (this.muted || !this.unlocked) return;
-      if (this.scene.cache.audio.exists(key)) {
-        this.scene.sound.play(key, { volume, detune });
-      }
-    }
-    destroy() {
-      if (this.ambientBubbleTimer !== null) {
-        window.clearInterval(this.ambientBubbleTimer);
-        this.ambientBubbleTimer = null;
-      }
-      if (this.ambientSource) {
-        try {
-          this.ambientSource.stop();
-        } catch {
-        }
-        this.ambientSource.disconnect();
-        this.ambientSource = null;
-      }
-      if (this.ambientFilter) {
-        this.ambientFilter.disconnect();
-        this.ambientFilter = null;
-      }
-      if (this.ambientGain) {
-        this.ambientGain.disconnect();
-        this.ambientGain = null;
-      }
-      if (this.bgm) {
-        this.bgm.stop();
-        this.bgm.destroy();
-        this.bgm = null;
-      }
-    }
-  };
 
   // src/storyCampaign.ts
   var STORY_MAPS = [
@@ -1570,8 +843,8 @@
         story: "Pip hatches in the warm shallows and learns to eat drifting plankton.",
         scene: "hatch_plankton",
         beats: [
-          { speaker: "NARRATOR", text: "Warm sunbeams dance across the Sunlit Lagoon\u2014Pip\u2019s peaceful home.", mood: "calm", cameraZoom: 1 },
-          { speaker: "PIP", text: "Whoa! Everything is so bright! Time to chomp my very first plankton!", mood: "calm", cameraZoom: 1.08 }
+          { speaker: "NARRATOR", text: "At first light, Pip poked his nose into the current. Something tiny drifted past, bright as a star.", mood: "calm", cameraZoom: 1 },
+          { speaker: "PIP", text: "Come back, little spark. I haven\u2019t had breakfast yet.", mood: "calm", cameraZoom: 1.08 }
         ]
       },
       {
@@ -1579,8 +852,8 @@
         story: "Pip races school friends through the shallows and practices growing bigger.",
         scene: "school_race",
         beats: [
-          { speaker: "PIP", text: "Last one to the coral arch is sea-kelp! Watch how fast I grow!", mood: "calm", cameraZoom: 1 },
-          { speaker: "NARRATOR", text: "Eat smaller fish to grow from SMALL to MEGA size and rule the shallows.", mood: "calm", cameraZoom: 1.06 }
+          { speaker: "PIP", text: "Cove! First one through the arch gets to pick the next race.", mood: "calm", cameraZoom: 1 },
+          { speaker: "NARRATOR", text: "Pip followed the silver bubbles. His friend was already turning to see if he\u2019d kept up.", mood: "calm", cameraZoom: 1.06 }
         ]
       },
       {
@@ -1588,8 +861,8 @@
         story: "A strange hulking shadow passes over the lagoon and every fish goes quiet.",
         scene: "trawler_shadow",
         beats: [
-          { speaker: "NARRATOR", text: "Suddenly, the golden sunlight vanishes beneath a massive iron hull.", mood: "mystery", cameraZoom: 1 },
-          { speaker: "PIP", text: "Huh? Why did the whole school stop swimming? What is that shadow?!", mood: "tense", cameraZoom: 1.1 }
+          { speaker: "NARRATOR", text: "The shadow reached the reef before the sound did. Even the shrimp stopped clicking.", mood: "mystery", cameraZoom: 1 },
+          { speaker: "PIP", text: "Stay close. I can\u2019t see who\u2019s at the back.", mood: "tense", cameraZoom: 1.1 }
         ]
       },
       {
@@ -1597,8 +870,8 @@
         story: "Chaos! Dodge the giant trawler net and the panicking crowd.",
         scene: "net_chaos",
         beats: [
-          { speaker: "NARRATOR", text: "SPLASH! A colossal rope net drops from the trawler, sweeping up the school!", mood: "action", cameraZoom: 1.05 },
-          { speaker: "PIP", text: "Hold on, everyone! Swim for the gap\u2014I have to break through!", mood: "action", cameraZoom: 1.12 }
+          { speaker: "NARRATOR", text: "A rope brushed Pip\u2019s cheek. Beyond it, the whole school rose together.", mood: "action", cameraZoom: 1.05 },
+          { speaker: "PIP", text: "This way! There\u2019s a hole by the knot. Can you hear me?", mood: "action", cameraZoom: 1.12 }
         ]
       },
       {
@@ -1606,8 +879,8 @@
         story: "Pip searches the quiet lagoon and finds the reef completely empty.",
         scene: "empty_lagoon",
         beats: [
-          { speaker: "NARRATOR", text: "When the bubbles settle, the trawler is gone. Pip is the only one left.", mood: "mystery", cameraZoom: 1 },
-          { speaker: "PIP", text: "Hello? Anyone?! ...I have to grow stronger and bring my family back!", mood: "tense", cameraZoom: 1.08 }
+          { speaker: "NARRATOR", text: "The arch was just where they\u2019d left it. Nobody came through.", mood: "mystery", cameraZoom: 1 },
+          { speaker: "PIP", text: "I know which way the rope went.", mood: "tense", cameraZoom: 1.08 }
         ]
       },
       {
@@ -1615,8 +888,8 @@
         story: "Hungry crabs and swooping gulls close in on the lone survivor.",
         scene: "crab_gull_patrol",
         beats: [
-          { speaker: "NARRATOR", text: "With the school gone, scavenging crabs and gulls prowl the empty lagoon.", mood: "tense", cameraZoom: 1.02 },
-          { speaker: "PIP", text: "Back off, pinchers! I\u2019m bigger and faster than I look!", mood: "action", cameraZoom: 1.09 }
+          { speaker: "NARRATOR", text: "A crab walked sideways into the empty channel. Above it, two wings held still.", mood: "tense", cameraZoom: 1.02 },
+          { speaker: "PIP", text: "One eye on the sand. One eye on the sky.", mood: "action", cameraZoom: 1.09 }
         ]
       },
       {
@@ -1625,8 +898,8 @@
         scene: "boss_gull",
         isBoss: true,
         beats: [
-          { speaker: "GULL CAPTAIN", text: "SQUAWK! One stray minnow left behind? You\u2019re mine, little fish!", mood: "action", cameraZoom: 1.04 },
-          { speaker: "NARRATOR", text: "Outsmart the Gull Captain\u2014a torn net scrap stamped with a razor-fin symbol drifts nearby!", mood: "tense", cameraZoom: 1.12 }
+          { speaker: "GULL CAPTAIN", text: "Looking for your school? Funny place to look. They went up.", mood: "action", cameraZoom: 1.04 },
+          { speaker: "NARRATOR", text: "A scrap of net caught on the coral. The knot carried a mark shaped like a fin.", mood: "tense", cameraZoom: 1.12 }
         ]
       }
     ],
@@ -1637,8 +910,8 @@
         story: "Pip meets Marlo, a nervous seahorse who hides at every rustle in the seagrass.",
         scene: "marlo_grass",
         beats: [
-          { speaker: "MARLO", text: "Eep! Don\u2019t eat me! Wait... you\u2019re searching for the trawler net too?", mood: "mystery", cameraZoom: 1 },
-          { speaker: "PIP", text: "I\u2019m Pip! Stick with me, Marlo\u2014I\u2019ll protect you if you show me where they went!", mood: "calm", cameraZoom: 1.08 }
+          { speaker: "MARLO", text: "Your friend slipped out of the net. He's been hiding under my leaf all night.", mood: "mystery", cameraZoom: 1 },
+          { speaker: "PIP", text: "Cove! I went back to the arch for you. Come on, Marlo. There's room for three.", mood: "calm", cameraZoom: 1.08 }
         ]
       },
       {
@@ -1646,8 +919,8 @@
         story: "Weave past glowing stinging jellyfish drifting on the meadow tide.",
         scene: "jelly_drift",
         beats: [
-          { speaker: "MARLO", text: "Careful, Pip! Those drifting jellyfish zap anything that brushes their tentacles!", mood: "tense", cameraZoom: 1 },
-          { speaker: "PIP", text: "Got it! Dash cleanly around the stingers and grab every bite we can!", mood: "action", cameraZoom: 1.08 }
+          { speaker: "MARLO", text: "Wait for the bells to close. See that gap?", mood: "tense", cameraZoom: 1 },
+          { speaker: "PIP", text: "I see two. You take the wide one.", mood: "action", cameraZoom: 1.08 }
         ]
       },
       {
@@ -1655,8 +928,8 @@
         story: "Collect shimmering shells that piece together Marlo\u2019s hand-drawn route map.",
         scene: "shell_map",
         beats: [
-          { speaker: "MARLO", text: "My shell map scattered when the trawler swept through! Help me gather the pieces!", mood: "calm", cameraZoom: 1 },
-          { speaker: "NARRATOR", text: "Each recovered shell reveals the current leading deeper into the meadows.", mood: "mystery", cameraZoom: 1.07 }
+          { speaker: "MARLO", text: "I scratched our route into shells. The tide took them apart.", mood: "calm", cameraZoom: 1 },
+          { speaker: "NARRATOR", text: "Two broken edges fitted together. A channel appeared between them.", mood: "mystery", cameraZoom: 1.07 }
         ]
       },
       {
@@ -1664,8 +937,8 @@
         story: "Pip and Marlo find Marlo\u2019s abandoned seagrass home.",
         scene: "empty_nest",
         beats: [
-          { speaker: "MARLO", text: "My family\u2019s seagrass nest... it\u2019s empty. Those nets took them too.", mood: "mystery", cameraZoom: 1.02 },
-          { speaker: "PIP", text: "I promise we\u2019ll find both our families, Marlo. We won\u2019t stop until they\u2019re safe!", mood: "calm", cameraZoom: 1.08 }
+          { speaker: "MARLO", text: "This is my door. I used to have to squeeze past everybody.", mood: "mystery", cameraZoom: 1.02 },
+          { speaker: "PIP", text: "Take your time, Marlo. I'll wait outside.", mood: "calm", cameraZoom: 1.08 }
         ]
       },
       {
@@ -1673,8 +946,8 @@
         story: "A gang of territorial snappers guards the narrow exit out of the meadow.",
         scene: "snapper_ambush",
         beats: [
-          { speaker: "MARLO", text: "Ambush! A whole snapper gang is blocking the meadow pass!", mood: "action", cameraZoom: 1.04 },
-          { speaker: "PIP", text: "Stay behind me, Marlo\u2014once I power up, those snappers are dinner!", mood: "action", cameraZoom: 1.1 }
+          { speaker: "MARLO", text: "The snappers always watch the wide channel.", mood: "action", cameraZoom: 1.04 },
+          { speaker: "PIP", text: "Good. I like the little one.", mood: "action", cameraZoom: 1.1 }
         ]
       },
       {
@@ -1682,8 +955,8 @@
         story: "Hide among the dark blades from glowing nocturnal hunters.",
         scene: "night_meadow",
         beats: [
-          { speaker: "NARRATOR", text: "Dusk falls over the seagrass, and hungry eyes begin to glow in the dark.", mood: "tense", cameraZoom: 1 },
-          { speaker: "MARLO", text: "Stick to the shadows until you\u2019re big enough to turn the tables, Pip!", mood: "mystery", cameraZoom: 1.08 }
+          { speaker: "NARRATOR", text: "In the dark, each blade of grass cast two shadows. One of them moved.", mood: "tense", cameraZoom: 1 },
+          { speaker: "MARLO", text: "Pip? If that's your fin, wiggle it twice.", mood: "mystery", cameraZoom: 1.08 }
         ]
       },
       {
@@ -1692,8 +965,8 @@
         scene: "boss_barracuda",
         isBoss: true,
         beats: [
-          { speaker: "BARRACUDA BRUISER", text: "Nobody leaves these meadows! Lord Razorfin pays double for strays!", mood: "action", cameraZoom: 1.05 },
-          { speaker: "NARRATOR", text: "Defeat the Bruiser to follow the eerie bleached-water trail toward the Coral Reef!", mood: "tense", cameraZoom: 1.12 }
+          { speaker: "BARRACUDA BRUISER", text: "Come out of the grass. I can wait all tide.", mood: "action", cameraZoom: 1.05 },
+          { speaker: "NARRATOR", text: "Beyond the barracuda's patrol, the green water faded to chalk.", mood: "tense", cameraZoom: 1.12 }
         ]
       }
     ],
@@ -1704,8 +977,8 @@
         story: "Pip arrives at the once-vibrant reef, now turning pale and silent.",
         scene: "bleaching_reef",
         beats: [
-          { speaker: "NARRATOR", text: "The rainbow corals are fading to chalky white\u2014something is draining the reef\u2019s life.", mood: "mystery", cameraZoom: 1 },
-          { speaker: "PIP", text: "Look at the coral, Marlo... who could do something this awful?", mood: "tense", cameraZoom: 1.08 }
+          { speaker: "NARRATOR", text: "The coral still had all its branches. Only the color had gone.", mood: "mystery", cameraZoom: 1 },
+          { speaker: "PIP", text: "Marlo, was it like this on your map?", mood: "tense", cameraZoom: 1.08 }
         ]
       },
       {
@@ -1713,8 +986,8 @@
         story: "Meet Old Pinch, a grumpy hermit crab who barks orders and reveals the stolen Tide Pearl.",
         scene: "old_pinch",
         beats: [
-          { speaker: "OLD PINCH", text: "Watch the fins, kid! The reef\u2019s dying because someone stole the Tide Pearl!", mood: "tense", cameraZoom: 1.03 },
-          { speaker: "OLD PINCH", text: "Quit gawking and bulk up\u2014if you want answers, prove you can survive out here!", mood: "action", cameraZoom: 1.1 }
+          { speaker: "OLD PINCH", text: "Mind the little pink tip. That's the last living bit on this branch.", mood: "tense", cameraZoom: 1.03 },
+          { speaker: "OLD PINCH", text: "When they took the Tide Pearl, the color went with it.", mood: "action", cameraZoom: 1.1 }
         ]
       },
       {
@@ -1722,8 +995,8 @@
         story: "Collect glowing coral fragments that reveal the ancient history of the Tide Pearl.",
         scene: "pearl_legends",
         beats: [
-          { speaker: "OLD PINCH", text: "Those glowing coral shards hold the Pearl\u2019s memory. Gather \u2019em while they still shine!", mood: "mystery", cameraZoom: 1 },
-          { speaker: "NARRATOR", text: "Without the Tide Pearl\u2019s warmth, currents turn cold and reefs lose their color.", mood: "calm", cameraZoom: 1.08 }
+          { speaker: "OLD PINCH", text: "Hold that piece against the light. Turn it. There.", mood: "mystery", cameraZoom: 1 },
+          { speaker: "NARRATOR", text: "In the coral, a pearl shone above a reef bright enough to see from the surface.", mood: "calm", cameraZoom: 1.08 }
         ]
       },
       {
@@ -1731,8 +1004,8 @@
         story: "Spiky crown-of-thorns starfish are devouring the weakened coral.",
         scene: "starfish_swarm",
         beats: [
-          { speaker: "OLD PINCH", text: "Blast it! Crown-of-thorns starfish are swarming the coral gardens!", mood: "action", cameraZoom: 1.04 },
-          { speaker: "PIP", text: "Not on my watch! Let\u2019s clear them out before the reef disappears!", mood: "action", cameraZoom: 1.1 }
+          { speaker: "OLD PINCH", text: "Look underneath the stars. See the white tracks?", mood: "action", cameraZoom: 1.04 },
+          { speaker: "PIP", text: "They're eating the last patch. I'll draw them away.", mood: "action", cameraZoom: 1.1 }
         ]
       },
       {
@@ -1740,8 +1013,8 @@
         story: "Save a frightened fish family trapped inside a collapsing anemone.",
         scene: "clownfish_rescue",
         beats: [
-          { speaker: "MARLO", text: "Pip, look! A clownfish family is trapped beneath that collapsing anemone!", mood: "tense", cameraZoom: 1.04 },
-          { speaker: "PIP", text: "Hang tight! I\u2019ll clear the predators so you can swim free!", mood: "action", cameraZoom: 1.1 }
+          { speaker: "MARLO", text: "There's a little orange face in there. Two, actually.", mood: "tense", cameraZoom: 1.04 },
+          { speaker: "PIP", text: "Follow my star. Both of you. I've got room.", mood: "action", cameraZoom: 1.1 }
         ]
       },
       {
@@ -1749,8 +1022,8 @@
         story: "Race through narrowing coral tunnels before the currents shift.",
         scene: "reef_run",
         beats: [
-          { speaker: "OLD PINCH", text: "The reef tunnels are closing in! Dash fast and don\u2019t look back!", mood: "action", cameraZoom: 1.05 },
-          { speaker: "PIP", text: "Full speed ahead\u2014we\u2019re almost to the starfish nest!", mood: "action", cameraZoom: 1.12 }
+          { speaker: "OLD PINCH", text: "Feel that pull? The tide's about to change its mind.", mood: "action", cameraZoom: 1.05 },
+          { speaker: "PIP", text: "Then we take the short tunnel together.", mood: "action", cameraZoom: 1.12 }
         ]
       },
       {
@@ -1759,8 +1032,8 @@
         scene: "boss_starfish",
         isBoss: true,
         beats: [
-          { speaker: "STARFISH QUEEN", text: "Lord Razorfin promised me the whole reef! Begone, tiny trespasser!", mood: "action", cameraZoom: 1.06 },
-          { speaker: "OLD PINCH", text: "Take her down, Pip! Then I\u2019m joining your crew\u2014next stop, the Kelp Forest!", mood: "triumph", cameraZoom: 1.12 }
+          { speaker: "STARFISH QUEEN", text: "He promised me this whole reef. Every last branch.", mood: "action", cameraZoom: 1.06 },
+          { speaker: "OLD PINCH", text: "Razorfin paid her in promises. Come on. His trail runs through the kelp.", mood: "triumph", cameraZoom: 1.12 }
         ]
       }
     ],
@@ -1771,8 +1044,8 @@
         story: "Pip enters the towering, swaying emerald walls of the Kelp Forest.",
         scene: "kelp_green",
         beats: [
-          { speaker: "NARRATOR", text: "Cold currents bend the giant kelp like green curtains hiding unknown hunters.", mood: "mystery", cameraZoom: 1 },
-          { speaker: "OLD PINCH", text: "Keep your eyes peeled\u2014Lord Razorfin hired an otter gang to watch these waters.", mood: "tense", cameraZoom: 1.08 }
+          { speaker: "NARRATOR", text: "A single blade rose so high that Pip lost sight of its tip.", mood: "mystery", cameraZoom: 1 },
+          { speaker: "OLD PINCH", text: "Down here you can hear an otter before you see one.", mood: "tense", cameraZoom: 1.08 }
         ]
       },
       {
@@ -1780,8 +1053,8 @@
         story: "Weave through the swaying kelp fronds to slip past patrolling otters.",
         scene: "kelp_sneak",
         beats: [
-          { speaker: "MARLO", text: "Shhh! Patrolling otters overhead! Use the kelp cover to stay out of sight!", mood: "tense", cameraZoom: 1.02 },
-          { speaker: "PIP", text: "Quiet fins, quick chomps\u2014they\u2019ll never even know we were here.", mood: "mystery", cameraZoom: 1.09 }
+          { speaker: "MARLO", text: "There's a pawprint in the silt. The edges haven't settled.", mood: "tense", cameraZoom: 1.02 },
+          { speaker: "PIP", text: "When the kelp leans, we go with it.", mood: "mystery", cameraZoom: 1.09 }
         ]
       },
       {
@@ -1789,8 +1062,8 @@
         story: "Dodge a hungry seal pack charging through the forest canopy.",
         scene: "seal_stampede",
         beats: [
-          { speaker: "OLD PINCH", text: "Incoming! Cold currents drove a whole seal stampede right through the kelp!", mood: "action", cameraZoom: 1.06 },
-          { speaker: "PIP", text: "Whoa\u2014dodge the rush and surf the wake!", mood: "action", cameraZoom: 1.12 }
+          { speaker: "OLD PINCH", text: "Hear that thumping? That's a whole pack coming through.", mood: "action", cameraZoom: 1.06 },
+          { speaker: "PIP", text: "Under the roots! Leave the channel to them.", mood: "action", cameraZoom: 1.12 }
         ]
       },
       {
@@ -1798,8 +1071,8 @@
         story: "Pip discovers a giant scarred scale glinting on the forest floor.",
         scene: "shiny_scale",
         beats: [
-          { speaker: "PIP", text: "Wait... what\u2019s that gleaming in the sand? A giant scarred scale!", mood: "mystery", cameraZoom: 1.04 },
-          { speaker: "OLD PINCH", text: "By my shell... that\u2019s Lord Razorfin\u2019s mark. He was right here!", mood: "tense", cameraZoom: 1.12 }
+          { speaker: "PIP", text: "This scale is bigger than my face. Look at the notch.", mood: "mystery", cameraZoom: 1.04 },
+          { speaker: "OLD PINCH", text: "Same cut as the mark on the net. Keep it.", mood: "tense", cameraZoom: 1.12 }
         ]
       },
       {
@@ -1807,8 +1080,8 @@
         story: "Infiltrate the otter gang\u2019s hidden stash of stolen fish and clues.",
         scene: "otter_hideout",
         beats: [
-          { speaker: "MARLO", text: "There\u2019s their hideout! Look at all the stolen supplies stacked in the kelp!", mood: "tense", cameraZoom: 1.03 },
-          { speaker: "PIP", text: "Time to crash the party and find out where they took our schools!", mood: "action", cameraZoom: 1.1 }
+          { speaker: "MARLO", text: "They've tucked everything away behind those stems.", mood: "tense", cameraZoom: 1.03 },
+          { speaker: "PIP", text: "Even the missing fish? Let's look before we leave.", mood: "action", cameraZoom: 1.1 }
         ]
       },
       {
@@ -1816,8 +1089,8 @@
         story: "The otters slice the giant kelp stalks to trap Pip in a falling tangle.",
         scene: "kelp_collapse",
         beats: [
-          { speaker: "NARRATOR", text: "SNIP! The otter gang cuts the towering kelp stalks to seal the exit!", mood: "action", cameraZoom: 1.06 },
-          { speaker: "PIP", text: "Dash through the falling fronds\u2014nobody traps Cadet Pip!", mood: "action", cameraZoom: 1.12 }
+          { speaker: "NARRATOR", text: "One stalk tipped. Then the next. The otters had cut a whole row.", mood: "action", cameraZoom: 1.06 },
+          { speaker: "PIP", text: "Marlo, follow the bubbles. There's daylight above us.", mood: "action", cameraZoom: 1.12 }
         ]
       },
       {
@@ -1826,8 +1099,8 @@
         scene: "boss_otter",
         isBoss: true,
         beats: [
-          { speaker: "SLICK", text: "Heh! You\u2019re the little fish causing trouble? You\u2019re not getting Lord Razorfin\u2019s route map!", mood: "action", cameraZoom: 1.05 },
-          { speaker: "NARRATOR", text: "Defeat Slick to seize the map\u2014a sunken trawler wreck is circled in red!", mood: "triumph", cameraZoom: 1.12 }
+          { speaker: "SLICK", text: "Looking for a wreck? Funny how much a map is worth down here.", mood: "action", cameraZoom: 1.05 },
+          { speaker: "NARRATOR", text: "One corner of Slick's chart showed a broken hull. Someone had circled it twice.", mood: "triumph", cameraZoom: 1.12 }
         ]
       }
     ],
@@ -1838,8 +1111,8 @@
         story: "Pip swims into the creaking, broken hull of the rotting trawler.",
         scene: "wreck_hull",
         beats: [
-          { speaker: "NARRATOR", text: "Groaning iron plates and rising rust-bubbles mark the sunken trawler from the map.", mood: "mystery", cameraZoom: 1 },
-          { speaker: "PIP", text: "This is the ship that took my school... the captain\u2019s log must be inside!", mood: "tense", cameraZoom: 1.09 }
+          { speaker: "NARRATOR", text: "A slow knock came from inside the hull. Then three bubbles slipped through a seam.", mood: "mystery", cameraZoom: 1 },
+          { speaker: "PIP", text: "That's the boat from our lagoon. I remember that sound.", mood: "tense", cameraZoom: 1.09 }
         ]
       },
       {
@@ -1847,8 +1120,8 @@
         story: "A prickly gang of pufferfish blocks the corridor and demands payment.",
         scene: "puffer_pals",
         beats: [
-          { speaker: "OLD PINCH", text: "Hmph! Prickly pufferfish squatters\u2014don\u2019t bump \u2019em without a shield, kid!", mood: "tense", cameraZoom: 1.02 },
-          { speaker: "PIP", text: "No toll for you, spike-balls! I\u2019ll grow big enough to breeze right past!", mood: "action", cameraZoom: 1.08 }
+          { speaker: "OLD PINCH", text: "Puffers want a toll. Typical. I haven't even got pockets.", mood: "tense", cameraZoom: 1.02 },
+          { speaker: "PIP", text: "Would a pearl get all three of us through?", mood: "action", cameraZoom: 1.08 }
         ]
       },
       {
@@ -1856,8 +1129,8 @@
         story: "Squeeze through tight, rattling machinery and drifting whirlpools.",
         scene: "engine_room",
         beats: [
-          { speaker: "MARLO", text: "The old propellers are still spinning in the current! Watch the whirlpools!", mood: "action", cameraZoom: 1.04 },
-          { speaker: "PIP", text: "Tight squeeze, big rewards\u2014let\u2019s weave through the gears!", mood: "action", cameraZoom: 1.1 }
+          { speaker: "MARLO", text: "That wheel keeps turning after the water stops.", mood: "action", cameraZoom: 1.04 },
+          { speaker: "PIP", text: "Count the spokes. We go after the bent one.", mood: "action", cameraZoom: 1.1 }
         ]
       },
       {
@@ -1865,8 +1138,8 @@
         story: "Search the sunken cabin for the logbook while moray eels lurk in the shadows.",
         scene: "captains_quarters",
         beats: [
-          { speaker: "NARRATOR", text: "Tattered charts drift through the captain\u2019s cabin as glowing moray eyes watch from the woodwork.", mood: "mystery", cameraZoom: 1.02 },
-          { speaker: "OLD PINCH", text: "Keep moving, Pip\u2014those eels strike fast from the dark!", mood: "tense", cameraZoom: 1.1 }
+          { speaker: "NARRATOR", text: "A logbook lay open under a brass lamp. Two yellow eyes watched from the wall.", mood: "mystery", cameraZoom: 1.02 },
+          { speaker: "OLD PINCH", text: "Take the book by its spine. Leave those eyes alone.", mood: "tense", cameraZoom: 1.1 }
         ]
       },
       {
@@ -1874,8 +1147,8 @@
         story: "Navigate a shifting maze of drifting crates and loose anchor chains.",
         scene: "flooded_cargo",
         beats: [
-          { speaker: "MARLO", text: "Crates and chains everywhere! This hold was built to carry huge nets!", mood: "tense", cameraZoom: 1.03 },
-          { speaker: "PIP", text: "Stay sharp and chomp through the maze\u2014we\u2019re close to the logbook!", mood: "action", cameraZoom: 1.09 }
+          { speaker: "MARLO", text: "The crates move every time the chain lifts.", mood: "tense", cameraZoom: 1.03 },
+          { speaker: "PIP", text: "Hold here. That heavy one will clear us a path.", mood: "action", cameraZoom: 1.09 }
         ]
       },
       {
@@ -1883,8 +1156,8 @@
         story: "Pip reads proof that Lord Razorfin is herding every captured school down to the Abyss.",
         scene: "the_log",
         beats: [
-          { speaker: "PIP", text: "I found it! The captain\u2019s log... Lord Razorfin paid them to herd every school to the Abyss!", mood: "mystery", cameraZoom: 1.05 },
-          { speaker: "OLD PINCH", text: "Then we know where they\u2019re headed! Grab that log and move!", mood: "tense", cameraZoom: 1.12 }
+          { speaker: "PIP", text: "Every school. Every date. Here, Marlo. This one's mine.", mood: "mystery", cameraZoom: 1.05 },
+          { speaker: "OLD PINCH", text: "And every line ends at the Abyss. Now we know where to go.", mood: "tense", cameraZoom: 1.12 }
         ]
       },
       {
@@ -1893,8 +1166,8 @@
         scene: "boss_mora",
         isBoss: true,
         beats: [
-          { speaker: "MADAME MORA", text: "HISSSS! Everything in this wreck belongs to ME! Leave the log behind!", mood: "action", cameraZoom: 1.06 },
-          { speaker: "NARRATOR", text: "Outlast Madame Mora as the hull groans\u2014open water lies just beyond the breach!", mood: "action", cameraZoom: 1.12 }
+          { speaker: "MADAME MORA", text: "Set that book down. Wood gives way so easily these days.", mood: "action", cameraZoom: 1.06 },
+          { speaker: "NARRATOR", text: "A beam split behind them. Pip carried the log into open water.", mood: "action", cameraZoom: 1.12 }
         ]
       }
     ],
@@ -1905,8 +1178,8 @@
         story: "Pip bursts into the endless blue and meets a swift tuna migration crew.",
         scene: "tuna_migration",
         beats: [
-          { speaker: "NARRATOR", text: "Endless sunlit blue stretches in every direction as hundreds of sleek tuna race past.", mood: "calm", cameraZoom: 1 },
-          { speaker: "TUNA CAPTAIN", text: "Headed toward the Abyss, kid? Swim with our migration if you can keep up!", mood: "calm", cameraZoom: 1.08 }
+          { speaker: "NARRATOR", text: "Without reef or wreck, the blue went on in every direction. Then it flashed silver.", mood: "calm", cameraZoom: 1 },
+          { speaker: "TUNA CAPTAIN", text: "Take the last spot in our line. We'll make room.", mood: "calm", cameraZoom: 1.08 }
         ]
       },
       {
@@ -1914,8 +1187,8 @@
         story: "Swim in the tuna crew\u2019s slipstream wake to conserve energy and build speed.",
         scene: "tuna_draft",
         beats: [
-          { speaker: "TUNA CAPTAIN", text: "Tuck into our wake! Ride the current and chain your chomps!", mood: "action", cameraZoom: 1.03 },
-          { speaker: "PIP", text: "WOOHOO! This slipstream makes me feel like a torpedo!", mood: "triumph", cameraZoom: 1.1 }
+          { speaker: "TUNA CAPTAIN", text: "Stay just behind my tail. Feel the water ease?", mood: "action", cameraZoom: 1.03 },
+          { speaker: "PIP", text: "I could swim like this all morning.", mood: "triumph", cameraZoom: 1.1 }
         ]
       },
       {
@@ -1923,8 +1196,8 @@
         story: "Weave carefully around dangling fishing hooks and drifting lines.",
         scene: "longline_alley",
         beats: [
-          { speaker: "MARLO", text: "Look up! Hundreds of shiny fishing hooks are hanging from the surface!", mood: "tense", cameraZoom: 1.02 },
-          { speaker: "PIP", text: "Don\u2019t bite the bait! Stick to real fish and dash clear of the lines!", mood: "action", cameraZoom: 1.09 }
+          { speaker: "MARLO", text: "The bait's still fresh. That's what worries me.", mood: "tense", cameraZoom: 1.02 },
+          { speaker: "PIP", text: "Look up before you bite. Every one has a line.", mood: "action", cameraZoom: 1.09 }
         ]
       },
       {
@@ -1932,8 +1205,8 @@
         story: "Fight through roaring ocean swells and swirling storm currents.",
         scene: "storm_surge",
         beats: [
-          { speaker: "NARRATOR", text: "Thunder rumbles overhead as wild whirlpools churn the open sea!", mood: "action", cameraZoom: 1.05 },
-          { speaker: "OLD PINCH", text: "Hold fast to the school, Pip\u2014ride the surge right through the storm!", mood: "action", cameraZoom: 1.12 }
+          { speaker: "NARRATOR", text: "The swell lifted the school until the sea floor vanished below them.", mood: "action", cameraZoom: 1.05 },
+          { speaker: "OLD PINCH", text: "Let it carry you up. Save your strength for the way down.", mood: "action", cameraZoom: 1.12 }
         ]
       },
       {
@@ -1941,8 +1214,8 @@
         story: "Survive coordinated attacks from open-ocean sharks stalking the migration.",
         scene: "shark_pack",
         beats: [
-          { speaker: "TUNA CAPTAIN", text: "Sharks on both flanks! They hunt anyone who falls behind!", mood: "tense", cameraZoom: 1.05 },
-          { speaker: "PIP", text: "Then let\u2019s grow to MEGA size and send those sharks packing!", mood: "action", cameraZoom: 1.12 }
+          { speaker: "TUNA CAPTAIN", text: "Count your neighbors. The sharks want a gap in our line.", mood: "tense", cameraZoom: 1.05 },
+          { speaker: "PIP", text: "I've got the outside. Nobody breaks away.", mood: "action", cameraZoom: 1.12 }
         ]
       },
       {
@@ -1950,8 +1223,8 @@
         story: "Rescue a stranded baby tuna and earn the lasting respect of the migration crew.",
         scene: "baby_tuna",
         beats: [
-          { speaker: "PIP", text: "Hold on, little tuna! I won\u2019t leave anyone behind\u2014ever again!", mood: "action", cameraZoom: 1.04 },
-          { speaker: "TUNA CAPTAIN", text: "You saved our youngster! The whole tuna crew has your back, Pip!", mood: "triumph", cameraZoom: 1.1 }
+          { speaker: "PIP", text: "We're one short. I saw the little one fall behind.", mood: "action", cameraZoom: 1.04 },
+          { speaker: "TUNA CAPTAIN", text: "Bring her back to my fin. We'll hold the line for you.", mood: "triumph", cameraZoom: 1.1 }
         ]
       },
       {
@@ -1960,8 +1233,8 @@
         scene: "boss_hammerhead",
         isBoss: true,
         beats: [
-          { speaker: "HAMMERHEAD HUNTER", text: "Fresh tuna AND a reef runt? Today\u2019s my lucky day!", mood: "action", cameraZoom: 1.06 },
-          { speaker: "TUNA CAPTAIN", text: "Beat this hunter and we\u2019ll guide you to the Frozen Waters\u2014the shortcut north!", mood: "tense", cameraZoom: 1.12 }
+          { speaker: "HAMMERHEAD HUNTER", text: "That last place in line looks awfully lonely.", mood: "action", cameraZoom: 1.06 },
+          { speaker: "TUNA CAPTAIN", text: "When the hunter turns, swim north. I'll keep him watching me.", mood: "tense", cameraZoom: 1.12 }
         ]
       }
     ],
@@ -1972,8 +1245,8 @@
         story: "The missing Tide Pearl has frozen the northern sea thick with drifting ice.",
         scene: "cold_snap",
         beats: [
-          { speaker: "NARRATOR", text: "Without the Tide Pearl\u2019s warmth, frost and towering icebergs grip the northern sea.", mood: "mystery", cameraZoom: 1 },
-          { speaker: "PIP", text: "Brrr! The water\u2019s freezing! We have to bring that Pearl back soon!", mood: "tense", cameraZoom: 1.08 }
+          { speaker: "NARRATOR", text: "The first ice sounded like a shell cracking. Then the sound spread across the sea.", mood: "mystery", cameraZoom: 1 },
+          { speaker: "PIP", text: "I can see the sky. Why can't I reach it?", mood: "tense", cameraZoom: 1.08 }
         ]
       },
       {
@@ -1981,8 +1254,8 @@
         story: "Nova, a kind narwhal, offers to guide Pip through a secret path to the trench.",
         scene: "meet_nova",
         beats: [
-          { speaker: "NOVA", text: "Greetings, brave little fish. I\u2019m Nova\u2014I know a hidden passage toward the Abyss.", mood: "calm", cameraZoom: 1.02 },
-          { speaker: "NOVA", text: "Stay close to my tusk. Orcas loyal to Lord Razorfin patrol beneath the ice.", mood: "tense", cameraZoom: 1.09 }
+          { speaker: "NOVA", text: "I'm Nova. That white line in the ice is air.", mood: "calm", cameraZoom: 1.02 },
+          { speaker: "NOVA", text: "It runs all the way to the trench. Follow my tusk.", mood: "tense", cameraZoom: 1.09 }
         ]
       },
       {
@@ -1990,8 +1263,8 @@
         story: "Dart through narrow sunlit gaps between shifting sheets of glacial ice.",
         scene: "ice_floe",
         beats: [
-          { speaker: "NOVA", text: "The ice floes are drifting together! Dash cleanly through the open gaps!", mood: "action", cameraZoom: 1.03 },
-          { speaker: "PIP", text: "Slippery, chilly, and fast\u2014just how I like it!", mood: "action", cameraZoom: 1.1 }
+          { speaker: "NOVA", text: "When two floes touch, the gap opens somewhere else.", mood: "action", cameraZoom: 1.03 },
+          { speaker: "PIP", text: "There! A stripe of sunlight, just past your tail.", mood: "action", cameraZoom: 1.1 }
         ]
       },
       {
@@ -1999,8 +1272,8 @@
         story: "Slip between safe pockets of open water while orca scouts prowl nearby.",
         scene: "breathing_holes",
         beats: [
-          { speaker: "NOVA", text: "Orca scouts ahead! Time your dashes between the bright breathing holes!", mood: "tense", cameraZoom: 1.04 },
-          { speaker: "MARLO", text: "My fins are shaking\u2014and not just from the cold!", mood: "tense", cameraZoom: 1.1 }
+          { speaker: "NOVA", text: "This hole is safe. Listen before we try the next.", mood: "tense", cameraZoom: 1.04 },
+          { speaker: "MARLO", text: "I hear a breath that isn't yours.", mood: "tense", cameraZoom: 1.1 }
         ]
       },
       {
@@ -2008,8 +1281,8 @@
         story: "Rowdy diving penguins squabble over scraps and tumble right into Pip\u2019s path.",
         scene: "penguin_patrol",
         beats: [
-          { speaker: "OLD PINCH", text: "Watch out! A squad of diving penguins is torpedo-sliding right into the reef!", mood: "action", cameraZoom: 1.03 },
-          { speaker: "PIP", text: "Excuse me, tuxedos\u2014coming through!", mood: "calm", cameraZoom: 1.09 }
+          { speaker: "OLD PINCH", text: "Look at those penguins. Six of them after one scrap.", mood: "action", cameraZoom: 1.03 },
+          { speaker: "PIP", text: "Wait until they all dive. Then the path is ours.", mood: "calm", cameraZoom: 1.09 }
         ]
       },
       {
@@ -2017,8 +1290,8 @@
         story: "Pip discovers a school of fish trapped in ice and shatters their prison.",
         scene: "frozen_school",
         beats: [
-          { speaker: "PIP", text: "Look, Nova\u2014a whole school is trapped inside that glacier wall!", mood: "tense", cameraZoom: 1.04 },
-          { speaker: "NOVA", text: "Build your strength and smash the frost! Together we\u2019ll set them free!", mood: "triumph", cameraZoom: 1.1 }
+          { speaker: "PIP", text: "They're still in there. That little fin just moved.", mood: "tense", cameraZoom: 1.04 },
+          { speaker: "NOVA", text: "Put your star where they can see it. I'll work on the ice.", mood: "triumph", cameraZoom: 1.1 }
         ]
       },
       {
@@ -2027,8 +1300,8 @@
         scene: "boss_orca",
         isBoss: true,
         beats: [
-          { speaker: "ORCA MATRIARCH", text: "Lord Razorfin commands these frozen waters! Turn back before you freeze!", mood: "action", cameraZoom: 1.06 },
-          { speaker: "NOVA", text: "Keep her busy, Pip\u2014once she falls, I\u2019ll ram open the southern trench!", mood: "triumph", cameraZoom: 1.12 }
+          { speaker: "ORCA MATRIARCH", text: "Every opening in this ice belongs to my family.", mood: "action", cameraZoom: 1.06 },
+          { speaker: "NOVA", text: "Just one more crack, Pip. Then we can slip south.", mood: "triumph", cameraZoom: 1.12 }
         ]
       }
     ],
@@ -2039,8 +1312,8 @@
         story: "Pip enters murky green waters poisoned by Lord Razorfin\u2019s factory ships.",
         scene: "oil_slick",
         beats: [
-          { speaker: "NARRATOR", text: "Dark oil clouds drift beneath roaring factory ships\u2014the Toxic Dumping Grounds.", mood: "mystery", cameraZoom: 1 },
-          { speaker: "OLD PINCH", text: "Ugh, what a stench! Stay sharp\u2014this sludge twists sea life into monsters!", mood: "tense", cameraZoom: 1.08 }
+          { speaker: "NARRATOR", text: "The ice gave way to a rainbow skin on the water. Nothing stirred beneath it.", mood: "mystery", cameraZoom: 1 },
+          { speaker: "OLD PINCH", text: "Keep your mouth shut through this stretch. Even the bubbles taste of oil.", mood: "tense", cameraZoom: 1.08 }
         ]
       },
       {
@@ -2048,8 +1321,8 @@
         story: "Weave through leaking toxic barrels drifting down from the factory fleet.",
         scene: "barrel_maze",
         beats: [
-          { speaker: "MARLO", text: "Leaking barrels everywhere! One wrong bump and we\u2019ll be coated in ooze!", mood: "tense", cameraZoom: 1.03 },
-          { speaker: "PIP", text: "Grab every Pearl Shield we spot and thread the needle!", mood: "action", cameraZoom: 1.1 }
+          { speaker: "MARLO", text: "That barrel is leaking. So is the one behind it.", mood: "tense", cameraZoom: 1.03 },
+          { speaker: "PIP", text: "We'll take the clear water along the wall.", mood: "action", cameraZoom: 1.1 }
         ]
       },
       {
@@ -2057,8 +1330,8 @@
         story: "Battle unnaturally large, neon-glowing mutated fish.",
         scene: "mutant_minnows",
         beats: [
-          { speaker: "PIP", text: "Whoa! Those minnows are glowing bright green\u2014and they\u2019re HUGE!", mood: "action", cameraZoom: 1.04 },
-          { speaker: "OLD PINCH", text: "Grow bigger fast, kid\u2014out-chomp the mutants before they corner us!", mood: "action", cameraZoom: 1.1 }
+          { speaker: "PIP", text: "Those minnows keep circling the same patch. Are they hurt?", mood: "action", cameraZoom: 1.04 },
+          { speaker: "OLD PINCH", text: "Give them room, little one. This water's changed them.", mood: "action", cameraZoom: 1.1 }
         ]
       },
       {
@@ -2066,8 +1339,8 @@
         story: "Pip finds Dot, a captured school-mate from the Sunlit Lagoon, locked in a cage!",
         scene: "dot_prisoner",
         beats: [
-          { speaker: "DOT", text: "PIP?! Is that really you?! I knew you escaped the net!", mood: "triumph", cameraZoom: 1.05 },
-          { speaker: "PIP", text: "Dot! Hang on\u2014I\u2019m busting you out! Tell me where the rest of our school is!", mood: "action", cameraZoom: 1.12 }
+          { speaker: "DOT", text: "Pip? I thought I'd forgotten what your star looked like.", mood: "triumph", cameraZoom: 1.05 },
+          { speaker: "PIP", text: "Dot! Keep talking. I'll follow your voice to the latch.", mood: "action", cameraZoom: 1.12 }
         ]
       },
       {
@@ -2075,8 +1348,8 @@
         story: "Outswim a roaring flood of toxic waste surging through the trench.",
         scene: "sludge_rapids",
         beats: [
-          { speaker: "DOT", text: "The factory valves just opened! A tidal wave of sludge is heading right for us!", mood: "action", cameraZoom: 1.05 },
-          { speaker: "PIP", text: "Dash at full speed\u2014ride the clean currents ahead of the flood!", mood: "action", cameraZoom: 1.12 }
+          { speaker: "DOT", text: "The current pulls hardest where the sludge turns black.", mood: "action", cameraZoom: 1.05 },
+          { speaker: "PIP", text: "Get behind me. We'll cross at the thin streak.", mood: "action", cameraZoom: 1.12 }
         ]
       },
       {
@@ -2084,8 +1357,8 @@
         story: "Pip and Marlo clear a blocked passage by chomping pollution-feeding algae.",
         scene: "cleanup_crew",
         beats: [
-          { speaker: "MARLO", text: "Look! If we eat through these glowing algae blooms, the trench gate will open!", mood: "calm", cameraZoom: 1.02 },
-          { speaker: "PIP", text: "Cleanup crew reporting for duty\u2014chomp time!", mood: "triumph", cameraZoom: 1.09 }
+          { speaker: "MARLO", text: "It's clear enough to see my tail again.", mood: "calm", cameraZoom: 1.02 },
+          { speaker: "PIP", text: "A little farther. There's a whole school waiting for clean water.", mood: "triumph", cameraZoom: 1.09 }
         ]
       },
       {
@@ -2094,8 +1367,8 @@
         scene: "boss_sludge",
         isBoss: true,
         beats: [
-          { speaker: "SLUDGE GULPER", text: "GLORRRP! Nobody leaves the dumping grounds alive!", mood: "action", cameraZoom: 1.06 },
-          { speaker: "DOT", text: "Beat this monster, Pip! Our whole school is still alive down in the Abyss!", mood: "triumph", cameraZoom: 1.12 }
+          { speaker: "SLUDGE GULPER", text: "Everything that sinks down here is mine.", mood: "action", cameraZoom: 1.06 },
+          { speaker: "DOT", text: "Even he has to breathe. Look for the gap when he rises.", mood: "triumph", cameraZoom: 1.12 }
         ]
       }
     ],
@@ -2106,8 +1379,8 @@
         story: "Pip dives past the last ray of sunlight into the crushing darkness of the Abyss.",
         scene: "dark_descent",
         beats: [
-          { speaker: "NARRATOR", text: "The final blue rays fade overhead. Down here, only the strongest survive.", mood: "mystery", cameraZoom: 1 },
-          { speaker: "PIP", text: "I\u2019m not that tiny hatchling anymore. Hold on, family\u2014I\u2019m coming!", mood: "tense", cameraZoom: 1.09 }
+          { speaker: "NARRATOR", text: "The last ribbon of daylight narrowed to a thread and slipped away.", mood: "mystery", cameraZoom: 1 },
+          { speaker: "PIP", text: "Dot, tap my fin if I get too far ahead.", mood: "tense", cameraZoom: 1.09 }
         ]
       },
       {
@@ -2115,8 +1388,8 @@
         story: "Follow gentle bioluminescent lanternfish lighting the safe path through the dark.",
         scene: "glow_trail",
         beats: [
-          { speaker: "DOT", text: "Follow the friendly lanternfish! Their glow marks the safe currents!", mood: "calm", cameraZoom: 1.02 },
-          { speaker: "NARRATOR", text: "Ribbons of neon cyan and violet shimmer through the midnight trench.", mood: "mystery", cameraZoom: 1.09 }
+          { speaker: "DOT", text: "See the little lights? We used to leave them for each other.", mood: "calm", cameraZoom: 1.02 },
+          { speaker: "NARRATOR", text: "One light became two. For the first time, the dark had a path.", mood: "mystery", cameraZoom: 1.09 }
         ]
       },
       {
@@ -2124,8 +1397,8 @@
         story: "Resist deceptive deep-sea lures that glow just like safety.",
         scene: "angler_trap",
         beats: [
-          { speaker: "OLD PINCH", text: "Don\u2019t trust every light down here! Some of those lanterns have giant teeth behind \u2019em!", mood: "tense", cameraZoom: 1.04 },
-          { speaker: "PIP", text: "Good eye, Old Pinch\u2014we\u2019ll dodge the traps and chomp our way through!", mood: "action", cameraZoom: 1.1 }
+          { speaker: "OLD PINCH", text: "That light moved against the current. Fish do that. Lanterns don't.", mood: "tense", cameraZoom: 1.04 },
+          { speaker: "PIP", text: "I can see the teeth behind it now.", mood: "action", cameraZoom: 1.1 }
         ]
       },
       {
@@ -2134,8 +1407,8 @@
         scene: "hydrothermal_vents",
         hasThermalVentsOverride: true,
         beats: [
-          { speaker: "NOVA", text: "Use the warm hydrothermal vents to launch across the deep trench!", mood: "action", cameraZoom: 1.04 },
-          { speaker: "PIP", text: "Warm bubbles at last! Let\u2019s ride these plumes straight to the cages!", mood: "triumph", cameraZoom: 1.1 }
+          { speaker: "NOVA", text: "Wait for the vent to go quiet. You'll feel it through your fins.", mood: "action", cameraZoom: 1.04 },
+          { speaker: "PIP", text: "Now. Stay close to the rock.", mood: "triumph", cameraZoom: 1.1 }
         ]
       },
       {
@@ -2143,8 +1416,8 @@
         story: "Pip finally finds the captive Sunlit Lagoon school locked inside deep-sea cages.",
         scene: "the_cages",
         beats: [
-          { speaker: "PIP", text: "THERE THEY ARE! My whole school\u2014and Marlo\u2019s family too!", mood: "triumph", cameraZoom: 1.05 },
-          { speaker: "MARLO", text: "They\u2019re okay! Now let\u2019s smash those locks before the guards spot us!", mood: "action", cameraZoom: 1.12 }
+          { speaker: "PIP", text: "That tapping. We used to do it under the coral arch.", mood: "triumph", cameraZoom: 1.05 },
+          { speaker: "MARLO", text: "Tap back, Pip. Let them know it's you.", mood: "action", cameraZoom: 1.12 }
         ]
       },
       {
@@ -2152,8 +1425,8 @@
         story: "Free the captive schools while abyssal guards sound the alarm!",
         scene: "jailbreak",
         beats: [
-          { speaker: "NARRATOR", text: "CLANG! The cage doors burst open as warning sirens echo across the Abyss!", mood: "action", cameraZoom: 1.06 },
-          { speaker: "PIP", text: "Swim for the light, everyone! I\u2019ll hold off the guards!", mood: "action", cameraZoom: 1.12 }
+          { speaker: "NARRATOR", text: "The first latch lifted. Fins appeared behind the next three doors.", mood: "action", cameraZoom: 1.06 },
+          { speaker: "PIP", text: "Follow Dot's lights. I'll stay until the last cage is empty.", mood: "action", cameraZoom: 1.12 }
         ]
       },
       {
@@ -2162,8 +1435,8 @@
         scene: "boss_squid",
         isBoss: true,
         beats: [
-          { speaker: "GIANT SQUID WARDEN", text: "MY PRISONERS! No tiny reef fish breaks out of the Abyss!", mood: "action", cameraZoom: 1.06 },
-          { speaker: "DOT", text: "Everyone\u2019s free! Now take down the Warden\u2014Lord Razorfin has the Tide Pearl in his lair!", mood: "triumph", cameraZoom: 1.12 }
+          { speaker: "GIANT SQUID WARDEN", text: "I counted every fish that came in. I will count every fish that leaves.", mood: "action", cameraZoom: 1.06 },
+          { speaker: "DOT", text: "Then count us together. Pip, the exit's behind his arms.", mood: "triumph", cameraZoom: 1.12 }
         ]
       }
     ],
@@ -2174,8 +1447,8 @@
         story: "Allies from every single map arrive together at the gates of Lord Razorfin\u2019s fortress!",
         scene: "the_gate",
         beats: [
-          { speaker: "NARRATOR", text: "At the gates of Lord Razorfin\u2019s Lair, every friend Pip helped rallies behind one banner!", mood: "triumph", cameraZoom: 1.02 },
-          { speaker: "PIP", text: "Marlo, Old Pinch, Nova, Dot, the tuna, our whole school... let\u2019s take back our ocean!", mood: "triumph", cameraZoom: 1.1 }
+          { speaker: "NARRATOR", text: "Two stone jaws framed the gate. Beyond them, a light beat like a heart.", mood: "triumph", cameraZoom: 1.02 },
+          { speaker: "PIP", text: "That's the Pearl. I can feel it from here.", mood: "triumph", cameraZoom: 1.1 }
         ]
       },
       {
@@ -2183,8 +1456,8 @@
         story: "Battle through every enemy type from across the ten seas.",
         scene: "guard_gauntlet",
         beats: [
-          { speaker: "OLD PINCH", text: "He\u2019s throwing every enforcer in the ocean at us! Show \u2019em how far you\u2019ve grown, Pip!", mood: "action", cameraZoom: 1.05 },
-          { speaker: "PIP", text: "Chain those combos\u2014nothing stops us now!", mood: "action", cameraZoom: 1.12 }
+          { speaker: "OLD PINCH", text: "Watch the guards' eyes. They all turn at the same bell.", mood: "action", cameraZoom: 1.05 },
+          { speaker: "PIP", text: "Then that's when the smallest of us goes through.", mood: "action", cameraZoom: 1.12 }
         ]
       },
       {
@@ -2192,8 +1465,8 @@
         story: "Storm Lord Razorfin\u2019s hoard of stolen treasures and reunite lost keepsakes with their owners.",
         scene: "treasure_hall",
         beats: [
-          { speaker: "MARLO", text: "Look at this vault\u2014stolen shells, corals, and pearls from every atoll!", mood: "mystery", cameraZoom: 1.03 },
-          { speaker: "PIP", text: "Take it all back! Every reef is getting its treasure returned today!", mood: "triumph", cameraZoom: 1.1 }
+          { speaker: "MARLO", text: "That's my shell! I drew the crooked line myself.", mood: "mystery", cameraZoom: 1.03 },
+          { speaker: "PIP", text: "Take it, Marlo. We'll find the owners of the others.", mood: "triumph", cameraZoom: 1.1 }
         ]
       },
       {
@@ -2201,8 +1474,8 @@
         story: "Pip beholds the radiant Tide Pearl pulsing inside a fortified vault.",
         scene: "pearl_chamber",
         beats: [
-          { speaker: "NARRATOR", text: "In the heart of the lair, the Tide Pearl glows like a captured sunrise.", mood: "mystery", cameraZoom: 1.04 },
-          { speaker: "NOVA", text: "There it is, Pip! Free the Tide Pearl and the whole ocean will heal!", mood: "triumph", cameraZoom: 1.12 }
+          { speaker: "NARRATOR", text: "Behind the vault bars, the Tide Pearl lit each face in turn.", mood: "mystery", cameraZoom: 1.04 },
+          { speaker: "NOVA", text: "The ice moved with that rhythm once. Lift it gently.", mood: "triumph", cameraZoom: 1.12 }
         ]
       },
       {
@@ -2210,8 +1483,8 @@
         story: "Slick the Otter Boss and the Gull Captain return for one last ambush to stop Pip!",
         scene: "betrayal",
         beats: [
-          { speaker: "SLICK", text: "Surprise, minnow! Did you really think we\u2019d let you stroll into the throne room?!", mood: "action", cameraZoom: 1.06 },
-          { speaker: "PIP", text: "Beat you once, I\u2019ll beat you twice! Out of my way!", mood: "action", cameraZoom: 1.12 }
+          { speaker: "SLICK", text: "Miss me? The Captain and I kept your way out nice and narrow.", mood: "action", cameraZoom: 1.06 },
+          { speaker: "PIP", text: "I remember both of you. I remember the way under, too.", mood: "action", cameraZoom: 1.12 }
         ]
       },
       {
@@ -2219,8 +1492,8 @@
         story: "The fortress floods with wild currents\u2014race to keep your allies together!",
         scene: "rising_tide",
         beats: [
-          { speaker: "OLD PINCH", text: "The lair\u2019s flooding! Keep the whole crew together and ride the rising tide!", mood: "action", cameraZoom: 1.05 },
-          { speaker: "PIP", text: "Hold on, everyone\u2014Lord Razorfin\u2019s throne room is right ahead!", mood: "action", cameraZoom: 1.12 }
+          { speaker: "OLD PINCH", text: "Water's coming in faster than these old claws can climb.", mood: "action", cameraZoom: 1.05 },
+          { speaker: "PIP", text: "Hang on to my fin. Nobody swims alone today.", mood: "action", cameraZoom: 1.12 }
         ]
       },
       {
@@ -2229,8 +1502,8 @@
         scene: "boss_razorfin",
         isBoss: true,
         beats: [
-          { speaker: "LORD RAZORFIN", text: "A puny lagoon hatchling dares challenge ME?! The Tide Pearl\u2014and the entire ocean\u2014are MINE!", mood: "action", cameraZoom: 1.06 },
-          { speaker: "PIP", text: "Not anymore, Razorfin! With all my friends behind me, I\u2019ll outgrow you and heal the sea!", mood: "triumph", cameraZoom: 1.12 }
+          { speaker: "LORD RAZORFIN", text: "A whole ocean answered when I called. What do you have, little fish?", mood: "action", cameraZoom: 1.06 },
+          { speaker: "PIP", text: "I tapped on one cage. Listen to how many tapped back.", mood: "triumph", cameraZoom: 1.12 }
         ]
       }
     ],
@@ -2241,8 +1514,8 @@
         story: "Sunlight refracts into rainbows inside the shimmering crystal caves beyond the lair.",
         scene: "pearl_legends",
         beats: [
-          { speaker: "NARRATOR", text: "A hidden rift opens behind the fortress\u2014walls of glowing turquoise crystal shimmer in the deep!", mood: "mystery", cameraZoom: 1 },
-          { speaker: "PIP", text: "Whoa! Fragments of the Tide Pearl drifted in here! Let\u2019s gather every last one!", mood: "calm", cameraZoom: 1.08 }
+          { speaker: "NARRATOR", text: "When the color returned, a new light slipped through a crack in the reef.", mood: "mystery", cameraZoom: 1 },
+          { speaker: "PIP", text: "Look, a rainbow on the sand. It goes right inside.", mood: "calm", cameraZoom: 1.08 }
         ]
       },
       {
@@ -2250,8 +1523,8 @@
         story: "Every chomp echoes through the vaulted crystal domes, drawing curious deep-reef schools.",
         scene: "glow_trail",
         beats: [
-          { speaker: "MARLO", text: "Hear that echo? Every splash rings like a chime in this grotto!", mood: "calm", cameraZoom: 1.02 },
-          { speaker: "PIP", text: "Stay nimble and ride the glowing currents!", mood: "action", cameraZoom: 1.09 }
+          { speaker: "MARLO", text: "Was that you calling me? It sounded like six of you.", mood: "calm", cameraZoom: 1.02 },
+          { speaker: "PIP", text: "Just one. Listen for the bubbles after my voice.", mood: "action", cameraZoom: 1.09 }
         ]
       },
       {
@@ -2259,8 +1532,8 @@
         story: "Zip through crystalline vortex currents surging between giant amethyst pillars.",
         scene: "reef_run",
         beats: [
-          { speaker: "OLD PINCH", text: "Careful around those quartz eddies\u2014they spin faster than a lagoon whirlpool!", mood: "tense", cameraZoom: 1.04 },
-          { speaker: "PIP", text: "Time to surf the crystal rush and grow MEGA-sized!", mood: "action", cameraZoom: 1.1 }
+          { speaker: "OLD PINCH", text: "That quartz has worn smooth. Water's been racing past it for years.", mood: "tense", cameraZoom: 1.04 },
+          { speaker: "PIP", text: "I'll follow the polished side. Meet you at the next pillar.", mood: "action", cameraZoom: 1.1 }
         ]
       },
       {
@@ -2268,8 +1541,8 @@
         story: "Dazzling prism reflections confuse patrolling predators while tiny chromis dart in formation.",
         scene: "school_race",
         beats: [
-          { speaker: "NOVA", text: "The crystal walls mirror every fin\u2014keep your eyes sharp for real predators!", mood: "mystery", cameraZoom: 1.03 },
-          { speaker: "PIP", text: "No reflection can out-chomp the real Cadet Pip!", mood: "action", cameraZoom: 1.1 }
+          { speaker: "NOVA", text: "Three schools in front of us. Only one casts a shadow.", mood: "mystery", cameraZoom: 1.03 },
+          { speaker: "PIP", text: "I've got it. Follow the fins that stir the sand.", mood: "action", cameraZoom: 1.1 }
         ]
       },
       {
@@ -2278,8 +1551,8 @@
         scene: "hydrothermal_vents",
         hasThermalVentsOverride: true,
         beats: [
-          { speaker: "DOT", text: "Look at the pearls lining these geodes! Watch out for electric rays guarding them!", mood: "tense", cameraZoom: 1.04 },
-          { speaker: "PIP", text: "Shield up, dash fast, and scoop the treasure!", mood: "triumph", cameraZoom: 1.1 }
+          { speaker: "DOT", text: "Those little pearl lights are real. The ones behind them have tails.", mood: "tense", cameraZoom: 1.04 },
+          { speaker: "PIP", text: "Let the rays pass first. The pearls can wait.", mood: "triumph", cameraZoom: 1.1 }
         ]
       },
       {
@@ -2287,8 +1560,8 @@
         story: "Ancient crystal pillars tremble as the rift\u2019s guardian awakens beneath the vault.",
         scene: "rising_tide",
         beats: [
-          { speaker: "ORACLE", text: "Only a true champion of the reef can calm the Crystal Leviathan ahead.", mood: "mystery", cameraZoom: 1.05 },
-          { speaker: "PIP", text: "We didn\u2019t swim this far to turn back\u2014bring on the guardian!", mood: "action", cameraZoom: 1.12 }
+          { speaker: "ORACLE", text: "Listen to the falling shards. Something below is answering them.", mood: "mystery", cameraZoom: 1.05 },
+          { speaker: "PIP", text: "Then we should find out what we woke.", mood: "action", cameraZoom: 1.12 }
         ]
       },
       {
@@ -2297,8 +1570,8 @@
         scene: "boss_orca",
         isBoss: true,
         beats: [
-          { speaker: "CRYSTAL LEVIATHAN", text: "WHO DARES DISTURB THE PRISM RIFT?! PROVE YOUR STRENGTH, LITTLE FISH!", mood: "action", cameraZoom: 1.06 },
-          { speaker: "PIP", text: "We\u2019re here to heal the sea! Grab the stun orbs and show it our chomp!", mood: "triumph", cameraZoom: 1.12 }
+          { speaker: "CRYSTAL LEVIATHAN", text: "These shards have held the rift together longer than your reef has stood.", mood: "action", cameraZoom: 1.06 },
+          { speaker: "PIP", text: "Tell me where the missing piece goes. I'll carry it.", mood: "triumph", cameraZoom: 1.12 }
         ]
       }
     ],
@@ -2309,8 +1582,8 @@
         story: "Golden sandstone arches rise from azure waters at the entrance to the legendary Sunken Citadel.",
         scene: "the_gate",
         beats: [
-          { speaker: "ORACLE", text: "Welcome, Cadet Pip, to the Sunken Citadel\u2014heart of the ancient Golden Current.", mood: "triumph", cameraZoom: 1 },
-          { speaker: "PIP", text: "This place is incredible! Let\u2019s awaken the tide-engines and restore the whole ocean!", mood: "triumph", cameraZoom: 1.09 }
+          { speaker: "ORACLE", text: "When light reaches the last arch, the city wakes.", mood: "triumph", cameraZoom: 1 },
+          { speaker: "PIP", text: "It's reached the sand. Come see, everyone.", mood: "triumph", cameraZoom: 1.09 }
         ]
       },
       {
@@ -2318,8 +1591,8 @@
         story: "Swift reef champions gather in the sunlit arena for a high-speed frenzy trial.",
         scene: "guard_gauntlet",
         beats: [
-          { speaker: "TUNA CAPTAIN", text: "Welcome to the Tidal Colosseum! Show these ancient waters your fastest dash!", mood: "action", cameraZoom: 1.04 },
-          { speaker: "PIP", text: "Chain those combos\u2014let\u2019s put on a show!", mood: "triumph", cameraZoom: 1.1 }
+          { speaker: "TUNA CAPTAIN", text: "You still remember how to take the last place in line?", mood: "action", cameraZoom: 1.04 },
+          { speaker: "PIP", text: "I remember. This time I'll lead the turn.", mood: "triumph", cameraZoom: 1.1 }
         ]
       },
       {
@@ -2327,8 +1600,8 @@
         story: "Weave past brass tide-wheels and mechanical submarines patrolling the golden channels.",
         scene: "engine_room",
         beats: [
-          { speaker: "OLD PINCH", text: "Ancient clockwork pumps and clockwork subs! Keep your shield handy, kid!", mood: "tense", cameraZoom: 1.04 },
-          { speaker: "PIP", text: "Nothing stops us\u2014time to chomp through the gears!", mood: "action", cameraZoom: 1.1 }
+          { speaker: "OLD PINCH", text: "There's a tooth missing from that brass wheel. Hear the pause?", mood: "tense", cameraZoom: 1.04 },
+          { speaker: "PIP", text: "That's our opening. Through on the quiet beat.", mood: "action", cameraZoom: 1.1 }
         ]
       },
       {
@@ -2337,8 +1610,8 @@
         scene: "storm_surge",
         allowBreachOverride: true,
         beats: [
-          { speaker: "NOVA", text: "Sky-breach over the temple arches to grab the golden pearl arcs above!", mood: "calm", cameraZoom: 1.03 },
-          { speaker: "PIP", text: "Up, up, and splash\u2014watch this aerial flip!", mood: "triumph", cameraZoom: 1.1 }
+          { speaker: "NOVA", text: "From the surface you'll see which pillar catches the light.", mood: "calm", cameraZoom: 1.03 },
+          { speaker: "PIP", text: "Wait for my splash. I'll show you the channel.", mood: "triumph", cameraZoom: 1.1 }
         ]
       },
       {
@@ -2346,8 +1619,8 @@
         story: "Place the restored Tide Pearl onto the sunlit altar as the citadel begins to glow.",
         scene: "pearl_chamber",
         beats: [
-          { speaker: "ORACLE", text: "The Tide Pearl sings again! Defend the Sanctum while the Golden Current charges!", mood: "triumph", cameraZoom: 1.05 },
-          { speaker: "MARLO", text: "The whole ocean is lighting up\u2014we\u2019re almost there, Pip!", mood: "triumph", cameraZoom: 1.12 }
+          { speaker: "ORACLE", text: "Set the Pearl into the hollow. The stone remembers its shape.", mood: "triumph", cameraZoom: 1.05 },
+          { speaker: "MARLO", text: "Pip, look down. The light's running between the tiles.", mood: "triumph", cameraZoom: 1.12 }
         ]
       },
       {
@@ -2356,8 +1629,8 @@
         scene: "rising_tide",
         hasThermalVentsOverride: true,
         beats: [
-          { speaker: "DOT", text: "The Golden Current is waking the Emperor Kraken at the top of the spire!", mood: "action", cameraZoom: 1.06 },
-          { speaker: "PIP", text: "One last climb\u2014let\u2019s earn the Crown of the Ancient Sea!", mood: "action", cameraZoom: 1.12 }
+          { speaker: "DOT", text: "Each vent carries you a little higher. Don't fight the turn.", mood: "action", cameraZoom: 1.06 },
+          { speaker: "PIP", text: "I can see the throne now. One more lift.", mood: "action", cameraZoom: 1.12 }
         ]
       },
       {
@@ -2366,8 +1639,8 @@
         scene: "boss_squid",
         isBoss: true,
         beats: [
-          { speaker: "EMPEROR KRAKEN", text: "AT LAST, A WORTHY CHAMPION! FACE THE MIGHT OF THE SUNKEN CITADEL!", mood: "action", cameraZoom: 1.06 },
-          { speaker: "PIP", text: "For the Sunlit Lagoon and every reef in the sea\u2014LET\u2019S CHOMP!", mood: "triumph", cameraZoom: 1.14 }
+          { speaker: "EMPEROR KRAKEN", text: "The tide has carried many champions here. What will you carry home?", mood: "action", cameraZoom: 1.06 },
+          { speaker: "PIP", text: "A story for the little fish under the arch. And everyone who helped me get back.", mood: "triumph", cameraZoom: 1.14 }
         ]
       }
     ]
@@ -2706,8 +1979,7 @@
   var SKY_TOP_Y = -340;
   var SEABED_MARGIN = 90;
   var MAX_LIVES = 3;
-  var PLAYER_BASE_OPAQUE_H = 228;
-  var PLAYER_MEGAJAW_SCALE_RATIO = 228 / 321;
+  var PLAYER_BASE_OPAQUE_H = 312;
   var PLAYER_BASE_SPEED = 435;
   var PLAYER_DASH_SPEED = 870;
   var PLAYER_DASH_DURATION = 0.26;
@@ -2718,7 +1990,7 @@
     { minCombo: 2, multiplier: 2, label: "x2 CHOMP!", color: "#6BFF8A", hex: 7077770 },
     { minCombo: 4, multiplier: 3, label: "x3 SUPER CHOMP!", color: "#4EE1FF", hex: 5169663 },
     { minCombo: 6, multiplier: 4, label: "x4 FRENZY!", color: "#FF9E3D", hex: 16752189 },
-    { minCombo: 9, multiplier: 5, label: "x5 MEGA CHOMP!", color: "#FF5CB8", hex: 16735416 }
+    { minCombo: 15, multiplier: 5, label: "x5 MEGA CHOMP!", color: "#FF5CB8", hex: 16735416 }
   ];
   function getComboTier(combo) {
     let result = COMBO_TIERS[0];
@@ -2734,7 +2006,7 @@
       tier: 0,
       name: "SMALL",
       threshold: 0,
-      targetHeightPx: 56,
+      targetHeightPx: 52,
       speedMultiplier: 1,
       color: "#4EE1FF"
     },
@@ -2742,7 +2014,7 @@
       tier: 1,
       name: "MEDIUM",
       threshold: 85,
-      targetHeightPx: 86,
+      targetHeightPx: 80,
       speedMultiplier: 1.04,
       color: "#FFE047"
     },
@@ -2750,7 +2022,7 @@
       tier: 2,
       name: "LARGE",
       threshold: 220,
-      targetHeightPx: 122,
+      targetHeightPx: 114,
       speedMultiplier: 1.08,
       color: "#FF9838"
     },
@@ -2758,7 +2030,7 @@
       tier: 3,
       name: "MEGA",
       threshold: 420,
-      targetHeightPx: 166,
+      targetHeightPx: 154,
       speedMultiplier: 1.12,
       color: "#FF4B7D"
     }
@@ -2807,7 +2079,7 @@
       score: 15,
       growth: 5,
       targetHeightPx: 28,
-      opaqueHeightPx: 205,
+      opaqueHeightPx: 224,
       opaqueWidthPx: 241,
       speedMin: 95,
       speedMax: 160,
@@ -2847,8 +2119,8 @@
       score: 30,
       growth: 9,
       targetHeightPx: 66,
-      opaqueHeightPx: 203,
-      opaqueWidthPx: 274,
+      opaqueHeightPx: 274,
+      opaqueWidthPx: 320,
       speedMin: 105,
       speedMax: 170,
       chaseSpeed: 0,
@@ -2927,8 +2199,8 @@
       score: 55,
       growth: 13,
       targetHeightPx: 102,
-      opaqueHeightPx: 200,
-      opaqueWidthPx: 264,
+      opaqueHeightPx: 279,
+      opaqueWidthPx: 320,
       speedMin: 115,
       speedMax: 180,
       chaseSpeed: 0,
@@ -3020,16 +2292,15 @@
       label: "Chevron Barracuda",
       bio: "Fast silver atoll hunter that patrols reef channels in swift bursts.",
       iconFile: "assets/sprites/barracuda.png",
-      textureKey: "barracuda_swim",
-      animKey: "barracuda-swim",
+      textureKey: "barracuda",
       tier: 2,
       predator: true,
       statusEffect: "none",
       score: 95,
       growth: 18,
       targetHeightPx: 108,
-      opaqueHeightPx: 194,
-      opaqueWidthPx: 473,
+      opaqueHeightPx: 174,
+      opaqueWidthPx: 740,
       speedMin: 165,
       speedMax: 225,
       chaseSpeed: 285,
@@ -3061,8 +2332,7 @@
       label: "Blacktip Reef Shark",
       bio: "Apex predator of the Maldivian lagoons. Reach MEGA size to chomp it!",
       iconFile: "assets/sprites/shark.png",
-      textureKey: "shark_swim",
-      animKey: "shark-swim",
+      textureKey: "shark",
       tier: 3,
       predator: true,
       statusEffect: "none",
@@ -3154,8 +2424,8 @@
     fish_moray: {
       textureKey: "fish_moray",
       iconFile: "assets/sprites/fish_moray.png",
-      opaqueWidthPx: 384,
-      opaqueHeightPx: 196
+      opaqueWidthPx: 430,
+      opaqueHeightPx: 113
     },
     fish_sunfish: {
       textureKey: "fish_sunfish",
@@ -3207,8 +2477,8 @@
     megajaw: {
       frame: 2,
       label: "MEGA JAW",
-      color: "#FF7096",
-      hex: 16740502,
+      color: "#FFD268",
+      hex: 16765544,
       duration: 4
     },
     starfish: {
@@ -3783,6 +3053,1059 @@
     subSpeed: 145,
     depthChargeFuse: 3.1,
     depthChargeBlastRadius: 140
+  };
+
+  // src/reefCompanion.ts
+  var cast = {
+    marlo: { name: "Marlo", height: 47, help: "Follow my current for a quicker dash." },
+    pinch: { name: "Old Pinch", height: 39, help: "Stay near my shell. I can block a hit." },
+    nova: { name: "Nova", height: 50, help: "I'll scatter predators with my tusk." },
+    dot: { name: "Dot", height: 37, help: "My lights will draw pearls closer." }
+  };
+  var missions = [
+    ["marlo", "escort", [8, 11, 13, 15]],
+    ["marlo", "help", [9, 10, 12, 14, 19, 20, 26, 31, 46, 55, 61, 66, 72, 82]],
+    ["pinch", "escort", [17, 27, 33, 69, 73]],
+    ["pinch", "help", [16, 18, 21, 23, 25, 28, 30, 32, 34, 35, 47, 50, 52, 59, 65, 80]],
+    ["nova", "help", [44, 45, 48, 49, 60, 64, 67, 70, 74, 81]],
+    ["dot", "escort", [54, 57, 62]],
+    ["dot", "help", [56, 58, 63, 75, 83, 84]]
+  ];
+  var ReefCompanion = class _ReefCompanion {
+    constructor(scene, who, role, x, y) {
+      this.who = who;
+      this.role = role;
+      const model = cast[who];
+      this.name = model.name;
+      this.instruction = role === "escort" ? "Stay close to guard " + model.name + "." : model.help;
+      this.sprite = scene.add.image(x - 46, y + 14, "ally-" + who).setDepth(120);
+      this.sprite.setScale(model.height / this.sprite.height);
+      this.label = scene.add.text(0, 0, "", {
+        fontFamily: "VarelaRound, sans-serif",
+        fontSize: "13px",
+        color: "#fff6dd",
+        backgroundColor: "#3c2d26",
+        padding: { x: 5, y: 2 }
+      }).setOrigin(0.5, 1).setResolution(2).setDepth(121);
+      this.caption();
+      this.follow(0, x, y, true);
+    }
+    static forLevel(scene, id, x, y) {
+      const mission = missions.find(([, , ids]) => ids.includes(id));
+      return mission ? new _ReefCompanion(scene, mission[0], mission[1], x, y) : null;
+    }
+    sprite;
+    label;
+    name;
+    instruction;
+    hearts = 3;
+    cooldown = 0;
+    exposure = 0;
+    follow(dt, x, y, right) {
+      this.cooldown = Math.max(0, this.cooldown - dt);
+      const tx = import_phaser2.default.Math.Clamp(x + (right ? -54 : 54), 26, WORLD_WIDTH - 26);
+      const ty = import_phaser2.default.Math.Clamp(y + 17, WATER_SURFACE_Y + 34, WORLD_HEIGHT - SEABED_MARGIN);
+      const dx = tx - this.sprite.x, dy = ty - this.sprite.y;
+      const distance = Math.hypot(dx, dy);
+      const fraction = Math.min(1 - Math.exp(-4.2 * dt), 460 * dt / Math.max(1, distance));
+      this.sprite.x += dx * fraction;
+      this.sprite.y += dy * fraction;
+      if (Math.abs(dx) > 8) this.sprite.setFlipX(dx < 0);
+      this.sprite.setAngle(import_phaser2.default.Math.Clamp(dy * (this.sprite.flipX ? -0.14 : 0.14), -14, 14));
+      this.label.setPosition(this.sprite.x, this.sprite.y - this.sprite.displayHeight * 0.52 - 3);
+    }
+    guard(dt, threatened, protectedByPip) {
+      const warning = threatened && !protectedByPip && this.cooldown === 0;
+      if (warning !== this.exposure > 0) this.caption(warning);
+      this.exposure = warning ? this.exposure + dt : 0;
+      if (this.exposure >= 0.65) {
+        this.hearts--;
+        this.exposure = 0;
+        this.cooldown = 3;
+        this.caption();
+      }
+    }
+    caption(warning = false) {
+      this.label.setText(this.role === "help" ? this.name : (warning ? "Guard " : "") + this.name + " " + "\u2665".repeat(this.hearts));
+      this.label.setColor(warning ? "#ffae82" : "#fff6dd");
+    }
+    destroy() {
+      this.sprite.destroy();
+      this.label.destroy();
+    }
+  };
+
+  // src/swimClips.json
+  var swimClips_default = {
+    angelfish: {
+      width: 192,
+      height: 144,
+      scale: 2.40451
+    },
+    barracuda: {
+      width: 448,
+      height: 192,
+      scale: 1.71296
+    },
+    butterflyfish: {
+      width: 192,
+      height: 144,
+      scale: 1.85764
+    },
+    clownfish: {
+      width: 192,
+      height: 144,
+      scale: 2.36111
+    },
+    electric_ray: {
+      width: 192,
+      height: 144,
+      scale: 1.8125
+    },
+    fish_bannerfish: {
+      width: 192,
+      height: 144,
+      scale: 2.91667
+    },
+    fish_boxfish: {
+      width: 192,
+      height: 144,
+      scale: 2.19618
+    },
+    fish_chromis: {
+      width: 192,
+      height: 144,
+      scale: 2.38715
+    },
+    fish_coelacanth: {
+      width: 192,
+      height: 144,
+      scale: 2.15909
+    },
+    fish_dartfish: {
+      width: 192,
+      height: 144,
+      scale: 2.12674
+    },
+    fish_grouper: {
+      width: 192,
+      height: 144,
+      scale: 2.34375
+    },
+    fish_hammerhead: {
+      width: 192,
+      height: 144,
+      scale: 2.82955
+    },
+    fish_mandarinfish: {
+      width: 192,
+      height: 144,
+      scale: 2.15909
+    },
+    fish_manta: {
+      width: 192,
+      height: 144,
+      scale: 2.32639
+    },
+    fish_marlin: {
+      width: 192,
+      height: 144,
+      scale: 2.69886
+    },
+    fish_moorish_idol: {
+      width: 192,
+      height: 144,
+      scale: 2.66493
+    },
+    fish_moray: {
+      width: 192,
+      height: 144,
+      scale: 2.44318
+    },
+    fish_nautilus: {
+      width: 192,
+      height: 144,
+      scale: 2.47396
+    },
+    fish_parrotfish: {
+      width: 192,
+      height: 144,
+      scale: 2.30903
+    },
+    fish_sunfish: {
+      width: 192,
+      height: 144,
+      scale: 3.29861
+    },
+    fish_triggerfish: {
+      width: 192,
+      height: 144,
+      scale: 2.37847
+    },
+    fish_whale_shark: {
+      width: 192,
+      height: 144,
+      scale: 2.70455
+    },
+    fish_wrasse: {
+      width: 192,
+      height: 144,
+      scale: 2.15909
+    },
+    lanternfish: {
+      width: 192,
+      height: 144,
+      scale: 1.46701
+    },
+    lionfish: {
+      width: 192,
+      height: 144,
+      scale: 1.98785
+    },
+    mermaid_majestic: {
+      width: 384,
+      height: 176,
+      scale: 1.36957
+    },
+    minnow: {
+      width: 192,
+      height: 144,
+      scale: 1.92708
+    },
+    octopus: {
+      width: 192,
+      height: 144,
+      scale: 1.80114
+    },
+    powder_tang: {
+      width: 192,
+      height: 144,
+      scale: 1.62326
+    },
+    pufferfish: {
+      width: 192,
+      height: 144,
+      scale: 1.85764
+    },
+    seahorse: {
+      width: 192,
+      height: 144,
+      scale: 2.13542
+    },
+    shark: {
+      width: 192,
+      height: 144,
+      scale: 2.86364
+    },
+    swordfish: {
+      width: 192,
+      height: 144,
+      scale: 2.15909
+    }
+  };
+
+  // src/scenes/ReefScene.ts
+  var import_phaser9 = __toESM(require_phaser());
+
+  // src/audio.ts
+  var import_phaser3 = __toESM(require_phaser());
+  var BIOME_AUDIO_PROFILES = {
+    // 0: Bonus Atoll (bright festive)
+    0: {
+      filterType: "lowpass",
+      filterFreq: 300,
+      filterQ: 1.2,
+      ambientGain: 0.048,
+      bgmRate: 1.06,
+      bgmDetune: 80,
+      chimeScaleCents: [0, 200, 400, 700, 900, 1200, 1400],
+      cueKind: "marimba",
+      cueIntervalMs: 1450,
+      cueNotes: [523.25, 659.25, 783.99, 1046.5]
+    },
+    // 1: Sunlit Lagoon (warm cheerful reef)
+    1: {
+      filterType: "lowpass",
+      filterFreq: 240,
+      filterQ: 1.3,
+      ambientGain: 0.052,
+      bgmRate: 1,
+      bgmDetune: 0,
+      chimeScaleCents: [0, 200, 400, 700, 900, 1200],
+      cueKind: "marimba",
+      cueIntervalMs: 1750,
+      cueNotes: [392, 440, 523.25, 587.33, 659.25]
+    },
+    // 2: Seagrass Meadows (breezy pastoral)
+    2: {
+      filterType: "bandpass",
+      filterFreq: 280,
+      filterQ: 1.8,
+      ambientGain: 0.056,
+      bgmRate: 0.98,
+      bgmDetune: -40,
+      chimeScaleCents: [0, 200, 500, 700, 900, 1200],
+      cueKind: "kelp",
+      cueIntervalMs: 1900,
+      cueNotes: [329.63, 392, 440, 523.25]
+    },
+    // 3: Coral Reef (vibrant Lydian tropical)
+    3: {
+      filterType: "lowpass",
+      filterFreq: 265,
+      filterQ: 1.5,
+      ambientGain: 0.054,
+      bgmRate: 1.03,
+      bgmDetune: 50,
+      chimeScaleCents: [0, 200, 400, 600, 700, 900, 1100, 1200],
+      cueKind: "marimba",
+      cueIntervalMs: 1650,
+      cueNotes: [440, 493.88, 554.37, 659.25, 739.99]
+    },
+    // 4: Kelp Forest (swaying Dorian mystery)
+    4: {
+      filterType: "bandpass",
+      filterFreq: 220,
+      filterQ: 2.2,
+      ambientGain: 0.06,
+      bgmRate: 0.95,
+      bgmDetune: -90,
+      chimeScaleCents: [0, 200, 300, 500, 700, 900, 1e3, 1200],
+      cueKind: "kelp",
+      cueIntervalMs: 1850,
+      cueNotes: [293.66, 349.23, 392, 440, 523.25]
+    },
+    // 5: Sunken Shipwreck (hollow wooden/metallic sonar)
+    5: {
+      filterType: "bandpass",
+      filterFreq: 190,
+      filterQ: 2.8,
+      ambientGain: 0.064,
+      bgmRate: 0.93,
+      bgmDetune: -130,
+      chimeScaleCents: [0, 100, 300, 500, 700, 800, 1e3, 1200],
+      cueKind: "sonar",
+      cueIntervalMs: 2100,
+      cueNotes: [311.13, 392, 466.16, 622.25]
+    },
+    // 6: Open Ocean (deep blue whale swells)
+    6: {
+      filterType: "lowpass",
+      filterFreq: 175,
+      filterQ: 1.6,
+      ambientGain: 0.068,
+      bgmRate: 1.02,
+      bgmDetune: -30,
+      chimeScaleCents: [0, 200, 400, 700, 900, 1100, 1200],
+      cueKind: "whale",
+      cueIntervalMs: 2400,
+      cueNotes: [196, 246.94, 293.66, 329.63]
+    },
+    // 7: Frozen Waters (icy high crystalline sparkle)
+    7: {
+      filterType: "bandpass",
+      filterFreq: 420,
+      filterQ: 2.4,
+      ambientGain: 0.048,
+      bgmRate: 0.97,
+      bgmDetune: 110,
+      chimeScaleCents: [0, 200, 400, 600, 900, 1100, 1200],
+      cueKind: "crystal",
+      cueIntervalMs: 1600,
+      cueNotes: [880, 1046.5, 1174.66, 1318.51, 1567.98]
+    },
+    // 8: Toxic Dumping Grounds (murky bubbling hazard)
+    8: {
+      filterType: "bandpass",
+      filterFreq: 160,
+      filterQ: 3.2,
+      ambientGain: 0.066,
+      bgmRate: 0.94,
+      bgmDetune: -180,
+      chimeScaleCents: [0, 100, 400, 600, 700, 1e3, 1200],
+      cueKind: "toxic",
+      cueIntervalMs: 1650,
+      cueNotes: [185, 220, 261.63, 277.18]
+    },
+    // 9: The Abyss (deep sub-bass sonar & pressure)
+    9: {
+      filterType: "lowpass",
+      filterFreq: 120,
+      filterQ: 2.4,
+      ambientGain: 0.075,
+      bgmRate: 0.89,
+      bgmDetune: -240,
+      chimeScaleCents: [0, 100, 300, 600, 700, 800, 1200],
+      cueKind: "abyss",
+      cueIntervalMs: 2300,
+      cueNotes: [130.81, 164.81, 196, 246.94]
+    },
+    // 10: Lord Razorfin's Lair (volcanic intense minor)
+    10: {
+      filterType: "lowpass",
+      filterFreq: 145,
+      filterQ: 2.6,
+      ambientGain: 0.072,
+      bgmRate: 1.07,
+      bgmDetune: -150,
+      chimeScaleCents: [0, 100, 400, 500, 700, 800, 1100, 1200],
+      cueKind: "abyss",
+      cueIntervalMs: 1700,
+      cueNotes: [146.83, 174.61, 220, 261.63]
+    },
+    // 11: Crystal Caverns (luminous prism chime echo)
+    11: {
+      filterType: "bandpass",
+      filterFreq: 520,
+      filterQ: 2.6,
+      ambientGain: 0.05,
+      bgmRate: 1.01,
+      bgmDetune: 140,
+      chimeScaleCents: [0, 200, 400, 700, 900, 1200, 1400],
+      cueKind: "crystal",
+      cueIntervalMs: 1500,
+      cueNotes: [783.99, 987.77, 1174.66, 1479.98]
+    },
+    // 12: Sunken Citadel (majestic ancient bells)
+    12: {
+      filterType: "lowpass",
+      filterFreq: 210,
+      filterQ: 1.9,
+      ambientGain: 0.06,
+      bgmRate: 1.04,
+      bgmDetune: 60,
+      chimeScaleCents: [0, 200, 400, 700, 900, 1100, 1200],
+      cueKind: "citadel",
+      cueIntervalMs: 1950,
+      cueNotes: [523.25, 659.25, 783.99, 987.77, 1046.5]
+    }
+  };
+  var AudioManager = class {
+    scene;
+    bgm = null;
+    muted = false;
+    unlocked = false;
+    // Procedural WebAudio underwater ambience (biome-reactive filter + ambient cues)
+    ambientGain = null;
+    ambientFilter = null;
+    ambientSource = null;
+    ambientBubbleTimer = null;
+    activeProfile = BIOME_AUDIO_PROFILES[1];
+    activeMode = "campaign";
+    activeWave = 1;
+    constructor(scene, initialMuted = false) {
+      this.scene = scene;
+      this.muted = initialMuted;
+      this.scene.sound.mute = this.muted;
+    }
+    isMuted() {
+      return this.muted;
+    }
+    getAudioContext() {
+      const soundMgr = this.scene.sound;
+      return soundMgr?.context ?? null;
+    }
+    setBiomeSoundscape(mapId, mode = "campaign", endlessWave = 1) {
+      this.activeProfile = BIOME_AUDIO_PROFILES[mapId] ?? BIOME_AUDIO_PROFILES[1];
+      this.activeMode = mode;
+      this.activeWave = endlessWave;
+      const ctx = this.getAudioContext();
+      if (ctx && this.ambientFilter && this.ambientGain) {
+        try {
+          const now = ctx.currentTime;
+          this.ambientFilter.type = this.activeProfile.filterType;
+          this.ambientFilter.frequency.setTargetAtTime(this.activeProfile.filterFreq, now, 0.35);
+          this.ambientFilter.Q.setTargetAtTime(this.activeProfile.filterQ, now, 0.35);
+          this.ambientGain.gain.setTargetAtTime(
+            this.muted ? 0 : this.activeProfile.ambientGain,
+            now,
+            0.35
+          );
+        } catch {
+        }
+      }
+      if (this.bgm) {
+        const rateBoost = mode === "endless" ? Math.min(0.14, (endlessWave - 1) * 0.014) : mode === "daily" ? 0.04 : 0;
+        const webSound = this.bgm;
+        if (typeof webSound.setRate === "function") {
+          webSound.setRate(import_phaser3.default.Math.Clamp(this.activeProfile.bgmRate + rateBoost, 0.85, 1.22));
+        }
+        if (typeof webSound.setDetune === "function") {
+          webSound.setDetune(this.activeProfile.bgmDetune);
+        }
+      }
+      this.restartAmbientCueTimer();
+    }
+    unlockAndStartMusic() {
+      this.unlocked = true;
+      const ctx = this.getAudioContext();
+      if (ctx && ctx.state === "suspended") {
+        ctx.resume().catch(() => {
+        });
+      }
+      this.scene.sound.mute = this.muted;
+      if (!this.bgm && this.scene.cache.audio.exists("bgm_reef")) {
+        this.bgm = this.scene.sound.add("bgm_reef", {
+          loop: true,
+          volume: 0.3
+        });
+      }
+      if (this.bgm && !this.bgm.isPlaying) {
+        try {
+          this.bgm.play();
+        } catch {
+        }
+      }
+      this.ensureUnderwaterAmbience();
+      this.setBiomeSoundscape(1, this.activeMode, this.activeWave);
+    }
+    ensureUnderwaterAmbience() {
+      const ctx = this.getAudioContext();
+      if (!ctx || this.ambientSource) return;
+      try {
+        const sampleRate = ctx.sampleRate;
+        const len = sampleRate * 2;
+        const buf = ctx.createBuffer(1, len, sampleRate);
+        const data = buf.getChannelData(0);
+        let lastOut = 0;
+        for (let i = 0; i < len; i++) {
+          const white = Math.random() * 2 - 1;
+          lastOut = (lastOut + 0.02 * white) / 1.02;
+          data[i] = lastOut * 2.4;
+        }
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        src.loop = true;
+        const filter = ctx.createBiquadFilter();
+        filter.type = this.activeProfile.filterType;
+        filter.frequency.value = this.activeProfile.filterFreq;
+        filter.Q.value = this.activeProfile.filterQ;
+        const gain = ctx.createGain();
+        gain.gain.value = this.muted ? 0 : this.activeProfile.ambientGain;
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(ctx.destination);
+        src.start();
+        this.ambientSource = src;
+        this.ambientFilter = filter;
+        this.ambientGain = gain;
+        this.restartAmbientCueTimer();
+      } catch {
+      }
+    }
+    restartAmbientCueTimer() {
+      if (this.ambientBubbleTimer !== null) {
+        window.clearInterval(this.ambientBubbleTimer);
+        this.ambientBubbleTimer = null;
+      }
+      if (!this.ambientSource) return;
+      const intervalMs = this.activeMode === "endless" ? Math.max(1150, this.activeProfile.cueIntervalMs - (this.activeWave - 1) * 55) : this.activeProfile.cueIntervalMs;
+      this.ambientBubbleTimer = window.setInterval(() => {
+        if (this.muted || !this.unlocked) return;
+        const roll = Math.random();
+        if (roll < 0.36) {
+          this.playBubblePop(0.028);
+        } else if (roll < 0.78) {
+          this.playBiomeAmbientCue();
+        }
+      }, intervalMs);
+    }
+    playBiomeAmbientCue() {
+      const ctx = this.getAudioContext();
+      if (!ctx) return;
+      const p = this.activeProfile;
+      const note = p.cueNotes[Math.floor(Math.random() * p.cueNotes.length)] ?? 440;
+      try {
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        if (p.cueKind === "marimba") {
+          osc.type = "triangle";
+          osc.frequency.setValueAtTime(note, now);
+          gain.gain.setValueAtTime(1e-3, now);
+          gain.gain.exponentialRampToValueAtTime(0.03, now + 0.015);
+          gain.gain.exponentialRampToValueAtTime(8e-4, now + 0.28);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.3);
+        } else if (p.cueKind === "kelp") {
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(note, now);
+          osc.frequency.linearRampToValueAtTime(note * 1.04, now + 0.45);
+          gain.gain.setValueAtTime(1e-3, now);
+          gain.gain.exponentialRampToValueAtTime(0.024, now + 0.14);
+          gain.gain.exponentialRampToValueAtTime(8e-4, now + 0.55);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.58);
+        } else if (p.cueKind === "sonar") {
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(note * 1.5, now);
+          gain.gain.setValueAtTime(1e-3, now);
+          gain.gain.exponentialRampToValueAtTime(0.028, now + 0.02);
+          gain.gain.exponentialRampToValueAtTime(6e-4, now + 0.72);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.75);
+        } else if (p.cueKind === "whale") {
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(note, now);
+          osc.frequency.exponentialRampToValueAtTime(note * 1.32, now + 0.42);
+          osc.frequency.exponentialRampToValueAtTime(note * 0.88, now + 0.95);
+          gain.gain.setValueAtTime(1e-3, now);
+          gain.gain.exponentialRampToValueAtTime(0.026, now + 0.25);
+          gain.gain.exponentialRampToValueAtTime(6e-4, now + 0.98);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + 1);
+        } else if (p.cueKind === "crystal") {
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(note, now);
+          gain.gain.setValueAtTime(1e-3, now);
+          gain.gain.exponentialRampToValueAtTime(0.022, now + 0.012);
+          gain.gain.exponentialRampToValueAtTime(6e-4, now + 0.52);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.54);
+        } else if (p.cueKind === "toxic") {
+          osc.type = "sawtooth";
+          const lp = ctx.createBiquadFilter();
+          lp.type = "lowpass";
+          lp.frequency.setValueAtTime(420, now);
+          osc.frequency.setValueAtTime(note, now);
+          osc.frequency.exponentialRampToValueAtTime(note * 1.65, now + 0.14);
+          gain.gain.setValueAtTime(1e-3, now);
+          gain.gain.exponentialRampToValueAtTime(0.022, now + 0.03);
+          gain.gain.exponentialRampToValueAtTime(8e-4, now + 0.2);
+          osc.connect(lp);
+          lp.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.22);
+        } else if (p.cueKind === "abyss") {
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(note, now);
+          osc.frequency.exponentialRampToValueAtTime(note * 0.78, now + 0.85);
+          gain.gain.setValueAtTime(1e-3, now);
+          gain.gain.exponentialRampToValueAtTime(0.036, now + 0.18);
+          gain.gain.exponentialRampToValueAtTime(6e-4, now + 0.92);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.95);
+        } else {
+          osc.type = "triangle";
+          osc.frequency.setValueAtTime(note, now);
+          gain.gain.setValueAtTime(1e-3, now);
+          gain.gain.exponentialRampToValueAtTime(0.028, now + 0.025);
+          gain.gain.exponentialRampToValueAtTime(6e-4, now + 0.68);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.7);
+        }
+      } catch {
+      }
+    }
+    playWaveStart(wave) {
+      if (this.muted || !this.unlocked) return;
+      const ctx = this.getAudioContext();
+      if (!ctx) {
+        this.playGrow();
+        return;
+      }
+      try {
+        const now = ctx.currentTime;
+        const base = 392 + Math.min(wave, 12) * 18;
+        const freqs = [base, base * 1.25, base * 1.5, base * 2];
+        freqs.forEach((f, idx) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = idx === freqs.length - 1 ? "triangle" : "sine";
+          const t0 = now + idx * 0.065;
+          osc.frequency.setValueAtTime(f, t0);
+          gain.gain.setValueAtTime(1e-3, t0);
+          gain.gain.exponentialRampToValueAtTime(0.085, t0 + 0.02);
+          gain.gain.exponentialRampToValueAtTime(8e-4, t0 + 0.34);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(t0);
+          osc.stop(t0 + 0.36);
+        });
+      } catch {
+      }
+    }
+    playDailyStart() {
+      if (this.muted || !this.unlocked) return;
+      const ctx = this.getAudioContext();
+      if (!ctx) {
+        this.playPowerup();
+        return;
+      }
+      try {
+        const now = ctx.currentTime;
+        const freqs = [523.25, 659.25, 783.99, 1046.5, 1318.51];
+        freqs.forEach((f, idx) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = "triangle";
+          const t0 = now + idx * 0.05;
+          osc.frequency.setValueAtTime(f, t0);
+          gain.gain.setValueAtTime(1e-3, t0);
+          gain.gain.exponentialRampToValueAtTime(0.08, t0 + 0.018);
+          gain.gain.exponentialRampToValueAtTime(8e-4, t0 + 0.3);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(t0);
+          osc.stop(t0 + 0.32);
+        });
+      } catch {
+      }
+    }
+    toggleMute() {
+      this.muted = !this.muted;
+      this.scene.sound.mute = this.muted;
+      if (this.ambientGain) {
+        this.ambientGain.gain.value = this.muted ? 0 : this.activeProfile.ambientGain;
+      }
+      if (!this.muted && this.unlocked) {
+        this.unlockAndStartMusic();
+      }
+      return this.muted;
+    }
+    playChomp(comboCount) {
+      if (this.muted || !this.unlocked) return;
+      if (this.scene.cache.audio.exists("sfx_chomp")) {
+        this.scene.sound.play("sfx_chomp", {
+          volume: 0.52,
+          detune: import_phaser3.default.Math.Between(-90, 110) + Math.round(this.activeProfile.bgmDetune * 0.35)
+        });
+      }
+      this.playCrunchLayer(comboCount);
+      if (this.scene.cache.audio.exists("sfx_chime")) {
+        const scale = this.activeProfile.chimeScaleCents;
+        const idx = Math.max(0, comboCount - 1);
+        const octave = Math.floor(idx / scale.length);
+        const degree = scale[idx % scale.length] ?? 0;
+        const detuneCents = Math.min(1600, octave * 1200 + degree + Math.round(this.activeProfile.bgmDetune * 0.4));
+        this.scene.sound.play("sfx_chime", {
+          volume: 0.46,
+          detune: detuneCents
+        });
+      }
+    }
+    playDash() {
+      this.playOneShot("sfx_dash", 0.42, import_phaser3.default.Math.Between(-60, 90));
+      this.playWaterWhoosh(0.11, 220, 640, 0.22);
+    }
+    playSwimTurn() {
+      if (this.muted || !this.unlocked) return;
+      this.playWaterWhoosh(0.045, 160, 340, 0.12);
+    }
+    playClamOpen() {
+      if (this.muted || !this.unlocked) return;
+      const ctx = this.getAudioContext();
+      if (!ctx) return;
+      try {
+        const now = ctx.currentTime;
+        const notes = [523.25, 659.25, 783.99];
+        notes.forEach((freq, idx) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(freq, now + idx * 0.055);
+          gain.gain.setValueAtTime(1e-3, now + idx * 0.055);
+          gain.gain.exponentialRampToValueAtTime(0.055, now + idx * 0.055 + 0.02);
+          gain.gain.exponentialRampToValueAtTime(8e-4, now + idx * 0.055 + 0.24);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now + idx * 0.055);
+          osc.stop(now + idx * 0.055 + 0.26);
+        });
+      } catch {
+      }
+    }
+    playPearlChime(isWhiteGrowthPearl = false) {
+      if (this.muted || !this.unlocked) return;
+      const ctx = this.getAudioContext();
+      if (!ctx) {
+        this.playOneShot("sfx_chime", 0.5, isWhiteGrowthPearl ? 240 : 120);
+        return;
+      }
+      try {
+        const now = ctx.currentTime;
+        const chord = isWhiteGrowthPearl ? [587.33, 880, 1174.66, 1567.98] : [659.25, 987.77, 1318.51];
+        chord.forEach((freq, idx) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = "triangle";
+          osc.frequency.setValueAtTime(freq, now + idx * 0.045);
+          gain.gain.setValueAtTime(1e-3, now + idx * 0.045);
+          gain.gain.exponentialRampToValueAtTime(0.075, now + idx * 0.045 + 0.02);
+          gain.gain.exponentialRampToValueAtTime(8e-4, now + idx * 0.045 + 0.32);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now + idx * 0.045);
+          osc.stop(now + idx * 0.045 + 0.34);
+        });
+      } catch {
+      }
+    }
+    playChestBonus() {
+      if (this.muted || !this.unlocked) return;
+      this.playOneShot("sfx_chime", 0.52, 220);
+      const ctx = this.getAudioContext();
+      if (!ctx) return;
+      try {
+        const now = ctx.currentTime;
+        const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98];
+        notes.forEach((freq, idx) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = idx % 2 === 0 ? "triangle" : "sine";
+          const t0 = now + idx * 0.042;
+          osc.frequency.setValueAtTime(freq, t0);
+          osc.frequency.exponentialRampToValueAtTime(freq * 1.03, t0 + 0.14);
+          gain.gain.setValueAtTime(1e-3, t0);
+          gain.gain.exponentialRampToValueAtTime(0.085, t0 + 0.018);
+          gain.gain.exponentialRampToValueAtTime(8e-4, t0 + 0.3);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(t0);
+          osc.stop(t0 + 0.32);
+        });
+      } catch {
+      }
+    }
+    playChestSnap() {
+      if (this.muted || !this.unlocked) return;
+      const ctx = this.getAudioContext();
+      if (!ctx) {
+        this.playOneShot("sfx_chomp", 0.55, -180);
+        return;
+      }
+      try {
+        const now = ctx.currentTime;
+        const thump = ctx.createOscillator();
+        const thumpGain = ctx.createGain();
+        thump.type = "triangle";
+        thump.frequency.setValueAtTime(240, now);
+        thump.frequency.exponentialRampToValueAtTime(62, now + 0.11);
+        thumpGain.gain.setValueAtTime(0.14, now);
+        thumpGain.gain.exponentialRampToValueAtTime(1e-3, now + 0.13);
+        thump.connect(thumpGain);
+        thumpGain.connect(ctx.destination);
+        thump.start(now);
+        thump.stop(now + 0.14);
+        const len = Math.floor(ctx.sampleRate * 0.07);
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) {
+          data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.25));
+        }
+        const noise = ctx.createBufferSource();
+        noise.buffer = buf;
+        const bp = ctx.createBiquadFilter();
+        bp.type = "bandpass";
+        bp.frequency.setValueAtTime(1450, now);
+        bp.Q.value = 2.4;
+        const nGain = ctx.createGain();
+        nGain.gain.setValueAtTime(0.24, now);
+        nGain.gain.exponentialRampToValueAtTime(1e-3, now + 0.07);
+        noise.connect(bp);
+        bp.connect(nGain);
+        nGain.connect(ctx.destination);
+        noise.start(now);
+        noise.stop(now + 0.075);
+        const bite = ctx.createOscillator();
+        const biteGain = ctx.createGain();
+        bite.type = "square";
+        bite.frequency.setValueAtTime(520, now);
+        bite.frequency.exponentialRampToValueAtTime(150, now + 0.085);
+        biteGain.gain.setValueAtTime(0.045, now);
+        biteGain.gain.exponentialRampToValueAtTime(1e-3, now + 0.09);
+        bite.connect(biteGain);
+        biteGain.connect(ctx.destination);
+        bite.start(now);
+        bite.stop(now + 0.095);
+      } catch {
+      }
+    }
+    playChestRattle() {
+      if (this.muted || !this.unlocked) return;
+      const ctx = this.getAudioContext();
+      if (!ctx) return;
+      try {
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(340 + Math.random() * 70, now);
+        osc.frequency.exponentialRampToValueAtTime(190, now + 0.035);
+        gain.gain.setValueAtTime(0.032, now);
+        gain.gain.exponentialRampToValueAtTime(1e-3, now + 0.04);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.045);
+      } catch {
+      }
+    }
+    playStatusEffect(effect) {
+      if (this.muted || !this.unlocked) return;
+      const ctx = this.getAudioContext();
+      if (!ctx) return;
+      try {
+        const now = ctx.currentTime;
+        if (effect === "shock") {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = "sawtooth";
+          osc.frequency.setValueAtTime(620, now);
+          osc.frequency.linearRampToValueAtTime(140, now + 0.09);
+          osc.frequency.linearRampToValueAtTime(520, now + 0.16);
+          osc.frequency.linearRampToValueAtTime(110, now + 0.25);
+          gain.gain.setValueAtTime(0.07, now);
+          gain.gain.exponentialRampToValueAtTime(1e-3, now + 0.26);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.27);
+        } else if (effect === "poison") {
+          for (let i = 0; i < 3; i++) {
+            this.playBubblePop(0.06, 240 + i * 75, now + i * 0.065);
+          }
+        } else {
+          this.playWaterWhoosh(0.11, 480, 95, 0.26);
+        }
+      } catch {
+      }
+    }
+    playPowerup() {
+      this.playOneShot("sfx_powerup", 0.58, 0);
+    }
+    playGrow() {
+      this.playOneShot("sfx_grow", 0.65, 0);
+    }
+    playHurt() {
+      this.playOneShot("sfx_hurt", 0.62, 0);
+    }
+    playBoom() {
+      this.playOneShot("sfx_boom", 0.65, import_phaser3.default.Math.Between(-80, 40));
+    }
+    playClick() {
+      this.playOneShot("sfx_click", 0.5, 0);
+    }
+    playCrunchLayer(comboCount) {
+      const ctx = this.getAudioContext();
+      if (!ctx) return;
+      try {
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "triangle";
+        const startFreq = 260 + Math.min(comboCount, 10) * 28;
+        osc.frequency.setValueAtTime(startFreq, now);
+        osc.frequency.exponentialRampToValueAtTime(88, now + 0.075);
+        gain.gain.setValueAtTime(0.06, now);
+        gain.gain.exponentialRampToValueAtTime(1e-3, now + 0.08);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.085);
+      } catch {
+      }
+    }
+    playWaterWhoosh(volume, startFreq, endFreq, dur) {
+      if (this.muted || !this.unlocked) return;
+      const ctx = this.getAudioContext();
+      if (!ctx) return;
+      try {
+        const now = ctx.currentTime;
+        const len = Math.floor(ctx.sampleRate * dur);
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) {
+          data[i] = Math.random() * 2 - 1;
+        }
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const filter = ctx.createBiquadFilter();
+        filter.type = "bandpass";
+        filter.frequency.setValueAtTime(startFreq, now);
+        filter.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), now + dur);
+        filter.Q.value = 1.8;
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(1e-3, now);
+        gain.gain.exponentialRampToValueAtTime(volume, now + dur * 0.25);
+        gain.gain.exponentialRampToValueAtTime(1e-3, now + dur);
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(ctx.destination);
+        src.start(now);
+        src.stop(now + dur + 0.02);
+      } catch {
+      }
+    }
+    playBubblePop(volume = 0.04, baseFreq = 320, startTime) {
+      const ctx = this.getAudioContext();
+      if (!ctx) return;
+      try {
+        const now = startTime ?? ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        const f = baseFreq + Math.random() * 140;
+        osc.frequency.setValueAtTime(f, now);
+        osc.frequency.exponentialRampToValueAtTime(f * 2.1, now + 0.085);
+        gain.gain.setValueAtTime(1e-3, now);
+        gain.gain.exponentialRampToValueAtTime(volume, now + 0.015);
+        gain.gain.exponentialRampToValueAtTime(8e-4, now + 0.09);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.095);
+      } catch {
+      }
+    }
+    playOneShot(key, volume, detune) {
+      if (this.muted || !this.unlocked) return;
+      if (this.scene.cache.audio.exists(key)) {
+        this.scene.sound.play(key, { volume, detune });
+      }
+    }
+    destroy() {
+      if (this.ambientBubbleTimer !== null) {
+        window.clearInterval(this.ambientBubbleTimer);
+        this.ambientBubbleTimer = null;
+      }
+      if (this.ambientSource) {
+        try {
+          this.ambientSource.stop();
+        } catch {
+        }
+        this.ambientSource.disconnect();
+        this.ambientSource = null;
+      }
+      if (this.ambientFilter) {
+        this.ambientFilter.disconnect();
+        this.ambientFilter = null;
+      }
+      if (this.ambientGain) {
+        this.ambientGain.disconnect();
+        this.ambientGain = null;
+      }
+      if (this.bgm) {
+        this.bgm.stop();
+        this.bgm.destroy();
+        this.bgm = null;
+      }
+    }
   };
 
   // src/evolutionTree.ts
@@ -5322,171 +5645,6 @@
       ctx.stroke();
     }
   }
-  function drawChompJaw(ctx, isPredator, weights) {
-    const jawOutline = weights ? weights.fin : 1.7;
-    const toothOutline = weights ? weights.fine : 0.95;
-    ctx.save();
-    ctx.lineJoin = "round";
-    ctx.lineCap = "round";
-    if (isPredator) {
-      ctx.fillStyle = "#520B24";
-      ctx.beginPath();
-      ctx.ellipse(-2, 1, 9.4, 7.6, -0.1, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.save();
-      ctx.clip();
-      ctx.fillStyle = "#D9436B";
-      ctx.beginPath();
-      ctx.ellipse(-3.5, 5.4, 6.2, 3.6, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = "#FFFFFF";
-      ctx.strokeStyle = OUTLINE;
-      ctx.lineWidth = toothOutline;
-      for (const tx of [-7, -2.9, 1.2, 4.6]) {
-        ctx.beginPath();
-        ctx.moveTo(tx - 1.8, -5.8);
-        ctx.lineTo(tx, -0.6);
-        ctx.lineTo(tx + 1.8, -5.8);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-      }
-      for (const tx of [-5, -0.8, 3]) {
-        ctx.beginPath();
-        ctx.moveTo(tx - 1.6, 7.8);
-        ctx.lineTo(tx, 3.4);
-        ctx.lineTo(tx + 1.6, 7.8);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-      }
-      ctx.restore();
-      ctx.strokeStyle = OUTLINE;
-      ctx.lineWidth = jawOutline;
-      ctx.beginPath();
-      ctx.ellipse(-2, 1, 9.4, 7.6, -0.1, 0, Math.PI * 2);
-      ctx.stroke();
-    } else {
-      const traceSnarlMouth = () => {
-        ctx.beginPath();
-        ctx.moveTo(-8.6, 1);
-        ctx.quadraticCurveTo(-1.5, -4.8, 5.6, 0.6);
-        ctx.bezierCurveTo(5.8, 6.2, -1.5, 7.8, -5.4, 6.8);
-        ctx.bezierCurveTo(-8.6, 5.8, -9.4, 3, -8.6, 1);
-        ctx.closePath();
-      };
-      traceSnarlMouth();
-      ctx.fillStyle = "#6B1332";
-      ctx.fill();
-      ctx.save();
-      traceSnarlMouth();
-      ctx.clip();
-      ctx.fillStyle = "#E0527B";
-      ctx.beginPath();
-      ctx.ellipse(-2, 5.6, 5.4, 3.2, -0.05, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = "#FFFFFF";
-      ctx.strokeStyle = OUTLINE;
-      ctx.lineWidth = toothOutline;
-      for (const tx of [-5, -1.1, 2.6]) {
-        ctx.beginPath();
-        ctx.moveTo(tx - 1.5, -3);
-        ctx.lineTo(tx, 0.8);
-        ctx.lineTo(tx + 1.5, -3);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-      }
-      ctx.restore();
-      traceSnarlMouth();
-      ctx.strokeStyle = OUTLINE;
-      ctx.lineWidth = jawOutline;
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-  var FACE_OVERLAY_PIVOT_X = 20;
-  var FACE_OVERLAY_PIVOT_Y = -5;
-  function getDualEyeMetrics(entry, geom) {
-    const erX = geom.eyeR * 0.94;
-    const erY = geom.eyeR * 0.96;
-    const { farEx, farEy, farErX, farErY } = getFarEyeCoords(
-      entry,
-      geom.rx,
-      geom.ry,
-      geom.eyeY,
-      erX,
-      erY
-    );
-    return {
-      nearX: geom.eyeX - FACE_OVERLAY_PIVOT_X,
-      nearY: geom.eyeY - FACE_OVERLAY_PIVOT_Y,
-      erX,
-      erY,
-      farX: farEx - FACE_OVERLAY_PIVOT_X,
-      farY: farEy - FACE_OVERLAY_PIVOT_Y,
-      farErX,
-      farErY
-    };
-  }
-  function drawFaceBlinkOverlay(ctx, entry, geom, weights) {
-    const ow = weights ?? getFishOutlineWeights(entry, geom);
-    const m = getDualEyeMetrics(entry, geom);
-    const lidColor = lighten(entry.palette.bodyCss, 0.06);
-    ctx.save();
-    ctx.lineJoin = "round";
-    ctx.lineCap = "round";
-    const drawClosedEye = (cx, cy, rx, ry, isFar) => {
-      ctx.fillStyle = lidColor;
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, rx + ow.eye * 0.75, ry + ow.eye * 0.75, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = OUTLINE;
-      ctx.lineWidth = isFar ? ow.eye * 1.08 : ow.eyeLid * 1.22;
-      ctx.beginPath();
-      if (isFar) {
-        ctx.moveTo(cx - rx * 0.85, cy + ry * 0.2);
-        ctx.lineTo(cx + rx * 0.85, cy - ry * 0.16);
-      } else {
-        ctx.moveTo(cx - rx * 0.85, cy - ry * 0.18);
-        ctx.lineTo(cx + rx * 0.85, cy + ry * 0.22);
-      }
-      ctx.stroke();
-    };
-    drawClosedEye(m.farX, m.farY, m.farErX, m.farErY, true);
-    drawClosedEye(m.nearX, m.nearY, m.erX, m.erY, false);
-    ctx.restore();
-  }
-  function drawFaceHappyEyesOverlay(ctx, entry, geom, weights) {
-    const ow = weights ?? getFishOutlineWeights(entry, geom);
-    const m = getDualEyeMetrics(entry, geom);
-    const lidColor = lighten(entry.palette.bodyCss, 0.06);
-    ctx.save();
-    ctx.lineJoin = "round";
-    ctx.lineCap = "round";
-    const drawFierceSquint = (cx, cy, rx, ry, isFar) => {
-      ctx.fillStyle = lidColor;
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, rx + ow.eye * 0.75, ry + ow.eye * 0.75, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = OUTLINE;
-      ctx.lineWidth = isFar ? ow.eye * 1.12 : ow.eyeLid * 1.26;
-      ctx.beginPath();
-      if (isFar) {
-        ctx.moveTo(cx + rx * 0.8, cy - ry * 0.44);
-        ctx.lineTo(cx - rx * 0.68, cy + ry * 0.08);
-        ctx.lineTo(cx + rx * 0.74, cy + ry * 0.46);
-      } else {
-        ctx.moveTo(cx - rx * 0.8, cy - ry * 0.44);
-        ctx.lineTo(cx + rx * 0.74, cy + ry * 0.08);
-        ctx.lineTo(cx - rx * 0.74, cy + ry * 0.46);
-      }
-      ctx.stroke();
-    };
-    drawFierceSquint(m.farX, m.farY, m.farErX, m.farErY, true);
-    drawFierceSquint(m.nearX, m.nearY, m.erX, m.erY, false);
-    ctx.restore();
-  }
   function paintFishThumbnail(canvas, entry, silhouetted) {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
@@ -6199,7 +6357,7 @@
   }
 
   // src/fishRig.ts
-  var import_phaser3 = __toESM(require_phaser());
+  var import_phaser4 = __toESM(require_phaser());
 
   // src/wasmEngine.ts
   var WASM_MAX_NPCS = 64;
@@ -6330,23 +6488,114 @@
     { key: "fx_wasm_snap_ring", kind: 9 },
     { key: "fx_wasm_thermal_plume", kind: 10 }
   ];
+  function createFallbackFxTexture(scene, key, kind) {
+    if (scene.textures.exists(key)) return;
+    const dims = {
+      0: [96, 512],
+      1: [128, 48],
+      2: [128, 128],
+      3: [160, 160],
+      4: [64, 64],
+      5: [72, 72],
+      6: [48, 48],
+      7: [160, 160],
+      8: [64, 96],
+      9: [128, 128],
+      10: [128, 256]
+    };
+    const [w, h] = dims[kind] ?? [64, 64];
+    const tex = scene.textures.createCanvas(key, w, h);
+    if (!tex) return;
+    const ctx = tex.context;
+    ctx.clearRect(0, 0, w, h);
+    if (kind === 6) {
+      ctx.beginPath();
+      ctx.arc(24, 24, 17.5, 0, Math.PI * 2);
+      ctx.fillStyle = "#101C3A";
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(24, 24, 14.5, 0, Math.PI * 2);
+      ctx.fillStyle = "#FFE047";
+      ctx.fill();
+      ctx.fillStyle = "#101C3A";
+      ctx.fillRect(21.4, 15.5, 5.2, 10.2);
+      ctx.beginPath();
+      ctx.arc(24, 29.8, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (kind === 4 || kind === 5) {
+      const cx = w * 0.5;
+      const cy = h * 0.5;
+      const r = kind === 5 ? 17.5 : 15;
+      const halo = ctx.createRadialGradient(cx, cy, r * 0.4, cx, cy, cx - 2);
+      halo.addColorStop(0, kind === 5 ? "rgba(255,230,112,0.55)" : "rgba(255,255,255,0.45)");
+      halo.addColorStop(1, "rgba(126,248,255,0)");
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(cx, cy, cx - 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fillStyle = kind === 5 ? "#FFFDF2" : "#FFFFFF";
+      ctx.fill();
+      ctx.lineWidth = 3.2;
+      ctx.strokeStyle = "#101C3A";
+      ctx.stroke();
+    } else if (kind === 3) {
+      ctx.beginPath();
+      ctx.arc(80, 80, 70, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(108, 245, 232, 0.24)";
+      ctx.fill();
+      ctx.lineWidth = 5.2;
+      ctx.strokeStyle = "rgba(168, 255, 246, 0.94)";
+      ctx.stroke();
+    } else if (kind === 9) {
+      ctx.beginPath();
+      ctx.arc(64, 64, 56, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(255, 255, 255, 0.18)";
+      ctx.fill();
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.95)";
+      ctx.stroke();
+    } else if (kind === 7) {
+      ctx.fillStyle = "rgba(22, 11, 46, 0.9)";
+      ctx.beginPath();
+      ctx.arc(80, 80, 52, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      const cx = w * 0.5;
+      const cy = h * 0.5;
+      const rad = Math.min(cx, cy) - 2;
+      const grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, rad);
+      grad.addColorStop(0, "rgba(255,255,255,0.65)");
+      grad.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+    }
+    tex.refresh();
+  }
   function wasmEnsureFxTextures(scene) {
     const views = refreshViews();
-    if (!views) return;
+    if (views) {
+      for (const spec of BAKED_FX_SPECS) {
+        if (scene.textures.exists(spec.key)) continue;
+        const packed = views.exports.bake_fx_rgba(spec.kind);
+        const w = packed & 65535;
+        const h = packed >>> 16 & 65535;
+        if (w === 0 || h === 0) continue;
+        const tex = scene.textures.createCanvas(spec.key, w, h);
+        if (!tex) continue;
+        const ctx = tex.context;
+        const imgData = ctx.createImageData(w, h);
+        const len = w * h * 4;
+        imgData.data.set(views.rasterU8.subarray(0, len));
+        ctx.putImageData(imgData, 0, 0);
+        tex.refresh();
+      }
+    }
     for (const spec of BAKED_FX_SPECS) {
-      if (scene.textures.exists(spec.key)) continue;
-      const packed = views.exports.bake_fx_rgba(spec.kind);
-      const w = packed & 65535;
-      const h = packed >>> 16 & 65535;
-      if (w === 0 || h === 0) continue;
-      const tex = scene.textures.createCanvas(spec.key, w, h);
-      if (!tex) continue;
-      const ctx = tex.context;
-      const imgData = ctx.createImageData(w, h);
-      const len = w * h * 4;
-      imgData.data.set(views.rasterU8.subarray(0, len));
-      ctx.putImageData(imgData, 0, 0);
-      tex.refresh();
+      if (!scene.textures.exists(spec.key)) {
+        createFallbackFxTexture(scene, spec.key, spec.kind);
+      }
     }
   }
   function wasmStepSwimKinematics(state, vx, vy, facingRight, dt, baseFreq, maxSpeed, dashing, chomping) {
@@ -6655,10 +6904,11 @@
       Boolean(options.chomping)
     );
     if (wasmOut) {
-      return { ...wasmOut };
+      const speedRatio2 = import_phaser4.default.Math.Clamp(Math.hypot(vx, vy) / Math.max(1, maxSpeed), 0, 1.8);
+      return { ...wasmOut, swimPhase: state.swimPhase, speedRatio: speedRatio2 };
     }
     const speed = Math.hypot(vx, vy);
-    const speedRatio = import_phaser3.default.Math.Clamp(speed / Math.max(1, maxSpeed), 0, 1.8);
+    const speedRatio = import_phaser4.default.Math.Clamp(speed / Math.max(1, maxSpeed), 0, 1.8);
     const freq = baseFreq + speedRatio * (options.dashing ? 11.5 : 7.5);
     state.swimPhase += freq * dt;
     const accelX = (vx - state.prevVx) / Math.max(8e-3, dt);
@@ -6672,17 +6922,17 @@
       state.chompAnim = Math.max(0, state.chompAnim - dt * 7);
     }
     const dirSign = facingRight ? 1 : -1;
-    const climbPitch = import_phaser3.default.Math.Clamp(
-      Math.atan2(vy, Math.max(95, Math.abs(vx))) * import_phaser3.default.Math.RAD_TO_DEG * 0.72,
+    const climbPitch = import_phaser4.default.Math.Clamp(
+      Math.atan2(vy, Math.max(95, Math.abs(vx))) * import_phaser4.default.Math.RAD_TO_DEG * 0.72,
       -28,
       28
     );
-    const turnBank = import_phaser3.default.Math.Clamp(accelX / 1600 * 6, -8, 8);
+    const turnBank = import_phaser4.default.Math.Clamp(accelX / 1600 * 6, -8, 8);
     const undulateAmp = 2.6 + speedRatio * 3.8;
     const bodyWave = Math.sin(state.swimPhase) * undulateAmp;
     const targetAngle = (climbPitch + turnBank) * dirSign + bodyWave;
     const damp = 1 - Math.exp(-10.5 * dt);
-    state.smoothAngle = import_phaser3.default.Math.Linear(state.smoothAngle, targetAngle, damp);
+    state.smoothAngle = import_phaser4.default.Math.Linear(state.smoothAngle, targetAngle, damp);
     const tailSwingAmp = 16 + speedRatio * 18 + (options.dashing ? 10 : 0);
     const tailAngleDeg = Math.sin(state.swimPhase - 0.55) * tailSwingAmp;
     const tailSquashX = 1 - Math.abs(Math.sin(state.swimPhase - 0.55)) * (0.14 + speedRatio * 0.08);
@@ -6709,7 +6959,6 @@
   var ATLAS_COLS = 4;
   var ATLAS_ROWS = 8;
   var MAX_SLOTS = ATLAS_COLS * ATLAS_ROWS;
-  var SHARED_ATLAS_KEY = "rig_fish_shared_atlas_v7";
   var activeSupersample = 2;
   function configureFishRigAtlas(lowMem) {
     const nextSample = lowMem ? 1 : 2;
@@ -6718,297 +6967,29 @@
       activeSupersample = nextSample;
     }
   }
-  function getAtlasDims() {
-    const unit = activeSupersample / 2;
-    const slotW = Math.round(512 * unit);
-    const slotH = Math.round(256 * unit);
-    return {
-      unit,
-      slotW,
-      slotH,
-      atlasW: slotW * ATLAS_COLS,
-      atlasH: slotH * ATLAS_ROWS
-    };
-  }
   var atlasSlots = new Array(MAX_SLOTS).fill(null);
   var speciesToSlot = /* @__PURE__ */ new Map();
-  var usageClock = 0;
-  function ensureSharedAtlas(scene) {
-    if (scene.textures.exists(SHARED_ATLAS_KEY)) {
-      return scene.textures.get(SHARED_ATLAS_KEY);
-    }
-    const { atlasW, atlasH } = getAtlasDims();
-    atlasSlots.fill(null);
-    speciesToSlot.clear();
-    const tex = scene.textures.createCanvas(SHARED_ATLAS_KEY, atlasW, atlasH);
-    if (tex) {
-      tex.context.clearRect(0, 0, atlasW, atlasH);
-      tex.refresh();
-    }
-    return tex;
-  }
-  function acquireSpeciesSlot(scene, entry, geom, deferRefresh = false) {
-    const canvasTex = ensureSharedAtlas(scene);
-    usageClock += 1;
-    const existing = speciesToSlot.get(entry.id);
-    if (existing !== void 0 && atlasSlots[existing]?.speciesId === entry.id) {
-      atlasSlots[existing].refCount += 1;
-      atlasSlots[existing].lastUsed = usageClock;
-      return { texKey: SHARED_ATLAS_KEY, slotIndex: existing, prefix: `s${existing}_`, dirtied: false };
-    }
-    let slotIndex = atlasSlots.findIndex((s) => s === null);
-    if (slotIndex === -1) {
-      let bestIdx = -1;
-      let bestTime = Infinity;
-      for (let i = 0; i < MAX_SLOTS; i++) {
-        const s = atlasSlots[i];
-        if (s && s.refCount <= 0 && s.lastUsed < bestTime) {
-          bestTime = s.lastUsed;
-          bestIdx = i;
-        }
-      }
-      slotIndex = bestIdx !== -1 ? bestIdx : 0;
-      const evicted = atlasSlots[slotIndex];
-      if (evicted) {
-        speciesToSlot.delete(evicted.speciesId);
-      }
-    }
-    atlasSlots[slotIndex] = {
-      speciesId: entry.id,
-      refCount: 1,
-      lastUsed: usageClock
-    };
-    speciesToSlot.set(entry.id, slotIndex);
-    const prefix = `s${slotIndex}_`;
-    if (canvasTex) {
-      const { unit, slotW, slotH } = getAtlasDims();
-      const s = activeSupersample;
-      const col = slotIndex % ATLAS_COLS;
-      const row = Math.floor(slotIndex / ATLAS_COLS);
-      const ox = col * slotW;
-      const oy = row * slotH;
-      const ctx = canvasTex.context;
-      ctx.clearRect(ox, oy, slotW, slotH);
-      const weights = getFishOutlineWeights(entry, geom);
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(ox, oy, 256 * unit, 200 * unit);
-      ctx.clip();
-      ctx.translate(ox + 128 * unit, oy + 108 * unit);
-      ctx.scale(s, s);
-      drawBodyAndFace(ctx, entry, geom, false, weights);
-      ctx.restore();
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(ox + 256 * unit, oy, 128 * unit, 144 * unit);
-      ctx.clip();
-      ctx.translate(ox + (256 + 104) * unit, oy + 72 * unit);
-      ctx.scale(s, s);
-      drawTailFin(ctx, entry, geom, false, weights);
-      ctx.restore();
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(ox + 256 * unit, oy + 144 * unit, 160 * unit, 112 * unit);
-      ctx.clip();
-      ctx.translate(ox + (256 + 80) * unit, oy + (144 + 92) * unit);
-      ctx.scale(s, s);
-      drawDorsalFin(ctx, entry, geom, false, weights);
-      ctx.restore();
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(ox + 384 * unit, oy, 96 * unit, 80 * unit);
-      ctx.clip();
-      ctx.translate(ox + (384 + 68) * unit, oy + 30 * unit);
-      ctx.scale(s, s);
-      drawPectoralFin(ctx, entry, geom, false, weights);
-      ctx.restore();
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(ox + 384 * unit, oy + 80 * unit, 64 * unit, 64 * unit);
-      ctx.clip();
-      ctx.translate(ox + (384 + 32) * unit, oy + (80 + 32) * unit);
-      ctx.scale(s, s);
-      drawChompJaw(ctx, entry.predator, weights);
-      ctx.restore();
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(ox + 416 * unit, oy + 144 * unit, 96 * unit, 56 * unit);
-      ctx.clip();
-      ctx.translate(ox + (416 + 48) * unit, oy + (144 + 28) * unit);
-      ctx.scale(s, s);
-      drawFaceBlinkOverlay(ctx, entry, geom, weights);
-      ctx.restore();
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(ox + 416 * unit, oy + 200 * unit, 96 * unit, 56 * unit);
-      ctx.clip();
-      ctx.translate(ox + (416 + 48) * unit, oy + (200 + 28) * unit);
-      ctx.scale(s, s);
-      drawFaceHappyEyesOverlay(ctx, entry, geom, weights);
-      ctx.restore();
-      if (!canvasTex.has(`${prefix}body`)) {
-        canvasTex.add(`${prefix}body`, 0, ox, oy, 256 * unit, 200 * unit);
-        canvasTex.add(`${prefix}tail`, 0, ox + 256 * unit, oy, 128 * unit, 144 * unit);
-        canvasTex.add(`${prefix}dorsal`, 0, ox + 256 * unit, oy + 144 * unit, 160 * unit, 112 * unit);
-        canvasTex.add(`${prefix}pectoral`, 0, ox + 384 * unit, oy, 96 * unit, 80 * unit);
-        canvasTex.add(`${prefix}jaw`, 0, ox + 384 * unit, oy + 80 * unit, 64 * unit, 64 * unit);
-        canvasTex.add(`${prefix}blink`, 0, ox + 416 * unit, oy + 144 * unit, 96 * unit, 56 * unit);
-        canvasTex.add(`${prefix}happy`, 0, ox + 416 * unit, oy + 200 * unit, 96 * unit, 56 * unit);
-      }
-      if (!deferRefresh) {
-        canvasTex.refresh();
-      }
-      return { texKey: SHARED_ATLAS_KEY, slotIndex, prefix, dirtied: true };
-    }
-    return { texKey: SHARED_ATLAS_KEY, slotIndex, prefix, dirtied: false };
-  }
-  function prewarmFishAtlasEntries(scene, entries) {
-    let anyDirtied = false;
-    for (const entry of entries) {
-      if (speciesToSlot.has(entry.id)) continue;
-      const geom = getFishGeometry(entry);
-      const res = acquireSpeciesSlot(scene, entry, geom, true);
-      const slot = atlasSlots[res.slotIndex];
-      if (slot && slot.refCount > 0) {
-        slot.refCount -= 1;
-      }
-      if (res.dirtied) anyDirtied = true;
-    }
-    if (anyDirtied && scene.textures.exists(SHARED_ATLAS_KEY)) {
-      const tex = scene.textures.get(SHARED_ATLAS_KEY);
-      tex.refresh();
-    }
-  }
-  function inferSpriteSwimStyle(textureKey) {
-    if (textureKey.includes("moray") || textureKey.includes("barracuda") || textureKey.includes("swordfish") || textureKey.includes("marlin") || textureKey.includes("dartfish") || textureKey.includes("shark")) {
-      return "serpentine";
-    }
-    if (textureKey.includes("ray") || textureKey.includes("manta")) {
-      return "glide";
-    }
-    if (textureKey.includes("puffer") || textureKey.includes("boxfish") || textureKey.includes("sunfish")) {
-      return "puffer";
-    }
-    if (textureKey.includes("seahorse")) {
-      return "seahorse";
-    }
-    if (textureKey.includes("octopus") || textureKey.includes("nautilus")) {
-      return "octopus";
-    }
-    return "standard";
-  }
   var RiggedSpriteFish = class {
     mesh;
-    segCount = 12;
-    baseXs = [];
-    frameW;
-    frameH;
-    style;
-    nibbleCooldown;
-    nibbleHold = 0;
-    constructor(scene, x, y, textureKey, depth, scale, dir) {
-      this.style = inferSpriteSwimStyle(textureKey);
-      this.mesh = scene.add.rope(x, y, textureKey, void 0, void 0, true);
-      this.mesh.setPoints(this.segCount);
-      this.mesh.setDepth(depth);
-      const frame = this.mesh.frame;
-      this.frameW = Math.max(64, frame?.width ?? 256);
-      this.frameH = Math.max(64, frame?.height ?? 256);
-      for (let i = 0; i < this.segCount; i++) {
-        const u = i / (this.segCount - 1);
-        this.baseXs.push((u - 0.5) * this.frameW);
-      }
-      this.nibbleCooldown = import_phaser3.default.Math.FloatBetween(2.6, 6.8);
-      this.mesh.setScale(scale * (dir < 0 ? -1 : 1), scale);
+    clipKey;
+    clipScale;
+    constructor(scene, x, y, key, depth, scale, dir) {
+      this.clipKey = "swim-" + key;
+      this.clipScale = swimClips_default[key]?.scale ?? 1;
+      this.mesh = scene.add.image(x, y, key).setDepth(depth);
+      this.applyAnimation(dir, scale, 0, 0, true);
     }
-    applyAnimation(dir, baseScale, kin, dt, isPredator) {
-      const flipSign = dir < 0 ? -1 : 1;
-      if (!isPredator) {
-        if (this.nibbleHold > 0) {
-          this.nibbleHold = Math.max(0, this.nibbleHold - dt);
-        } else {
-          this.nibbleCooldown -= dt;
-          if (this.nibbleCooldown <= 0) {
-            this.nibbleCooldown = import_phaser3.default.Math.FloatBetween(3.8, 7.6);
-            this.nibbleHold = 0.36;
-          }
-        }
+    applyAnimation(dir, scale, angle, phase, visible) {
+      if (!visible) return;
+      if (this.mesh.texture.key !== this.clipKey && this.mesh.scene.textures.exists(this.clipKey)) {
+        this.mesh.setTexture(this.clipKey, 0);
       }
-      const nibbleAmt = this.nibbleHold > 0 ? Math.sin(this.nibbleHold / 0.36 * Math.PI) * 0.72 : 0;
-      const jaw = Math.max(kin.jawOpen, nibbleAmt);
-      const speedBoost = 0.78 + Math.min(1.45, kin.speedRatio) * 0.65;
-      let waveAmp = this.frameH * 0.085 * speedBoost;
-      let waveNumber = 3.6;
-      let tailExp = 1.65;
-      let tailWhipX = this.frameW * 0.068 * speedBoost;
-      let finBobAmp = this.frameH * 0.022;
-      if (this.style === "serpentine") {
-        waveAmp = this.frameH * 0.135 * speedBoost;
-        waveNumber = 5;
-        tailExp = 1.15;
-        tailWhipX = this.frameW * 0.055 * speedBoost;
-      } else if (this.style === "glide") {
-        waveAmp = this.frameH * 0.105 * speedBoost;
-        waveNumber = 2.8;
-        tailExp = 0.95;
-        tailWhipX = this.frameW * 0.032 * speedBoost;
-        finBobAmp = this.frameH * 0.038;
-      } else if (this.style === "puffer") {
-        waveAmp = this.frameH * 0.062 * speedBoost;
-        waveNumber = 3.2;
-        tailExp = 2.15;
-        tailWhipX = this.frameW * 0.052 * speedBoost;
-        finBobAmp = this.frameH * 0.028;
-      } else if (this.style === "seahorse") {
-        waveAmp = this.frameH * 0.055 * speedBoost;
-        waveNumber = 2.4;
-        tailExp = 1.85;
-        tailWhipX = this.frameW * 0.03 * speedBoost;
-        finBobAmp = this.frameH * 0.034;
-      } else if (this.style === "octopus") {
-        waveAmp = this.frameH * 0.125 * speedBoost;
-        waveNumber = 4.2;
-        tailExp = 1.3;
-        tailWhipX = this.frameW * 0.075 * speedBoost;
+      if (this.mesh.texture.key === this.clipKey) {
+        const frame = Math.floor(phase * 12 / (2 * Math.PI)) % 12;
+        this.mesh.setFrame((frame + 12) % 12);
+        scale *= this.clipScale;
       }
-      const pts = this.mesh.points;
-      const n = Math.min(pts.length, this.segCount);
-      const phase = kin.swimPhase;
-      const finBobWave = Math.sin(phase * 1.18 + 0.9) * finBobAmp;
-      const headLift = this.frameH * 0.095 * jaw;
-      const jawLungeX = this.frameW * 0.048 * jaw;
-      for (let i = 0; i < n; i++) {
-        const u = i / (n - 1);
-        const invU = 1 - u;
-        const tailWeight = Math.pow(invU, tailExp);
-        const waveSin = Math.sin(phase - invU * waveNumber);
-        let y = waveSin * waveAmp * tailWeight;
-        const midBell = Math.sin(u * Math.PI);
-        y += finBobWave * midBell * 0.85;
-        let x = this.baseXs[i];
-        if (u < 0.42) {
-          const tailFrac = (0.42 - u) / 0.42;
-          const whipSweep = Math.abs(Math.sin(phase - 2.35));
-          x += whipSweep * tailWhipX * tailFrac * tailFrac;
-          y += Math.cos(phase - 2.7) * (this.frameH * 0.036 * speedBoost) * tailFrac * tailFrac;
-        }
-        if (u > 0.68 && jaw > 0.02) {
-          const headFrac = (u - 0.68) / 0.32;
-          y -= headLift * headFrac * headFrac;
-          x += jawLungeX * headFrac;
-        }
-        pts[i].x = x;
-        pts[i].y = y;
-      }
-      this.mesh.setDirty();
-      const gillPulse = Math.sin(phase * 0.5) * 0.018;
-      const chompPopY = 1 + jaw * 0.13;
-      const chompPopX = 1 + jaw * 0.045;
-      this.mesh.setScale(
-        baseScale * kin.scaleMultX * chompPopX * flipSign,
-        baseScale * kin.scaleMultY * (1 + gillPulse) * chompPopY
-      );
-      this.mesh.setAngle(kin.angleDeg);
+      this.mesh.setFlipX(dir < 0).setAngle(angle * 0.85).setScale(scale);
     }
     destroy() {
       this.mesh.destroy();
@@ -7016,12 +6997,10 @@
   };
 
   // src/mermaidPainter.ts
-  var import_phaser4 = __toESM(require_phaser());
-  var MERMAID_TEX_KEY = "mermaid_majestic";
-  var MERMAID_OPAQUE_H = 333;
-  var MERMAID_ORIGIN_Y = 341.5 / 512;
-  var HAND_TEX_DX = 483 - 256;
-  var HAND_TEX_DY = 321 - 341.5;
+  var import_phaser5 = __toESM(require_phaser());
+  var BODY_WIDTH = 296;
+  var HAND_X = 0.454 * BODY_WIDTH;
+  var HAND_Y = 0.02 * BODY_WIDTH;
   var MermaidVisual = class {
     container;
     scene;
@@ -7036,14 +7015,13 @@
     constructor(scene, x, y, depth = 119, scale = 1) {
       this.scene = scene;
       this.container = scene.add.container(x, y).setDepth(depth).setScale(scale);
-      const targetHeightPx = 196;
-      this.baseSpriteScale = targetHeightPx / MERMAID_OPAQUE_H;
+      this.baseSpriteScale = BODY_WIDTH / 504;
       this.outerAura = scene.add.circle(0, 0, 118, 7077866, 0.16);
       this.innerAura = scene.add.circle(16, -6, 74, 16770688, 0.18);
-      const texKey = scene.textures.exists(MERMAID_TEX_KEY) ? MERMAID_TEX_KEY : "mermaid";
-      this.sprite = scene.add.image(0, 0, texKey).setOrigin(0.5, MERMAID_ORIGIN_Y).setScale(this.baseSpriteScale);
-      const handLocalX = HAND_TEX_DX * this.baseSpriteScale;
-      const handLocalY = HAND_TEX_DY * this.baseSpriteScale;
+      const texKey = "mermaid_majestic";
+      this.sprite = scene.add.image(0, 0, texKey).setOrigin(0.5).setScale(this.baseSpriteScale);
+      const handLocalX = HAND_X;
+      const handLocalY = HAND_Y;
       this.heldPearlGlow = scene.add.circle(handLocalX, handLocalY, 20, 16754930, 0.42);
       this.heldPearlSpark = scene.add.image(handLocalX, handLocalY, "fx_spark").setScale(0.32).setTint(16774312).setAlpha(0.85);
       this.container.add([
@@ -7061,31 +7039,27 @@
     /** World position of her outstretched pearl-tossing hand */
     getHandWorldPos() {
       const sc = this.container.scaleX;
-      const bodyRad = import_phaser4.default.Math.DegToRad(this.container.angle);
-      const localHandX = HAND_TEX_DX * this.baseSpriteScale;
-      const localHandY = HAND_TEX_DY * this.baseSpriteScale;
+      const bodyRad = import_phaser5.default.Math.DegToRad(this.container.angle);
+      const localHandX = HAND_X;
+      const localHandY = HAND_Y;
       const rx = (localHandX * Math.cos(bodyRad) - localHandY * Math.sin(bodyRad)) * sc;
       const ry = (localHandX * Math.sin(bodyRad) + localHandY * Math.cos(bodyRad)) * sc;
       return { x: this.container.x + rx, y: this.container.y + ry };
     }
     update(dt, t, vy) {
-      const wavePhase = t * 4.4;
+      if (this.sprite.texture.key !== "swim-mermaid_majestic" && this.scene.textures.exists("swim-mermaid_majestic")) {
+        this.sprite.setTexture("swim-mermaid_majestic", 0).setScale(BODY_WIDTH / 368);
+      }
+      if (this.sprite.texture.key === "swim-mermaid_majestic") {
+        this.sprite.setFrame(Math.floor(t * 11) % 12);
+      }
       if (this.tossAnim > 0) {
         this.tossAnim = Math.max(0, this.tossAnim - dt * 3.4);
       }
       const tossPop = Math.sin(this.tossAnim * Math.PI);
-      const swimStretchX = 1 + Math.sin(wavePhase) * 0.032 + tossPop * 0.055;
-      const swimStretchY = 1 - Math.sin(wavePhase) * 0.026 + tossPop * 0.04;
-      this.sprite.setScale(
-        this.baseSpriteScale * swimStretchX,
-        this.baseSpriteScale * swimStretchY
-      );
-      const pitchTilt = import_phaser4.default.Math.Clamp(vy * 0.06, -12, 12) + Math.sin(wavePhase + 0.5) * 3.2 - tossPop * 4.5;
-      this.container.setAngle(pitchTilt);
-      this.outerAura.setScale(1 + Math.sin(t * 3.2) * 0.09);
-      this.outerAura.setAlpha(0.14 + Math.sin(t * 2.6) * 0.05);
-      this.innerAura.setScale(1 + Math.cos(t * 4) * 0.1 + tossPop * 0.18);
-      this.innerAura.setAlpha(0.16 + tossPop * 0.18);
+      this.container.setAngle(import_phaser5.default.Math.Clamp(vy * 0.035, -5, 5));
+      this.outerAura.setAlpha(0.045);
+      this.innerAura.setAlpha(0.04 + tossPop * 0.07);
       const pearlPulse = 1 + Math.sin(t * 8.5) * 0.18 + tossPop * 0.55;
       this.heldPearlGlow.setScale(pearlPulse);
       this.heldPearlGlow.setAlpha(0.36 + tossPop * 0.42);
@@ -7093,24 +7067,24 @@
       this.heldPearlSpark.setAngle(t * 55);
       this.trailTimer -= dt;
       if (this.trailTimer <= 0) {
-        this.trailTimer = 0.075;
+        this.trailTimer = 0.22;
         const sc = this.container.scaleX;
-        const tailX = this.container.x - 125 * sc + import_phaser4.default.Math.Between(-18, 18);
-        const tailY = this.container.y + import_phaser4.default.Math.Between(-28, 28);
+        const tailX = this.container.x - 125 * sc + import_phaser5.default.Math.Between(-18, 18);
+        const tailY = this.container.y + import_phaser5.default.Math.Between(-28, 28);
         const isSpark = Math.random() < 0.65;
         const p = this.scene.add.image(tailX, tailY, isSpark ? "fx_spark" : "fx_bubble").setScale(
-          isSpark ? import_phaser4.default.Math.FloatBetween(0.22, 0.4) : import_phaser4.default.Math.FloatBetween(0.24, 0.45)
+          isSpark ? import_phaser5.default.Math.FloatBetween(0.22, 0.4) : import_phaser5.default.Math.FloatBetween(0.24, 0.45)
         ).setTint(
-          import_phaser4.default.Utils.Array.GetRandom([10222079, 16770667, 16752368, 7077849, 16777215])
+          import_phaser5.default.Utils.Array.GetRandom([10222079, 16770667, 16752368, 7077849, 16777215])
         ).setDepth(115);
         this.scene.tweens.add({
           targets: p,
-          x: tailX - import_phaser4.default.Math.Between(22, 54),
-          y: tailY + import_phaser4.default.Math.Between(-24, 18),
+          x: tailX - import_phaser5.default.Math.Between(22, 54),
+          y: tailY + import_phaser5.default.Math.Between(-24, 18),
           alpha: 0,
           scale: 0.04,
-          angle: isSpark ? import_phaser4.default.Math.Between(-110, 110) : 0,
-          duration: import_phaser4.default.Math.Between(500, 780),
+          angle: isSpark ? import_phaser5.default.Math.Between(-110, 110) : 0,
+          duration: import_phaser5.default.Math.Between(500, 780),
           ease: "Quad.easeOut",
           onComplete: () => p.destroy()
         });
@@ -7122,37 +7096,21 @@
   };
 
   // src/coastalSwooper.ts
-  var import_phaser5 = __toESM(require_phaser());
-  var SWOOPER_TEX_KEY = "coastal_swooper";
-  var SWOOPER_OPAQUE_H = 212;
-  var SWOOPER_ORIGIN_Y = 146 / 256;
+  var import_phaser6 = __toESM(require_phaser());
   var CoastalSwooperVisual = class {
+    constructor(scene, x, y, adult) {
+      this.adult = adult;
+      this.container = scene.add.container(x, y).setDepth(119);
+      this.sprite = scene.add.image(0, 0, adult ? "adult-swooper" : "young-swooper", 1).setOrigin(0.5, 0.52).setScale(adult ? 0.72 : 0.52);
+      this.container.add(this.sprite);
+    }
     container;
     sprite;
-    baseScale;
-    baseSpriteScale;
-    constructor(scene, x, y, depth = 119, scale = 1) {
-      this.baseScale = scale;
-      this.container = scene.add.container(x, y).setDepth(depth);
-      const targetHeightPx = 108;
-      this.baseSpriteScale = targetHeightPx / SWOOPER_OPAQUE_H;
-      this.sprite = scene.add.image(0, 0, SWOOPER_TEX_KEY).setOrigin(0.5, SWOOPER_ORIGIN_Y).setScale(this.baseSpriteScale);
-      this.container.add(this.sprite);
-      this.container.setScale(this.baseScale);
-    }
-    updateFlight(dir, wingPhase, vy) {
-      const flipSign = dir < 0 ? -1 : 1;
-      const flap = Math.sin(wingPhase);
-      const flapCos = Math.cos(wingPhase);
-      const flapScaleX = 1 + flapCos * 0.045;
-      const flapScaleY = 1 - flap * 0.11;
-      this.container.setScale(
-        this.baseScale * flipSign * flapScaleX,
-        this.baseScale * flapScaleY
-      );
-      this.container.setAngle(
-        import_phaser5.default.Math.Clamp(vy * 0.08, -16, 16) * flipSign + flap * 5.2 * flipSign
-      );
+    updateFlight(dir, phase, vy) {
+      const cycle = phase / (2 * Math.PI) % 1;
+      const flap = cycle / (this.adult ? 0.55 : 0.78);
+      this.sprite.setFrame(flap < 1 ? Math.floor(flap * 4) : 1).setFlipX(dir < 0);
+      this.container.setAngle(import_phaser6.default.Math.Clamp(vy * 0.08, -14, 14) * dir);
     }
     destroy() {
       this.container.destroy();
@@ -7311,13 +7269,14 @@
       if (storage) {
         raw = await Promise.race([
           storage.get(STORAGE_KEY, null),
-          new Promise((resolve) => setTimeout(() => resolve(null), 600))
+          new Promise((resolve) => setTimeout(() => resolve(null), 800))
         ]);
-      } else {
-        raw = readLocalFallback(STORAGE_KEY);
       }
     } catch {
       raw = null;
+    }
+    if (!raw || typeof raw !== "object") {
+      raw = readLocalFallback(STORAGE_KEY);
     }
     if (!raw || typeof raw !== "object") {
       return {
@@ -7368,23 +7327,53 @@
     };
   }
   function persistSaveData(data) {
+    writeLocalFallback(STORAGE_KEY, data);
     const storage = window.pillowfort?.storage;
     if (storage) {
       storage.set(STORAGE_KEY, data).catch(() => {
       });
-    } else {
-      writeLocalFallback(STORAGE_KEY, data);
     }
   }
   function registerAutoSave(getSnapshot) {
+    const saveSnapshot = () => {
+      try {
+        const snap = getSnapshot();
+        if (snap) {
+          persistSaveData(snap);
+        }
+      } catch {
+      }
+    };
+    const intervalId = window.setInterval(saveSnapshot, 12e3);
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") saveSnapshot();
+    };
+    const onPageHide = () => {
+      saveSnapshot();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", onPageHide);
+    let unsubPf = null;
     const storage = window.pillowfort?.storage;
     if (storage?.onAutoSave) {
-      return storage.onAutoSave(
-        () => ({ [STORAGE_KEY]: getSnapshot() }),
-        { intervalMs: 12e3 }
-      );
+      try {
+        unsubPf = storage.onAutoSave(
+          () => ({ [STORAGE_KEY]: getSnapshot() }),
+          { intervalMs: 12e3 }
+        );
+      } catch {
+      }
     }
     return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", onPageHide);
+      if (unsubPf) {
+        try {
+          unsubPf();
+        } catch {
+        }
+      }
     };
   }
 
@@ -7515,25 +7504,58 @@
       pattern: "ruby"
     }
   };
+  var skinScratchOff = null;
+  var skinScratchOffCtx = null;
+  var skinScratchOutline = null;
+  var skinScratchOutlineCtx = null;
+  function getSkinScratchCanvases(w, h) {
+    if (!skinScratchOff) {
+      skinScratchOff = document.createElement("canvas");
+      skinScratchOff.width = w;
+      skinScratchOff.height = h;
+      skinScratchOffCtx = skinScratchOff.getContext("2d", { willReadFrequently: true });
+    } else if (skinScratchOff.width !== w || skinScratchOff.height !== h) {
+      skinScratchOff.width = w;
+      skinScratchOff.height = h;
+      skinScratchOffCtx = skinScratchOff.getContext("2d", { willReadFrequently: true });
+    }
+    if (!skinScratchOutline) {
+      skinScratchOutline = document.createElement("canvas");
+      skinScratchOutline.width = w;
+      skinScratchOutline.height = h;
+      skinScratchOutlineCtx = skinScratchOutline.getContext("2d");
+    } else if (skinScratchOutline.width !== w || skinScratchOutline.height !== h) {
+      skinScratchOutline.width = w;
+      skinScratchOutline.height = h;
+      skinScratchOutlineCtx = skinScratchOutline.getContext("2d");
+    }
+    if (skinScratchOffCtx) {
+      skinScratchOffCtx.globalCompositeOperation = "source-over";
+      skinScratchOffCtx.globalAlpha = 1;
+      skinScratchOffCtx.clearRect(0, 0, w, h);
+    }
+    if (skinScratchOutlineCtx) {
+      skinScratchOutlineCtx.clearRect(0, 0, w, h);
+    }
+    return {
+      off: skinScratchOff,
+      octx: skinScratchOffCtx,
+      outlineCanvas: skinScratchOutline,
+      outCtx: skinScratchOutlineCtx
+    };
+  }
   function paintIntegratedSkinFrame(ctx, src, sx, sy, sw, sh, dx, dy, dw, dh, skinPattern) {
     const spec = SKIN_SPECS[skinPattern] ?? SKIN_SPECS.cadet;
-    const off = document.createElement("canvas");
-    off.width = Math.max(1, Math.round(dw));
-    off.height = Math.max(1, Math.round(dh));
-    const octx = off.getContext("2d");
+    const w = Math.max(1, Math.round(dw));
+    const h = Math.max(1, Math.round(dh));
+    const { off, octx, outlineCanvas, outCtx } = getSkinScratchCanvases(w, h);
     if (!octx) {
       ctx.drawImage(src, sx, sy, sw, sh, dx, dy, dw, dh);
       return;
     }
-    const w = off.width;
-    const h = off.height;
     const cx = w * 0.5;
     const cy = h * 0.52;
     octx.drawImage(src, sx, sy, sw, sh, 0, 0, w, h);
-    const outlineCanvas = document.createElement("canvas");
-    outlineCanvas.width = w;
-    outlineCanvas.height = h;
-    const outCtx = outlineCanvas.getContext("2d");
     if (outCtx) {
       const imgData = octx.getImageData(0, 0, w, h);
       const d = imgData.data;
@@ -7881,13 +7903,12 @@
     }
     ctx.restore();
   }
-  function ensurePlayerSkinAssets(scene, skinPattern) {
-    const swimTexKey = `player_swim_${skinPattern}_v2`;
-    const swimAnimKey = `player-swim-${skinPattern}-v2`;
-    const chompTexKey = `player_chomp_${skinPattern}_v2`;
-    const chompAnimKey = `player-chomp-${skinPattern}-v2`;
-    const megaTexKey = `player_megajaw_${skinPattern}_v2`;
-    const FSIZE = 256;
+  function ensurePlayerSkinAssets(scene, skinPattern, compactSize = false) {
+    const FSIZE = compactSize ? 192 : 256;
+    const swimTexKey = `player_swim_${skinPattern}_v2_${FSIZE}`;
+    const swimAnimKey = `player-swim-${skinPattern}-v2-${FSIZE}`;
+    const chompTexKey = `player_chomp_${skinPattern}_v2_${FSIZE}`;
+    const chompAnimKey = `player-chomp-${skinPattern}-v2-${FSIZE}`;
     if (!scene.textures.exists(swimTexKey) && scene.textures.exists("player_swim")) {
       const srcImg = scene.textures.get("player_swim").getSourceImage();
       if (srcImg) {
@@ -7970,38 +7991,12 @@
         repeat: 0
       });
     }
-    if (!scene.textures.exists(megaTexKey) && scene.textures.exists("player_megajaw")) {
-      const srcImg = scene.textures.get("player_megajaw").getSourceImage();
-      if (srcImg) {
-        const tex = scene.textures.createCanvas(megaTexKey, FSIZE, FSIZE);
-        if (tex) {
-          const ctx = tex.context;
-          ctx.clearRect(0, 0, FSIZE, FSIZE);
-          paintIntegratedSkinFrame(
-            ctx,
-            srcImg,
-            0,
-            0,
-            srcImg.width,
-            srcImg.height,
-            0,
-            0,
-            FSIZE,
-            FSIZE,
-            skinPattern
-          );
-          tex.refresh();
-        }
-      }
-    }
     return {
       swimTexKey,
       swimAnimKey,
       chompTexKey,
       chompAnimKey,
-      megaTexKey,
-      frameScaleMult: 2
-      // 512 / 256
+      frameScaleMult: 512 / FSIZE
     };
   }
   var COSMETIC_KEYS = [
@@ -8314,13 +8309,6 @@
   var OUTLINE3 = 1055802;
   function buildSeabedFloraItems(worldWidth, getSeabedY, clamXs) {
     const items = [];
-    const kinds = [
-      "staghorn_coral",
-      "lush_kelp",
-      "brain_coral",
-      "sea_anemone",
-      "sea_fan"
-    ];
     const palettes = {
       staghorn_coral: [
         { base: 16735882, shade: 12856675, hi: 16757708, glow: 16743136, biolum: true },
@@ -8358,9 +8346,9 @@
       "staghorn_coral",
       "brain_coral"
     ];
-    for (let x = 68; x < worldWidth - 52; x += 94) {
-      const nearClam = clamXs.some((cx) => Math.abs(cx - x) < 48);
-      const px = nearClam ? x + 50 : x + idx * 29 % 28 - 14;
+    for (let x = 68; x < worldWidth - 52; x += 107) {
+      const px = x + Math.sin(x * 0.038) * 33;
+      if (clamXs.some((cx) => Math.abs(cx - px) < 72)) continue;
       if (px > worldWidth - 40) continue;
       const kind = kindOrder[idx % kindOrder.length];
       const palList = palettes[kind];
@@ -8371,8 +8359,8 @@
         x: px,
         baseY: getSeabedY(px) + 12 + idx % 3 * 4,
         kind,
-        height,
-        width,
+        height: height * (0.5 + 0.22 * Math.sin(x)),
+        width: width * 0.76,
         phase: idx * 0.92,
         swaySpeed: kind === "lush_kelp" ? 1.75 : kind === "sea_anemone" ? 2.25 : kind === "sea_fan" ? 1.3 : kind === "staghorn_coral" ? 0.95 : 0.7,
         swayAmp: kind === "lush_kelp" ? 17 : kind === "sea_anemone" ? 10 : kind === "sea_fan" ? 8.5 : kind === "staghorn_coral" ? 4.2 : 1.5,
@@ -11484,7 +11472,14 @@
           badge: "COMBOS",
           badgeColor: "#FF9E3D",
           title: "Chomp Multipliers",
-          body: "Eat fish rapidly to build x2, x3, x4, and x5 score multipliers! Watch the center CHOMP! meter and pitch-rising chimes."
+          body: "Keep biting before the combo timer runs out. A streak of 15 earns the x5 Mega Chomp multiplier."
+        },
+        {
+          icon: "\u{1F41A}",
+          badge: "COMPANIONS",
+          badgeColor: "#FFD268",
+          title: "Swim Together",
+          body: "When hearts appear by a friend, keep close to guard them from bigger fish. On other dives Marlo speeds up dash recovery, Old Pinch blocks a hit, Nova scatters predators, and Dot draws pearls closer."
         }
       ]
     },
@@ -11509,9 +11504,9 @@
         {
           icon: "\u{1F9B7}",
           badge: "RARE \u2022 MEGA JAW",
-          badgeColor: "#FF7096",
-          title: "Brief Apex Transformation",
-          body: "A rare, short-duration powerup! Temporarily lets you chomp ANY fish\u2014even giant sharks\u2014before wearing off."
+          badgeColor: "#FFD268",
+          title: "Eat Any Fish",
+          body: "Eat at least 12 fish to give Mega Jaw a chance to appear. Its golden glow lets Pip eat even giant sharks for a short time."
         },
         {
           icon: "\u{1F9AA}",
@@ -11906,8 +11901,48 @@
     }
   };
 
+  // src/scenes/mapLayout.ts
+  var import_phaser7 = __toESM(require_phaser());
+  var portraitPatterns = [
+    [0.24, 0.72, 0.28, 0.74, 0.26, 0.72, 0.5],
+    // S-wave left-start
+    [0.74, 0.28, 0.72, 0.26, 0.74, 0.3, 0.5],
+    // S-wave right-start
+    [0.26, 0.52, 0.76, 0.62, 0.34, 0.24, 0.54],
+    // Sweeping C-arc
+    [0.72, 0.48, 0.24, 0.38, 0.66, 0.76, 0.46],
+    // Reverse C-arc
+    [0.22, 0.46, 0.74, 0.5, 0.26, 0.54, 0.76],
+    // Ascending cascade
+    [0.76, 0.52, 0.24, 0.5, 0.74, 0.46, 0.24]
+    // Descending cascade
+  ];
+  function mapNodePosition(i, count, mapId, mapX, mapY, width, mapTop, mapBottom, nodeScale, isPortrait) {
+    const usableH = Math.max(110, mapBottom - mapTop);
+    const pattern = portraitPatterns[Math.max(0, mapId - 1) % portraitPatterns.length];
+    let nx;
+    let ny;
+    if (isPortrait) {
+      if (count <= 2) {
+        nx = width * (i === 0 ? 0.32 : 0.68);
+        ny = mapTop + usableH * (i === 0 ? 0.38 : 0.64);
+      } else {
+        const frac = i / (count - 1);
+        nx = width * (pattern[i % pattern.length] ?? 0.5);
+        ny = mapTop + 34 + (usableH - 76) * frac;
+      }
+    } else {
+      nx = width * (0.08 + mapX * 0.84);
+      ny = mapTop + usableH * ((mapY - 0.16) / 0.62);
+    }
+    const marginTop = Math.round(46 * nodeScale) + 8;
+    const marginBot = Math.round(44 * nodeScale) + 6;
+    const clampedY = import_phaser7.default.Math.Clamp(ny, mapTop + marginTop, Math.max(mapTop + marginTop, mapBottom - marginBot));
+    return { x: nx, y: clampedY };
+  }
+
   // src/scenes/HudOverlay.ts
-  var import_phaser6 = __toESM(require_phaser());
+  var import_phaser8 = __toESM(require_phaser());
   var HudOverlay = class {
     scene;
     callbacks;
@@ -12001,6 +12036,8 @@
     mapMuteLabel;
     mapSetBtn;
     mapChapterBar;
+    prevChapterBtn;
+    nextChapterBtn;
     mapChapterTabs = [];
     mapChapterBanner;
     mapNodes = [];
@@ -12234,8 +12271,8 @@
         strokeThickness: 5
       }).setOrigin(0, 0.5);
       const pearlDivider = scene.add.rectangle(104, 33, 2, 46, 4859408);
-      const hudPearlIcon = scene.add.image(122, 22, "pearl_gem").setDisplaySize(22, 22);
-      this.hudPearlText = scene.add.text(136, 46, "5", {
+      const hudPearlIcon = scene.add.image(135, 22, "pearl_gem").setDisplaySize(22, 22);
+      this.hudPearlText = scene.add.text(135, 46, "5", {
         fontFamily: "LilitaOne, sans-serif",
         fontSize: "18px",
         color: "#FFF4C2",
@@ -12416,16 +12453,7 @@
         ease: "Sine.easeInOut"
       });
       this.titleLogoImg = scene.add.image(0, -118, "chomp_logo").setScale(0.6);
-      scene.tweens.add({
-        targets: this.titleLogoImg,
-        scaleX: 0.625,
-        scaleY: 0.58,
-        duration: 1100,
-        yoyo: true,
-        repeat: -1,
-        ease: "Sine.easeInOut"
-      });
-      this.titleHeroSprite = scene.add.image(230, -144, "player_fish").setScale(0.22).setFlipX(true);
+      this.titleHeroSprite = scene.add.image(230, -144, "pip-portrait").setScale(0.22).setFlipX(true);
       scene.tweens.add({
         targets: this.titleHeroSprite,
         y: -158,
@@ -12441,8 +12469,8 @@
         138,
         58,
         "DAILY",
-        16759367,
-        12875794,
+        11036984,
+        6832162,
         () => this.callbacks.onOpenDaily(),
         "22px"
       );
@@ -12454,7 +12482,13 @@
         "PLAY",
         3791206,
         1874242,
-        () => this.playTitleToMapTransition(),
+        () => {
+          if (this.currentSave.unlockedLevel === 1 && !this.currentSave.levelStars[1]) {
+            this.callbacks.onStartLevel(1);
+          } else {
+            this.playTitleToMapTransition();
+          }
+        },
         "35px"
       );
       this.titleEndlessBtn = this.createCartoonButton(
@@ -12463,8 +12497,8 @@
         138,
         58,
         "ENDLESS",
-        16739146,
-        12072220,
+        11036984,
+        6832162,
         () => this.callbacks.onStartEndless(),
         "20px"
       );
@@ -12474,8 +12508,8 @@
         122,
         54,
         "EVOLVE",
-        10182117,
-        6171813,
+        11036984,
+        6832162,
         () => this.callbacks.onOpenEvolution(),
         "19px"
       );
@@ -12485,8 +12519,8 @@
         122,
         54,
         "SHOP",
-        16758832,
-        13204240,
+        11036984,
+        6832162,
         () => this.callbacks.onOpenShop(),
         "20px"
       );
@@ -12496,8 +12530,8 @@
         122,
         54,
         "FISHDEX",
-        3909862,
-        1794964,
+        11036984,
+        6832162,
         () => this.callbacks.onOpenFishDex(),
         "18px"
       );
@@ -12507,8 +12541,8 @@
         122,
         54,
         "GUIDE",
-        2868392,
-        1342058,
+        11036984,
+        6832162,
         () => this.callbacks.onOpenGuide(),
         "20px"
       );
@@ -12633,7 +12667,7 @@
         this.mapMuteBtn
       ]);
       this.mapChapterBar = scene.add.container(0, 0);
-      const prevChapterBtn = this.createCartoonButton(
+      this.prevChapterBtn = this.createCartoonButton(
         -278,
         0,
         40,
@@ -12644,7 +12678,7 @@
         () => this.stepMapChapter(-1),
         "17px"
       );
-      const nextChapterBtn = this.createCartoonButton(
+      this.nextChapterBtn = this.createCartoonButton(
         278,
         0,
         40,
@@ -12655,7 +12689,7 @@
         () => this.stepMapChapter(1),
         "17px"
       );
-      this.mapChapterBar.add([prevChapterBtn, nextChapterBtn]);
+      this.mapChapterBar.add([this.prevChapterBtn, this.nextChapterBtn]);
       const tabOrder = [...STORY_MAPS.map((m) => m.mapId), 0];
       const tabSpacing = 39;
       const tabStartX = -((tabOrder.length - 1) * tabSpacing) * 0.5;
@@ -12703,12 +12737,12 @@
         }).setOrigin(0.5);
         const lockIcon = scene.add.image(0, 0, "ui_lock").setScale(0.66).setVisible(false);
         const namePill = scene.add.text(0, 36, "", {
-          fontFamily: "LilitaOne, sans-serif",
-          fontSize: "13.5px",
+          fontFamily: "VarelaRound, sans-serif",
+          fontSize: "16px",
           color: "#FFFFFF",
           stroke: "#0B2340",
-          strokeThickness: 3,
-          backgroundColor: "rgba(11, 35, 64, 0.88)",
+          strokeThickness: 0,
+          backgroundColor: "rgba(8, 42, 54, 0.94)",
           padding: { x: 8, y: 3 }
         }).setOrigin(0.5, 0);
         const tagPill = scene.add.text(0, -54, "BOSS", {
@@ -12803,12 +12837,12 @@
         }).setOrigin(0.5);
         const lockIcon = scene.add.image(0, 0, "ui_lock").setScale(0.54).setVisible(false);
         const namePill = scene.add.text(0, 27, "Pearl Cove", {
-          fontFamily: "LilitaOne, sans-serif",
-          fontSize: "11.5px",
+          fontFamily: "VarelaRound, sans-serif",
+          fontSize: "15px",
           color: "#FFE65C",
           stroke: "#0B2340",
-          strokeThickness: 4,
-          backgroundColor: "rgba(11, 35, 64, 0.88)",
+          strokeThickness: 0,
+          backgroundColor: "rgba(8, 42, 54, 0.94)",
           padding: { x: 6, y: 2 }
         }).setOrigin(0.5, 0);
         const tagPill = scene.add.text(0, -40, "BONUS", {
@@ -12859,7 +12893,7 @@
         this.mapContainer.add(bonusContainer);
         this.mapBranchBonusNodes.push(bonusRef);
       }
-      this.mapFinnyAvatar = scene.add.image(0, 0, "player_fish").setScale(0.16);
+      this.mapFinnyAvatar = scene.add.image(0, 0, "pip-portrait").setScale(0.16);
       this.mapContainer.add(this.mapFinnyAvatar);
       for (const n of this.mapNodes) {
         this.mapContainer.bringToTop(n.container);
@@ -12879,7 +12913,7 @@
       this.storyBarContainer = scene.add.container(0, 0);
       this.storyBarBg = scene.add.graphics();
       this.storyPortraitRing = scene.add.graphics();
-      this.storyPortrait = scene.add.image(-366, 0, "player_fish").setScale(0.155);
+      this.storyPortrait = scene.add.image(-366, 0, "pip-portrait").setScale(0.155);
       this.storyLevelTitle = scene.add.text(-308, -42, "MAP 1 \u2022 LEVEL 1: FIRST BITE", {
         fontFamily: "LilitaOne, sans-serif",
         fontSize: "21px",
@@ -12952,14 +12986,14 @@
         fontSize: "50px",
         color: "#FFE047",
         stroke: "#0B2340",
-        strokeThickness: 10
+        strokeThickness: 0
       }).setOrigin(0.5);
       this.endSub = scene.add.text(0, -112, "Watch out for bigger predators!", {
         fontFamily: "VarelaRound, sans-serif",
-        fontSize: "15px",
+        fontSize: "19px",
         color: "#C9F3FF",
         stroke: "#0B2340",
-        strokeThickness: 4,
+        strokeThickness: 0,
         align: "center",
         wordWrap: { width: 452, useAdvancedWrap: true }
       }).setOrigin(0.5);
@@ -12969,38 +13003,38 @@
       }
       this.endScoreVal = scene.add.text(0, -18, "SCORE: 0", {
         fontFamily: "LilitaOne, sans-serif",
-        fontSize: "32px",
+        fontSize: "40px",
         color: "#FFFFFF",
         stroke: "#0B2340",
-        strokeThickness: 7
+        strokeThickness: 0
       }).setOrigin(0.5);
       this.endBestVal = scene.add.text(0, 18, "HIGH SCORE: 0", {
         fontFamily: "LilitaOne, sans-serif",
         fontSize: "21px",
         color: "#FFE047",
         stroke: "#0B2340",
-        strokeThickness: 5
+        strokeThickness: 0
       }).setOrigin(0.5);
       this.endNewBest = scene.add.text(146, 18, "NEW!", {
         fontFamily: "LilitaOne, sans-serif",
         fontSize: "20px",
         color: "#6BFF8A",
         stroke: "#0B2340",
-        strokeThickness: 5
+        strokeThickness: 0
       }).setOrigin(0.5).setVisible(false);
       this.endPearlsVal = scene.add.text(0, 52, "PEARLS EARNED: +0  \u2022  TOTAL: 0", {
         fontFamily: "LilitaOne, sans-serif",
         fontSize: "20px",
         color: "#9BF9FF",
         stroke: "#0B2340",
-        strokeThickness: 5
+        strokeThickness: 0
       }).setOrigin(0.5);
       this.endStatsText = scene.add.text(0, 82, "Fish Chomped: 0  \u2022  Best Combo: x1", {
         fontFamily: "VarelaRound, sans-serif",
-        fontSize: "15px",
+        fontSize: "19px",
         color: "#C9F3FF",
         stroke: "#0B2340",
-        strokeThickness: 3
+        strokeThickness: 0
       }).setOrigin(0.5);
       this.nextLevelBtn = this.createCartoonButton(
         -98,
@@ -13055,7 +13089,7 @@
       for (const obj of this.getScreenObjects()) {
         obj.setData("screenUI", true);
       }
-      const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+      const dpr = getGameDpr();
       this.layout(
         Math.max(320, scene.scale.width / dpr),
         Math.max(240, scene.scale.height / dpr),
@@ -13084,11 +13118,11 @@
       }
     }
     walkTexts(node, fn) {
-      if (node instanceof import_phaser6.default.GameObjects.Text) {
+      if (node instanceof import_phaser8.default.GameObjects.Text) {
         fn(node);
         return;
       }
-      if (node instanceof import_phaser6.default.GameObjects.Container) {
+      if (node instanceof import_phaser8.default.GameObjects.Container) {
         for (const child of node.list) {
           this.walkTexts(child, fn);
         }
@@ -13099,7 +13133,7 @@
       this.appliedTextDpr = dpr;
       for (const root of this.getScreenObjects()) {
         this.walkTexts(root, (txt) => {
-          txt.setResolution(dpr);
+          txt.setResolution(Math.max(1.5, Math.min(2, dpr)));
         });
       }
     }
@@ -13136,6 +13170,7 @@
       this.mapEvolveBtn.setAlpha(alpha);
       this.mapPearlPill.setAlpha(alpha);
       this.mapShopBtn.setAlpha(alpha);
+      this.mapSetBtn.setAlpha(alpha);
       this.mapMuteBtn.setAlpha(alpha);
       this.mapChapterBar.setAlpha(alpha);
       this.mapChapterBanner.setAlpha(alpha);
@@ -13187,21 +13222,23 @@
       this.scene.time.delayedCall(120, () => {
         this.callbacks.onOpenMap();
         this.titleContainer.setVisible(true);
-        const startScale = 1.08;
-        const startX = viewW * 0.5 * (1 - startScale);
-        const startY = viewH * 0.5 * (1 - startScale);
+        const baseDpr = this.currentDpr || getGameDpr();
+        const relStart = 1.08;
+        const startScale = baseDpr * relStart;
+        const startX = viewW * 0.5 * (1 - relStart);
+        const startY = viewH * 0.5 * (1 - relStart);
         this.mapContainer.setVisible(true).setAlpha(0).setScale(startScale).setPosition(startX, startY);
         this.setMapChromeAlpha(1);
         this.scene.tweens.add({
           targets: this.mapContainer,
           alpha: 1,
-          scale: 1,
+          scale: baseDpr,
           x: 0,
           y: 0,
           duration: 480,
           ease: "Quint.easeOut",
           onComplete: () => {
-            this.mapContainer.setScale(1).setPosition(0, 0).setAlpha(1);
+            this.mapContainer.setScale(this.currentDpr).setPosition(0, 0).setAlpha(1);
             this.transitioning = false;
           }
         });
@@ -13262,8 +13299,9 @@
           });
         }
       });
+      const baseDpr = this.currentDpr || getGameDpr();
       for (let r = 0; r < 2; r++) {
-        const splashRing = this.scene.add.circle(tx, ty, 12 + r * 6, 10222079, 0).setStrokeStyle(4 - r, 16777215, 0.92).setDepth(655).setScrollFactor(0);
+        const splashRing = this.scene.add.circle(tx * baseDpr, ty * baseDpr, (12 + r * 6) * baseDpr, 10222079, 0).setStrokeStyle((4 - r) * baseDpr, 16777215, 0.92).setDepth(655).setScrollFactor(0);
         this.scene.tweens.add({
           targets: splashRing,
           scale: 3.6 + r * 0.9,
@@ -13281,6 +13319,7 @@
         this.mapEvolveBtn,
         this.mapPearlPill,
         this.mapShopBtn,
+        this.mapSetBtn,
         this.mapMuteBtn,
         this.mapChapterBar,
         this.mapChapterBanner,
@@ -13292,13 +13331,14 @@
         duration: 240,
         ease: "Cubic.easeOut"
       });
-      const zoomScale = 1.62;
+      const relZoom = 1.12;
+      const zoomScale = baseDpr * relZoom;
       const rawZoomX = viewW * 0.5 - tx * zoomScale;
       const rawZoomY = viewH * 0.5 - ty * zoomScale;
-      const minZoomX = viewW - viewW * zoomScale;
-      const minZoomY = viewH - viewH * zoomScale;
-      const zoomX = import_phaser6.default.Math.Clamp(rawZoomX, minZoomX, 0);
-      const zoomY = import_phaser6.default.Math.Clamp(rawZoomY, minZoomY, 0);
+      const minZoomX = viewW - viewW * relZoom;
+      const minZoomY = viewH - viewH * relZoom;
+      const zoomX = import_phaser8.default.Math.Clamp(rawZoomX, minZoomX, 0);
+      const zoomY = import_phaser8.default.Math.Clamp(rawZoomY, minZoomY, 0);
       this.transitionVeil.setSize(viewW, viewH).setAlpha(0).setVisible(true);
       this.scene.tweens.add({
         targets: this.transitionVeil,
@@ -13316,7 +13356,7 @@
         duration: 500,
         ease: "Quint.easeInOut",
         onComplete: () => {
-          this.mapContainer.setVisible(false).setScale(1).setPosition(0, 0).setAlpha(1);
+          this.mapContainer.setVisible(false).setScale(this.currentDpr).setPosition(0, 0).setAlpha(1);
           this.mapFinnyAvatar.setAlpha(1);
           this.setMapChromeAlpha(1);
           this.transitioning = false;
@@ -13348,7 +13388,7 @@
     createCartoonButton(x, y, w, h, label, topColor, shadowColor, onClick, fontSize = "34px") {
       const btn = this.scene.add.container(x, y);
       const gfx = this.scene.add.graphics();
-      const hoverColor = import_phaser6.default.Display.Color.IntegerToColor(topColor).brighten(16).color;
+      const hoverColor = import_phaser8.default.Display.Color.IntegerToColor(topColor).brighten(16).color;
       const drawBtn = (fill) => {
         gfx.clear();
         const left = -w / 2;
@@ -13382,25 +13422,23 @@
       };
       drawBtn(topColor);
       const txt = this.scene.add.text(0, -2, label, {
-        fontFamily: "LilitaOne, sans-serif",
+        fontFamily: "VarelaRound, sans-serif",
+        fontStyle: "bold",
         fontSize,
         color: "#FFF9EC",
-        stroke: "#2E1608",
-        strokeThickness: 6
+        stroke: "#452612",
+        strokeThickness: 2
       }).setOrigin(0.5);
       this.fitTextWidth(txt, Math.max(24, w - 22), Math.max(18, h - 14));
       const hit = this.scene.add.rectangle(0, 0, w, h, 0, 0).setInteractive({ useHandCursor: true }).setScrollFactor(0);
       hit.on("pointerover", () => {
-        btn.setScale(1.05);
         drawBtn(hoverColor);
       });
       hit.on("pointerout", () => {
-        btn.setScale(1);
         drawBtn(topColor);
       });
       hit.on("pointerdown", (pointer) => {
         pointer.event?.stopPropagation();
-        btn.setScale(0.95);
         onClick();
       });
       btn.add([gfx, txt, hit]);
@@ -13461,7 +13499,7 @@
         const pPad = 5;
         const rowScale = Math.min(0.62, Math.max(0.44, (width - pPad * 2) / 506));
         const row1Y = 5;
-        const row2Scale = Math.min(0.54, Math.max(0.42, (width - pPad * 2) / 476));
+        const row2Scale = Math.min(0.6, Math.max(0.42, (width - pPad * 2) / 468));
         const row2Y = row1Y + Math.round(69 * rowScale);
         const totalBarH = row2Y + Math.round(68 * row2Scale);
         this.hudBarBg.clear();
@@ -13474,7 +13512,11 @@
         this.growthGroup.setPosition(pPad, row2Y).setScale(row2Scale);
         const centerX = width - pPad - 114 * row2Scale;
         this.chompMeterGroup.setPosition(centerX, row2Y).setScale(row2Scale);
-        this.bossBarContainer.setPosition(width * 0.5, row2Y).setScale(Math.min(0.76, (width - pPad * 2) / 316));
+        const growthRight = pPad + 236 * row2Scale;
+        const bossSlotLeft = growthRight + 6;
+        const bossAvailW = Math.max(120, width - pPad - bossSlotLeft);
+        const bossScale = Math.min(row2Scale * 1.04, bossAvailW / 310);
+        this.bossBarContainer.setPosition(bossSlotLeft + bossAvailW * 0.5, row2Y).setScale(bossScale);
         this.powerupContainer.setPosition(width * 0.5, totalBarH + 5).setScale(row2Scale * 1.05);
       } else {
         const hudScale = Math.min(
@@ -13523,13 +13565,13 @@
       const isShortLandscape = !isPortrait && height < 500;
       const maxTutW = isShortLandscape ? Math.max(260, width - 220) : width - 24;
       const scale = isPortrait ? Math.min(0.68, Math.max(0.48, maxTutW / 580)) : Math.min(1, Math.max(0.5, maxTutW / 580));
-      const y = isPortrait ? Math.max(115, height - 162) : height - Math.round(54 * scale) - (isShortLandscape ? 8 : 10);
+      const y = isPortrait ? Math.max(148, height - 196) : height - Math.round(54 * scale) - (isShortLandscape ? 8 : 10);
       return { scale, y };
     }
     mapBgQueued = /* @__PURE__ */ new Set();
     getMapBgAsset(mapId) {
       const MAP_BG_TABLE = {
-        1: { key: "reef_map", path: "assets/backgrounds/reef_map.png" },
+        1: { key: "reef_map", path: "assets/backgrounds/lagoon-chart.webp" },
         2: { key: "map_seagrass", path: "assets/backgrounds/map_seagrass.png" },
         3: { key: "map_coral_reef", path: "assets/backgrounds/map_coral_reef.png" },
         4: { key: "map_kelp", path: "assets/backgrounds/map_kelp.png" },
@@ -13546,7 +13588,11 @@
       return MAP_BG_TABLE[mapId] ?? MAP_BG_TABLE[1];
     }
     preloadAllMapBackgrounds() {
-      const mapIds = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 0];
+      const mobileOrFast = isMobileDevice() || isFastPerformanceMode();
+      const mapIds = mobileOrFast ? [
+        this.activeMapId,
+        Math.min(12, this.activeMapId + 1)
+      ] : [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 0];
       let queuedAny = false;
       for (const id of mapIds) {
         const asset = this.getMapBgAsset(id);
@@ -13569,13 +13615,7 @@
       const applyTex = (key) => {
         if (!this.mapBgImage || !this.scene.textures.exists(key)) return;
         this.mapBgImage.setTexture(key);
-        const tex = this.scene.textures.get(key);
-        const src = tex.getSourceImage();
-        const tw = src?.width || 2048;
-        const th = src?.height || 1024;
-        const w = this.lastLayoutCssW;
-        const h = this.lastLayoutCssH;
-        this.mapBgImage.setPosition(w / 2, h / 2).setScale(Math.max(w / tw, h / th) * 1.04);
+        this.fitMapArt(this.lastLayoutCssW, this.lastLayoutCssH);
       };
       if (this.scene.textures.exists(asset.key)) {
         applyTex(asset.key);
@@ -13595,14 +13635,16 @@
         this.scene.load.start();
       }
     }
+    fitMapArt(width, height) {
+      const frame = this.mapBgImage.frame;
+      const scale = Math.max(width / frame.width, height / frame.height) * 1.04;
+      const overflow = Math.max(0, frame.width * scale - width);
+      const offset = height > width && this.mapBgImage.texture.key === "reef_map" ? overflow * 0.32 : 0;
+      this.mapBgImage.setPosition(width / 2 + offset, height / 2).setScale(scale);
+    }
     layoutMap(width, height) {
       this.mapTintOverlay.setSize(width, height);
-      const activeTexKey = this.mapBgImage.texture?.key || "reef_map";
-      const texSrc = this.scene.textures.exists(activeTexKey) ? this.scene.textures.get(activeTexKey).getSourceImage() : null;
-      const bgW = texSrc?.width || 2048;
-      const bgH = texSrc?.height || 1024;
-      const coverScale = Math.max(width / bgW, height / bgH) * 1.04;
-      this.mapBgImage.setPosition(width / 2, height / 2).setScale(coverScale);
+      this.fitMapArt(width, height);
       const isPortrait = height > width;
       const isShortLandscape = !isPortrait && height < 500;
       const isTwoRowHeader = isPortrait || width < 640 && !isShortLandscape;
@@ -13660,29 +13702,40 @@
         this.mapPearlPill.setPosition(width - 12 - (56 + 6 + 58 + 6 + 106 + 6 + 46) * btnScale, btnY).setScale(btnScale);
         chapterBarY = isShortLandscape ? 64 : 82;
       }
-      const chapterScale = Math.min(
+      const chapterScale = isPortrait ? Math.min(1, (width - 20) / 160) : Math.min(
         isShortLandscape ? 0.84 : 1,
         Math.max(0.54, (width - 16) / 590)
       );
+      this.prevChapterBtn.setX(isPortrait ? -56 : -278);
+      this.nextChapterBtn.setX(isPortrait ? 56 : 278);
+      for (const tab of this.mapChapterTabs) {
+        tab.container.setVisible(!isPortrait || tab.mapId === this.activeMapId);
+        if (isPortrait) tab.container.setX(0);
+        else tab.container.setX((this.mapChapterTabs.indexOf(tab) - 6) * 39);
+      }
       this.mapChapterBar.setPosition(width / 2, chapterBarY).setScale(chapterScale);
-      const showChapterBanner = !(isShortLandscape && height < 440);
+      const showChapterBanner = !isPortrait && !(isShortLandscape && height < 440);
       this.mapChapterBanner.setVisible(showChapterBanner);
       const bannerTop = chapterBarY + Math.round(22 * chapterScale) + 6;
       let bannerBottom = bannerTop;
       if (showChapterBanner) {
+        this.mapChapterBanner.setFontSize(isPortrait ? 11.5 : 13);
         this.mapChapterBanner.setScale(1);
-        this.mapChapterBanner.setWordWrapWidth(Math.min(720, width - 28), true);
-        const bannerH = Math.max(24, this.mapChapterBanner.height);
+        this.mapChapterBanner.setWordWrapWidth(
+          Math.min(720, width - (isPortrait ? 24 : 28)),
+          true
+        );
+        const bannerH = Math.max(22, this.mapChapterBanner.height);
         const bannerY = bannerTop + bannerH * 0.5;
         this.mapChapterBanner.setPosition(width / 2, bannerY);
         bannerBottom = bannerTop + bannerH;
       }
-      const mapTop = showChapterBanner ? bannerBottom + (isPortrait ? 12 : 10) : bannerTop + 8;
+      const mapTop = showChapterBanner ? bannerBottom + (isPortrait ? 14 : 10) : bannerTop + 8;
       let mapBottom;
       this.isPortraitStoryLayout = isPortrait;
       if (isPortrait) {
         const cardW = Math.min(width - 16, 460);
-        const cardH = 118;
+        const cardH = 142;
         this.storyBarBg.clear();
         this.drawCartoonPill(
           this.storyBarBg,
@@ -13696,7 +13749,7 @@
           0.96
         );
         const pX = -cardW / 2 + 28;
-        const pY = 8;
+        const pY = -8;
         this.storyPortraitRing.clear();
         this.storyPortraitRing.fillStyle(737131, 1);
         this.storyPortraitRing.fillCircle(pX, pY, 19);
@@ -13704,33 +13757,33 @@
         this.storyPortraitRing.strokeCircle(pX, pY, 19);
         this.storyPortraitRing.lineStyle(2, 8188671, 0.75);
         this.storyPortraitRing.strokeCircle(pX, pY, 15.5);
-        this.storyPortrait.setPosition(pX, pY).setScale(0.088);
+        this.storyPortrait.setPosition(pX, pY).setScale(28 / this.storyPortrait.width);
         const btnScale = 0.64;
         const btnW = 180 * btnScale;
         const btnX = cardW / 2 - 10 - btnW * 0.5;
-        const btnY = 12;
+        const btnY = cardH / 2 - 29;
         this.diveInBtn.setPosition(btnX, btnY).setScale(btnScale);
         this.diveInLockedOverlay.setPosition(btnX, btnY).setScale(btnScale);
         const titleLeft = -cardW / 2 + 12;
         const textLeft = -cardW / 2 + 54;
-        const textRight = btnX - btnW * 0.5 - 10;
+        const textRight = cardW / 2 - 14;
         this.storyTitleMaxW = cardW - 24;
-        this.storyTextMaxW = Math.max(120, textRight - textLeft);
+        this.storyTextMaxW = textRight - textLeft;
         this.storyTextMaxH = 44;
-        this.storyMetaMaxW = Math.max(140, textRight - titleLeft);
-        this.storyLevelTitle.setFontSize(16).setStroke("#2E1608", 4).setPosition(titleLeft, -cardH / 2 + 19);
-        this.storyText.setFontSize(12.5).setStroke("#2E1608", 2).setPosition(textLeft, 6).setWordWrapWidth(this.storyTextMaxW, true);
-        this.storyMetaText.setFontSize(11.5).setStroke("#2E1608", 3).setPosition(titleLeft, cardH / 2 - 15);
+        this.storyMetaMaxW = btnX - btnW * 0.5 - 10 - titleLeft;
+        this.storyLevelTitle.setFontSize(16).setStroke("#102b36", 1).setPosition(titleLeft, -cardH / 2 + 19);
+        this.storyText.setFontSize(15).setStroke("#102b36", 0).setPosition(textLeft, -8).setWordWrapWidth(this.storyTextMaxW, true);
+        this.storyMetaText.setFontSize(13).setStroke("#102b36", 0).setPosition(titleLeft, btnY);
         this.storyBarContainer.setPosition(width / 2, height - cardH * 0.5 - 8).setScale(1);
         mapBottom = height - cardH - 16;
       } else {
-        const storyFit2 = Math.min(
+        const storyFit = Math.min(
           1,
           (width - 16) / 880,
           height * (isShortLandscape ? 0.25 : 0.24) / 138
         );
-        const storyBarH2 = 134 * storyFit2;
-        mapBottom = height - storyBarH2 - (isShortLandscape ? 12 : 20);
+        const storyBarH = 134 * storyFit;
+        mapBottom = height - storyBarH - (isShortLandscape ? 12 : 20);
         this.storyBarBg.clear();
         this.drawCartoonPill(this.storyBarBg, -430, -67, 860, 134, 731722, 1064294, 5, 0.96);
         this.storyPortraitRing.clear();
@@ -13740,7 +13793,7 @@
         this.storyPortraitRing.strokeCircle(-366, 0, 38);
         this.storyPortraitRing.lineStyle(2.5, 8188671, 0.75);
         this.storyPortraitRing.strokeCircle(-366, 0, 33);
-        this.storyPortrait.setPosition(-366, 0).setScale(0.155);
+        this.storyPortrait.setPosition(-366, 0).setScale(54 / this.storyPortrait.width);
         this.diveInBtn.setPosition(316, 0).setScale(1);
         this.diveInLockedOverlay.setPosition(316, 0).setScale(1);
         this.storyTitleMaxW = 502;
@@ -13748,29 +13801,14 @@
         this.storyTextMaxH = 46;
         this.storyMetaMaxW = 502;
         this.storyLevelTitle.setFontSize(21).setStroke("#2E1608", 5).setPosition(-308, -42);
-        this.storyText.setFontSize(13.5).setStroke("#2E1608", 2).setPosition(-308, 0).setWordWrapWidth(500, true);
+        this.storyText.setFontSize(13.5).setStroke("#102b36", 0).setPosition(-308, 0).setWordWrapWidth(500, true);
         this.storyMetaText.setFontSize(13).setStroke("#2E1608", 3).setPosition(-308, 44);
-        this.storyBarContainer.setPosition(width / 2, height - storyBarH2 * 0.5 - (isShortLandscape ? 8 : 12)).setScale(storyFit2);
+        this.storyBarContainer.setPosition(width / 2, height - storyBarH * 0.5 - (isShortLandscape ? 8 : 12)).setScale(storyFit);
       }
       const usableH = Math.max(110, mapBottom - mapTop);
       const chapterLevels = getLevelsForMap(this.activeMapId);
       const nodePositions = [];
-      const nodeScale = isPortrait ? Math.min(0.96, Math.max(0.76, width / 420)) : isShortLandscape ? Math.min(0.76, Math.max(0.56, height / 520)) : Math.min(1, Math.max(0.64, Math.min(width / 980, height / 660)));
-      const portraitPatterns = [
-        [0.24, 0.72, 0.28, 0.74, 0.26, 0.72, 0.5],
-        // S-wave left-start
-        [0.74, 0.28, 0.72, 0.26, 0.74, 0.3, 0.5],
-        // S-wave right-start
-        [0.26, 0.52, 0.76, 0.62, 0.34, 0.24, 0.54],
-        // Sweeping C-arc
-        [0.72, 0.48, 0.24, 0.38, 0.66, 0.76, 0.46],
-        // Reverse C-arc
-        [0.22, 0.46, 0.74, 0.5, 0.26, 0.54, 0.76],
-        // Ascending cascade
-        [0.76, 0.52, 0.24, 0.5, 0.74, 0.46, 0.24]
-        // Descending cascade
-      ];
-      const portraitXPattern = portraitPatterns[Math.max(0, this.activeMapId - 1) % portraitPatterns.length] ?? portraitPatterns[0];
+      const nodeScale = isPortrait ? Math.min(0.88, Math.max(0.68, Math.min(width / 440, usableH / 560))) : isShortLandscape ? Math.min(0.76, Math.max(0.56, height / 520)) : Math.min(1, Math.max(0.64, Math.min(width / 980, height / 660)));
       for (let i = 0; i < this.mapNodes.length; i++) {
         const nodeUI = this.mapNodes[i];
         const lvl = chapterLevels[i];
@@ -13779,25 +13817,18 @@
           continue;
         }
         nodeUI.container.setVisible(true);
-        let nx;
-        let ny;
-        if (isPortrait) {
-          const count = chapterLevels.length;
-          if (count <= 2) {
-            nx = width * (i === 0 ? 0.32 : 0.68);
-            ny = mapTop + usableH * (i === 0 ? 0.38 : 0.64);
-          } else {
-            const frac = count > 1 ? i / (count - 1) : 0.5;
-            nx = width * (portraitXPattern[i % portraitXPattern.length] ?? 0.5);
-            ny = mapTop + 34 + (usableH - 76) * frac;
-          }
-        } else {
-          nx = width * (0.08 + lvl.mapX * 0.84);
-          ny = mapTop + usableH * ((lvl.mapY - 0.16) / 0.62);
-        }
-        const marginTop = Math.round(34 * nodeScale) + 8;
-        const marginBot = Math.round(44 * nodeScale) + 6;
-        const clampedY = import_phaser6.default.Math.Clamp(ny, mapTop + marginTop, Math.max(mapTop + marginTop, mapBottom - marginBot));
+        const { x: nx, y: clampedY } = mapNodePosition(
+          i,
+          chapterLevels.length,
+          this.activeMapId,
+          lvl.mapX,
+          lvl.mapY,
+          width,
+          mapTop,
+          mapBottom,
+          nodeScale,
+          isPortrait
+        );
         nodePositions.push({ x: nx, y: clampedY });
         nodeUI.container.setPosition(nx, clampedY).setScale(nodeScale);
         nodeUI.container.setData("baseScale", nodeScale);
@@ -13833,10 +13864,10 @@
           const tStart = 0.22;
           const tEnd = 0.78;
           for (let k = 1; k <= PATH_DOTS_PER_SEGMENT; k++) {
-            const frac = PATH_DOTS_PER_SEGMENT > 1 ? import_phaser6.default.Math.Linear(tStart, tEnd, (k - 1) / (PATH_DOTS_PER_SEGMENT - 1)) : 0.5;
+            const frac = PATH_DOTS_PER_SEGMENT > 1 ? import_phaser8.default.Math.Linear(tStart, tEnd, (k - 1) / (PATH_DOTS_PER_SEGMENT - 1)) : 0.5;
             const arcLift = Math.sin(frac * Math.PI) * arcMag;
-            const px = import_phaser6.default.Math.Linear(a.x, b.x, frac) + perpX * arcLift;
-            const py = import_phaser6.default.Math.Linear(a.y, b.y, frac) + perpY * arcLift;
+            const px = import_phaser8.default.Math.Linear(a.x, b.x, frac) + perpX * arcLift;
+            const py = import_phaser8.default.Math.Linear(a.y, b.y, frac) + perpY * arcLift;
             dotPoints.push({ x: px, y: py, frac });
           }
         }
@@ -13845,9 +13876,12 @@
         for (let s = 1; s < microSteps; s++) {
           const frac = s / microSteps;
           const arcLift = Math.sin(frac * Math.PI) * arcMag;
-          const px = import_phaser6.default.Math.Linear(a.x, b.x, frac) + perpX * arcLift;
-          const py = import_phaser6.default.Math.Linear(a.y, b.y, frac) + perpY * arcLift;
-          if (hasSteppingDots && dotPoints.some((dp) => import_phaser6.default.Math.Distance.Between(px, py, dp.x, dp.y) < minClearance)) {
+          const px = import_phaser8.default.Math.Linear(a.x, b.x, frac) + perpX * arcLift;
+          const py = import_phaser8.default.Math.Linear(a.y, b.y, frac) + perpY * arcLift;
+          if (hasSteppingDots && dotPoints.some((dp) => import_phaser8.default.Math.Distance.Between(px, py, dp.x, dp.y) < minClearance)) {
+            continue;
+          }
+          if (import_phaser8.default.Math.Distance.Between(px, py, a.x, a.y) < 30 * nodeScale || import_phaser8.default.Math.Distance.Between(px, py, b.x, b.y) < 30 * nodeScale) {
             continue;
           }
           this.mapPathGfx.fillStyle(729920, 0.62);
@@ -13904,7 +13938,8 @@
         );
       }
       const branchSpecs = getBranchBonusSpecsForMap(this.activeMapId);
-      const branchScale = nodeScale * (isPortrait ? 0.88 : 0.92);
+      const branchScale = nodeScale * (isPortrait ? 0.84 : 0.92);
+      const placedBonusPositions = [];
       for (let bIdx = 0; bIdx < this.mapBranchBonusNodes.length; bIdx++) {
         const bonusUI = this.mapBranchBonusNodes[bIdx];
         const spec = branchSpecs[bIdx];
@@ -13913,26 +13948,57 @@
           bonusUI.container.setVisible(false);
           continue;
         }
+        const marginTop = Math.round(46 * branchScale) + 8;
+        const marginBot = Math.round(42 * branchScale) + 8;
+        const minBy = mapTop + marginTop;
+        const maxBy = Math.max(minBy, mapBottom - marginBot);
+        const minBx = 38 * branchScale + 8;
+        const maxBx = Math.max(minBx, width - 38 * branchScale - 8);
         let bx;
         let by;
         if (isPortrait) {
-          const parentNormX = parentPos.x / Math.max(1, width);
-          bx = width * (parentNormX < 0.5 ? 0.8 : 0.2);
-          by = parentPos.y - 6;
+          const prefNormX = spec.portraitSide === "left" ? 0.19 : 0.81;
+          const altNormX = spec.portraitSide === "left" ? 0.81 : 0.19;
+          const candidates = [
+            { cx: width * prefNormX, cy: parentPos.y - 8 },
+            { cx: width * prefNormX, cy: parentPos.y - 44 },
+            { cx: width * prefNormX, cy: parentPos.y + 42 },
+            { cx: width * (spec.portraitSide === "left" ? 0.15 : 0.85), cy: parentPos.y },
+            { cx: width * altNormX, cy: parentPos.y - 8 },
+            { cx: width * altNormX, cy: parentPos.y - 44 },
+            { cx: width * altNormX, cy: parentPos.y + 42 }
+          ];
+          let bestX = width * prefNormX;
+          let bestY = parentPos.y - 8;
+          let bestScore = -Infinity;
+          for (const cand of candidates) {
+            const cx = import_phaser8.default.Math.Clamp(cand.cx, minBx, maxBx);
+            const cy = import_phaser8.default.Math.Clamp(cand.cy, minBy, maxBy);
+            let minDist = Infinity;
+            for (const np of nodePositions) {
+              minDist = Math.min(minDist, Math.hypot(cx - np.x, (cy - np.y) * 0.92));
+            }
+            for (const bp of placedBonusPositions) {
+              minDist = Math.min(minDist, Math.hypot(cx - bp.x, cy - bp.y));
+            }
+            if (minDist > bestScore) {
+              bestScore = minDist;
+              bestX = cx;
+              bestY = cy;
+            }
+          }
+          bx = bestX;
+          by = bestY;
         } else {
           bx = width * (0.08 + spec.mapX * 0.84);
           by = mapTop + usableH * ((spec.mapY - 0.16) / 0.62);
         }
-        const marginTop = Math.round(44 * branchScale) + 6;
-        const marginBot = Math.round(42 * branchScale) + 6;
-        const clampedBy = import_phaser6.default.Math.Clamp(
-          by,
-          mapTop + marginTop,
-          Math.max(mapTop + marginTop, mapBottom - marginBot)
-        );
-        const clampedBx = import_phaser6.default.Math.Clamp(bx, 38 * branchScale + 8, width - 38 * branchScale - 8);
+        const clampedBy = import_phaser8.default.Math.Clamp(by, minBy, maxBy);
+        const clampedBx = import_phaser8.default.Math.Clamp(bx, minBx, maxBx);
+        placedBonusPositions.push({ x: clampedBx, y: clampedBy });
         bonusUI.container.setPosition(clampedBx, clampedBy).setScale(branchScale).setVisible(true);
         bonusUI.container.setData("baseScale", branchScale);
+        bonusUI.tagPill?.setVisible(!isPortrait);
         const halfPillW = bonusUI.namePill.width * branchScale * 0.5;
         let pillOffsetX = 0;
         if (clampedBx - halfPillW < 8) {
@@ -13956,8 +14022,8 @@
           const frac = s / bSteps;
           if (frac < 0.16 || frac > 0.84) continue;
           const arcShift = Math.sin(frac * Math.PI) * bArcMag;
-          const px = import_phaser6.default.Math.Linear(parentPos.x, clampedBx, frac) + bPerpX * arcShift;
-          const py = import_phaser6.default.Math.Linear(parentPos.y, clampedBy, frac) + bPerpY * arcShift;
+          const px = import_phaser8.default.Math.Linear(parentPos.x, clampedBx, frac) + bPerpX * arcShift;
+          const py = import_phaser8.default.Math.Linear(parentPos.y, clampedBy, frac) + bPerpY * arcShift;
           this.mapPathGfx.fillStyle(729920, 0.78);
           this.mapPathGfx.fillCircle(px, py, 4.4 * nodeScale);
           this.mapPathGfx.fillStyle(
@@ -13967,9 +14033,6 @@
           this.mapPathGfx.fillCircle(px, py, 2.7 * nodeScale);
         }
       }
-      this.storyBarBg.clear();
-      this.drawCartoonPill(this.storyBarBg, -430, -67, 860, 134, 731722, 1064294, 5, 0.96);
-      this.storyBarContainer.setPosition(width / 2, height - storyBarH * 0.5 - (isShortLandscape ? 8 : 12)).setScale(storyFit);
       this.refreshMapSelectionVisuals(false);
     }
     applySkinPreview(save) {
@@ -14044,7 +14107,7 @@
         const anyUnlocked = tabLevels.some((l) => this.isLevelUnlocked(l));
         const allCleared = tabLevels.length > 0 && tabLevels.every((l) => (this.currentSave.levelStars[l.id] ?? 0) > 0);
         tab.bg.clear();
-        const fill = isSelected ? tab.mapId === 0 ? 16767053 : import_phaser6.default.Display.Color.HexStringToColor(
+        const fill = isSelected ? tab.mapId === 0 ? 16767053 : import_phaser8.default.Display.Color.HexStringToColor(
           STORY_MAPS.find((m) => m.mapId === tab.mapId)?.badgeColor ?? "#4EE1FF"
         ).color : allCleared ? 2926684 : anyUnlocked ? 9261607 : 3886430;
         tab.bg.fillStyle(fill, isSelected ? 1 : 0.94);
@@ -14066,7 +14129,7 @@
         node.isBonus = Boolean(lvl.isBonus);
         const unlocked = this.isLevelUnlocked(lvl);
         const stars = this.currentSave.levelStars[lvl.id] ?? 0;
-        const badgeHex = import_phaser6.default.Display.Color.HexStringToColor(lvl.badgeColor).color;
+        const badgeHex = import_phaser8.default.Display.Color.HexStringToColor(lvl.badgeColor).color;
         node.numText.setText(lvl.isBonus ? "\u2605" : `${lvl.id}`);
         node.namePill.setText(lvl.name);
         node.namePill.setColor(lvl.isBonus ? "#FFE65C" : "#FFFFFF");
@@ -14119,7 +14182,7 @@
         bNode.namePill.setColor(isSky ? "#9BF9FF" : "#FFE65C");
         bNode.namePill.setAlpha(unlocked ? 1 : 0.72);
         if (bNode.tagPill) {
-          bNode.tagPill.setVisible(true);
+          bNode.tagPill.setVisible(this.lastLayoutCssW >= this.lastLayoutCssH);
           bNode.tagPill.setText(isSky ? "SKY BONUS" : "BONUS");
           bNode.tagPill.setBackgroundColor(isSky ? "#4EE1FF" : "#FFE047");
           bNode.tagPill.setColor("#0B2340");
@@ -14198,7 +14261,7 @@
         } else {
           this.mapFinnyAvatar.setPosition(avatarX, avatarY);
         }
-        this.mapFinnyAvatar.setScale(0.16 * sc).setVisible(true);
+        this.mapFinnyAvatar.setScale(36 * sc / this.mapFinnyAvatar.width).setVisible(true);
       } else {
         this.mapSelectRing.clear();
         this.mapFinnyAvatar.setVisible(false);
@@ -14244,7 +14307,7 @@
       this.currentSave = save;
       this.transitioning = false;
       this.titleContainer.setAlpha(1);
-      this.mapContainer.setScale(1).setPosition(0, 0).setAlpha(1);
+      this.mapContainer.setScale(this.currentDpr).setPosition(0, 0).setAlpha(1);
       this.setMapChromeAlpha(1);
       this.mapFinnyAvatar.setAlpha(1);
       this.applySkinPreview(save);
@@ -14280,7 +14343,7 @@
         this.endHeader.setText(params.victory ? "DAILY CLEARED!" : "DAILY ENDED!");
         this.endHeader.setColor(params.victory ? "#6BFF8A" : "#FFE047");
       } else {
-        this.endHeader.setText(params.victory ? "LEVEL CLEAR!" : "FIN-ISHED!");
+        this.endHeader.setText(params.victory ? "Level clear" : "Dive complete");
         this.endHeader.setColor(params.victory ? "#6BFF8A" : "#FFE047");
       }
       this.fitTextWidth(this.endHeader, 456);
@@ -14294,7 +14357,7 @@
         );
       } else {
         this.endSub.setText(
-          params.victory ? params.hasNextLevel ? `${params.levelName} cleared! Spend your Pearls in the Shop or Evolution Tree!` : "You mastered the reef! Evolve & customize Finny!" : `Watch out for nearby predators in ${params.levelName}!`
+          params.victory ? params.hasNextLevel ? params.levelName : "You mastered the reef! Evolve & customize Finny!" : params.escortLost ? `Swim close to guard ${params.escortLost} from predators.` : `Watch out for nearby predators in ${params.levelName}!`
         );
       }
       this.fitTextWidth(this.endSub, 456, 40);
@@ -14302,10 +14365,10 @@
         this.endStars[s].setVisible(params.victory && mode !== "endless");
         this.endStars[s].setTexture(s < params.starsEarned ? "ui_star_gold" : "ui_star_dim");
       }
-      this.endScoreVal.setText(`SCORE: ${params.score}`);
+      this.endScoreVal.setText(`Score  ${params.score.toLocaleString()}`);
       this.fitTextWidth(this.endScoreVal, 456);
       this.endBestVal.setText(
-        mode === "endless" ? `ENDLESS BEST: ${params.highScore} (WAVE ${params.endlessBestWave ?? 1})` : `HIGH SCORE: ${params.highScore}`
+        mode === "endless" ? `ENDLESS BEST: ${params.highScore} (WAVE ${params.endlessBestWave ?? 1})` : `Personal best  ${params.highScore.toLocaleString()}`
       );
       this.fitTextWidth(this.endBestVal, params.isNewBest ? 360 : 456);
       this.endNewBest.setVisible(params.isNewBest);
@@ -14325,12 +14388,13 @@
       this.nextLevelBtn.setVisible(showNext);
       this.playAgainBtn.setVisible(!showNext);
       this.endContainer.setVisible(true);
-      this.endCard.setScale(0.84);
+      this.scene.tweens.killTweensOf(this.endCard);
       const targetScale = Math.min(
         1,
         (this.lastLayoutCssW - 32) / 540,
         (this.lastLayoutCssH - 32) / 460
       );
+      this.endCard.setScale(targetScale * 0.98);
       this.scene.tweens.add({
         targets: this.endCard,
         scale: targetScale,
@@ -14415,11 +14479,11 @@
       if (params.gameMode === "endless") {
         const target = Math.max(1, params.endlessWaveTarget ?? 12);
         const kills = params.endlessWaveKills ?? 0;
-        ratio = import_phaser6.default.Math.Clamp(kills / target, 0, 1);
+        ratio = import_phaser8.default.Math.Clamp(kills / target, 0, 1);
         growthHeaderStr = `WAVE ${params.endlessWave ?? 1} \u2022 ${kills}/${target} \u2022 ${tierCfg.name}`;
         growthColorStr = "#FF9E3D";
       } else if (params.level.isBonus && params.level.bonusDuration) {
-        ratio = import_phaser6.default.Math.Clamp(params.bonusTimer / params.level.bonusDuration, 0, 1);
+        ratio = import_phaser8.default.Math.Clamp(params.bonusTimer / params.level.bonusDuration, 0, 1);
         growthHeaderStr = `BONUS \u2022 ${Math.ceil(params.bonusTimer)}s LEFT`;
         growthColorStr = "#FFE047";
       } else if (params.mermaidActive) {
@@ -14427,7 +14491,7 @@
         growthHeaderStr = "MERMAID BONUS! GRAB PEARLS!";
         growthColorStr = "#9BF9FF";
       } else {
-        ratio = import_phaser6.default.Math.Clamp(params.growth / Math.max(1, params.goalGrowth), 0, 1);
+        ratio = import_phaser8.default.Math.Clamp(params.growth / Math.max(1, params.goalGrowth), 0, 1);
         const customName = sanitizeFishName(this.currentSave.fishName).toUpperCase();
         growthHeaderStr = `${customName} \u2022 ${tierCfg.name}`;
         growthColorStr = tierCfg.color;
@@ -14444,7 +14508,7 @@
         this.growthFill.fillStyle(467e3, 1);
         this.growthFill.fillRoundedRect(10, 20, 216, 10, 5);
         if (ratio > 0.01) {
-          const fillHex = params.gameMode === "endless" ? 16743239 : params.level.isBonus ? 16769095 : import_phaser6.default.Display.Color.HexStringToColor(tierCfg.color).color;
+          const fillHex = params.gameMode === "endless" ? 16743239 : params.level.isBonus ? 16769095 : import_phaser8.default.Display.Color.HexStringToColor(tierCfg.color).color;
           this.growthFill.fillStyle(fillHex, 1);
           this.growthFill.fillRoundedRect(10, 20, Math.max(10, 216 * ratio), 10, 5);
         }
@@ -14466,7 +14530,7 @@
           this.bossHintText.setText(bHint).setColor(bColor);
           this.fitTextWidth(this.bossHintText, 282);
         }
-        const hpRatio = import_phaser6.default.Math.Clamp(params.bossHp / Math.max(1, params.bossMaxHp), 0, 1);
+        const hpRatio = import_phaser8.default.Math.Clamp(params.bossHp / Math.max(1, params.bossMaxHp), 0, 1);
         if (Math.abs(hpRatio - this.lastBossHpRatio) > 5e-3) {
           this.lastBossHpRatio = hpRatio;
           this.bossBarFill.clear();
@@ -14481,7 +14545,7 @@
         this.bossBarContainer.setVisible(false);
         this.chompMeterGroup.setVisible(true);
         const comboTier = getComboTier(params.combo);
-        const frenzyRatio = import_phaser6.default.Math.Clamp(params.frenzyMeter / 100, 0, 1);
+        const frenzyRatio = import_phaser8.default.Math.Clamp(params.frenzyMeter / 100, 0, 1);
         const frenzyHex = params.combo >= 2 ? comboTier.hex : 4114687;
         if (params.combo >= 2) {
           if (comboTier.label !== this.lastChompTitleStr || comboTier.color !== this.lastChompTitleColor) {
@@ -15897,6 +15961,8 @@
   };
   var SPRITE_PATHS = {
     pip: "assets/sprites/player_fish.png",
+    youngGull: "assets/swim/young-swooper.webp",
+    adultGull: "assets/swim/adult-swooper.webp",
     marlo: "assets/sprites/seahorse.png",
     clownfish: "assets/sprites/clownfish.png",
     minnow: "assets/sprites/minnow.png",
@@ -16102,19 +16168,18 @@
     currentLevel = null;
     beats = [];
     beatIndex = 0;
-    animId = null;
-    lastTs = 0;
-    elapsed = 0;
-    beatElapsed = 0;
-    typedChars = 0;
-    autoAdvanceTimer = 0;
+    panels = /* @__PURE__ */ new Map();
+    openingPanels = [
+      ["first-light", "first-bite"],
+      ["meet-at-the-arch", "through-the-arch"]
+    ];
     keyHandler;
     resizeHandler;
+    swimImages = /* @__PURE__ */ new Map();
     bgImages = /* @__PURE__ */ new Map();
     spriteImages = /* @__PURE__ */ new Map();
     constructor(callbacks) {
       this.callbacks = callbacks;
-      this.preloadAssets();
       this.styleEl = document.createElement("style");
       this.styleEl.textContent = `
       .chomp-cutscene-backdrop {
@@ -16395,6 +16460,18 @@
           padding: 8px 16px;
         }
       }
+      .chomp-cutscene-title, .chomp-cutscene-text, .chomp-cutscene-badge,
+      .chomp-cutscene-speaker { text-shadow: none; overflow-wrap: anywhere; }
+      .chomp-cutscene-text { font: 500 clamp(15px,2.3vw,21px)/1.4 VarelaRound,sans-serif; }
+      .chomp-cutscene-backdrop { width: 100%; }
+      @media (max-width: 600px) {
+        .chomp-cutscene-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+        .chomp-cutscene-head-left { flex-direction: column; align-items: flex-start; gap: 3px; }
+        .chomp-cutscene-head-right { flex-direction: column-reverse; gap: 4px; }
+        .chomp-cutscene-badge { max-width: 100%; white-space: normal; }
+        .chomp-cutscene-text { min-height: 0; }
+      }
+      .chomp-cutscene-tap-hint { display:none; }
     `;
       document.head.appendChild(this.styleEl);
       this.root = document.createElement("div");
@@ -16461,23 +16538,33 @@
       this.resizeHandler = () => {
         if (this.visible) {
           this.resizeCanvas();
-          this.renderFrame(this.elapsed);
+          this.drawPage();
         }
       };
       window.addEventListener("resize", this.resizeHandler);
     }
-    preloadAssets() {
-      for (const [idStr, src] of Object.entries(BIOME_BG_PATHS)) {
+    preloadAssets(mapId) {
+      const id = BIOME_BG_PATHS[mapId] ? mapId : 1;
+      if (!this.bgImages.has(id)) {
         const img = new Image();
         img.decoding = "async";
-        img.src = src;
-        this.bgImages.set(Number(idStr), img);
+        img.onload = () => this.drawPage();
+        img.src = BIOME_BG_PATHS[id];
+        this.bgImages.set(id, img);
       }
+      if (this.spriteImages.size) return;
       for (const [key, src] of Object.entries(SPRITE_PATHS)) {
         const img = new Image();
-        img.decoding = "async";
+        img.onload = () => this.drawPage();
         img.src = src;
         this.spriteImages.set(key, img);
+        const swimKey = key === "marlo" ? "seahorse" : key;
+        if (swimKey in swimClips_default) {
+          const swim = new Image();
+          swim.onload = () => this.drawPage();
+          swim.src = "assets/swim/" + swimKey + ".webp";
+          this.swimImages.set(key, swim);
+        }
       }
     }
     resizeCanvas() {
@@ -16495,6 +16582,7 @@
       return this.visible;
     }
     open(level, fishName = DEFAULT_FISH_NAME) {
+      this.panels.clear();
       this.currentLevel = level;
       const rawBeats = level.cutsceneBeats && level.cutsceneBeats.length > 0 ? level.cutsceneBeats : [{ speaker: "NARRATOR", text: level.story, mood: "calm" }];
       this.beats = rawBeats.map((b) => ({
@@ -16503,10 +16591,6 @@
         text: applyFishName(b.text, fishName)
       }));
       this.beatIndex = 0;
-      this.elapsed = 0;
-      this.beatElapsed = 0;
-      this.typedChars = 0;
-      this.autoAdvanceTimer = 0;
       this.visible = true;
       const mapCfg = level.isBonus ? null : getStoryMapConfig(level.mapId);
       this.badgeEl.textContent = level.isBonus ? "BONUS ATOLL" : `MAP ${level.mapId} \u2022 ${(mapCfg?.title ?? level.biome).toUpperCase()}`;
@@ -16516,17 +16600,13 @@
       this.refreshBeatUI();
       this.root.classList.add("open");
       this.resizeCanvas();
-      this.lastTs = performance.now();
-      this.renderFrame(0);
-      this.startLoop();
+      this.drawPage();
     }
     close() {
       this.visible = false;
       this.root.classList.remove("open");
-      this.stopLoop();
     }
     destroy() {
-      this.stopLoop();
       window.removeEventListener("keydown", this.keyHandler);
       window.removeEventListener("resize", this.resizeHandler);
       this.root.remove();
@@ -16535,19 +16615,10 @@
     advanceOrFinish() {
       if (!this.visible) return;
       this.callbacks.onClickSfx?.();
-      const beat = this.beats[this.beatIndex];
-      if (beat && this.typedChars < beat.text.length) {
-        this.typedChars = beat.text.length;
-        this.subtitleEl.textContent = beat.text;
-        this.autoAdvanceTimer = 0;
-        return;
-      }
       if (this.beatIndex < this.beats.length - 1) {
-        this.beatIndex += 1;
-        this.beatElapsed = 0;
-        this.typedChars = 0;
-        this.autoAdvanceTimer = 0;
+        this.beatIndex++;
         this.refreshBeatUI();
+        this.drawPage();
       } else {
         this.finish();
       }
@@ -16564,7 +16635,8 @@
       const speaker = beat.speaker.toUpperCase();
       this.speakerEl.textContent = speaker;
       this.speakerEl.style.color = SPEAKER_COLORS[speaker] ?? (speaker.includes("BOSS") || speaker.includes("GULL") || speaker.includes("BRUISER") || speaker.includes("QUEEN") || speaker.includes("SLICK") || speaker.includes("MORA") || speaker.includes("HAMMERHEAD") || speaker.includes("ORCA") || speaker.includes("SLUDGE") || speaker.includes("WARDEN") ? "#FF6B7D" : "#FFE047");
-      this.subtitleEl.textContent = "";
+      this.subtitleEl.textContent = beat.text;
+      this.subtitleEl.setAttribute("aria-live", "polite");
       const isLast = this.beatIndex >= this.beats.length - 1;
       this.nextBtn.textContent = isLast ? "DIVE IN! \u25B6" : "NEXT \u25B6";
       this.dotsEl.innerHTML = "";
@@ -16574,55 +16646,46 @@
         this.dotsEl.appendChild(dot);
       }
     }
-    startLoop() {
-      this.stopLoop();
-      const tick = (now) => {
-        if (!this.visible) return;
-        const dt = Math.min(0.05, Math.max(8e-3, (now - this.lastTs) / 1e3));
-        this.lastTs = now;
-        this.step(dt);
-        this.animId = requestAnimationFrame(tick);
-      };
-      this.animId = requestAnimationFrame(tick);
-    }
-    stopLoop() {
-      if (this.animId !== null) {
-        cancelAnimationFrame(this.animId);
-        this.animId = null;
-      }
-    }
-    step(dt) {
-      this.elapsed += dt;
-      this.beatElapsed += dt;
-      const beat = this.beats[this.beatIndex];
-      if (beat) {
-        const charsPerSec = 42;
-        const targetChars = Math.min(beat.text.length, Math.floor(this.beatElapsed * charsPerSec) + 1);
-        if (targetChars > this.typedChars) {
-          this.typedChars = targetChars;
-          this.subtitleEl.textContent = beat.text.slice(0, this.typedChars);
-        } else if (this.typedChars >= beat.text.length) {
-          this.autoAdvanceTimer += dt;
-          const holdSec = this.beatIndex < this.beats.length - 1 ? 3.2 : 4.6;
-          if (this.autoAdvanceTimer >= holdSec) {
-            if (this.beatIndex < this.beats.length - 1) {
-              this.beatIndex += 1;
-              this.beatElapsed = 0;
-              this.typedChars = 0;
-              this.autoAdvanceTimer = 0;
-              this.refreshBeatUI();
-            } else {
-              this.finish();
-              return;
-            }
-          }
+    drawPage() {
+      if (!this.visible || !this.currentLevel) return;
+      this.resizeCanvas();
+      const { width, height } = this.canvas;
+      const pixelRatio = height / Math.max(1, this.canvas.clientHeight);
+      const top = Math.round(this.headerEl.getBoundingClientRect().height * pixelRatio);
+      const room = Math.max(1, height - top - Math.round(this.subbarEl.getBoundingClientRect().height * pixelRatio));
+      const level = this.currentLevel;
+      const portrait = width < room;
+      const loadPanel = (index) => {
+        const name = this.openingPanels[level.id - 1]?.[index] ?? `${level.id}-${index + 1}`;
+        const path = "assets/story/" + (portrait ? "portrait/" : "") + name + ".webp";
+        let image2 = this.panels.get(path);
+        if (!image2) {
+          image2 = new Image();
+          image2.decoding = "async";
+          image2.onload = image2.onerror = () => {
+            if (this.visible && this.currentLevel === level && this.beatIndex === index) this.drawPage();
+          };
+          this.panels.set(path, image2);
+          image2.src = path;
         }
+        return image2;
+      };
+      const image = loadPanel(this.beatIndex);
+      if (this.beatIndex + 1 < this.beats.length) loadPanel(this.beatIndex + 1);
+      if (!image.naturalWidth) {
+        if (image.complete) {
+          this.preloadAssets(level.mapId);
+          this.renderFrame(0.6 + this.beatIndex * 1.9);
+        } else {
+          this.ctx.fillStyle = "#103b4b";
+          this.ctx.fillRect(0, 0, width, height);
+        }
+        return;
       }
-      this.renderFrame(this.elapsed);
+      const scale = Math.max(width / image.naturalWidth, room / image.naturalHeight);
+      const w = image.naturalWidth * scale, h = image.naturalHeight * scale;
+      this.ctx.drawImage(image, (width - w) / 2, top + (room - h) / 2, w, h);
     }
-    // ===========================================================================
-    // --- FULL-SCREEN VECTOR TOON STORYBOARD RENDERER ---
-    // ===========================================================================
     renderFrame(t) {
       const ctx = this.ctx;
       const level = this.currentLevel;
@@ -16639,7 +16702,7 @@
       const openH = Math.max(160, ch - topSafe - bottomSafe);
       const openCenterY = topSafe + openH * 0.5;
       const targetZoom = beat?.cameraZoom ?? 1;
-      const zoomEase = 1 + (targetZoom - 1) * Math.min(1, this.beatElapsed * 0.65);
+      const zoomEase = targetZoom;
       const breatheZoom = zoomEase + Math.sin(t * 0.65) * 0.012;
       const panNorm = Math.sin(t * 0.45) * 0.014 + (beat?.cameraPanX ?? 0) / 640 * 0.04;
       ctx.save();
@@ -16795,7 +16858,7 @@
     // --- STORY SCENE CHOREOGRAPHY ---
     // ===========================================================================
     drawStoryScene(ctx, W, H, mapId, scene, t) {
-      const bob = Math.sin(t * 3.1) * 8;
+      const bob = Math.sin(t * 3.1) * 2;
       const pipX = 185 + Math.sin(t * 1.4) * 16;
       const pipY = 172 + bob;
       if (scene === "hatch_plankton") {
@@ -16855,10 +16918,10 @@
       } else if (scene === "crab_gull_patrol") {
         this.drawPip(ctx, 175, 184 + bob, 1.05, 1, t, true);
         this.drawCrab(ctx, 435 + Math.sin(t * 2.5) * 24, H - 56, 1.05, t, false);
-        this.drawGull(ctx, 455 + Math.cos(t * 2.2) * 42, 82 + Math.sin(t * 3) * 12, 0.95, t);
+        this.drawGull(ctx, 455 + Math.cos(t * 2.2) * 42, 82 + Math.sin(t * 3) * 12, 0.95, false);
       } else if (scene === "boss_gull") {
         this.drawPip(ctx, 158, 186 + bob, 1.1, 1, t, true);
-        this.drawGull(ctx, 448 + Math.cos(t * 2.5) * 32, 114 + Math.sin(t * 3.2) * 15, 1.48, t);
+        this.drawGull(ctx, 448 + Math.cos(t * 2.5) * 32, 114 + Math.sin(t * 3.2) * 15, 1.48, true);
         this.drawRazorfinScrap(ctx, 320, 242 + Math.sin(t * 2) * 6);
       } else if (scene === "marlo_grass" || scene === "empty_nest") {
         this.drawPip(ctx, 185, 170 + bob, 1.05, 1, t, true);
@@ -17045,7 +17108,7 @@
       } else if (scene === "betrayal") {
         this.drawPip(ctx, 165, 180 + bob, 1.12, 1, t, true);
         this.drawOtter(ctx, 426, 196 + bob * 0.6, 1.06, t, true);
-        this.drawGull(ctx, 476, 102 - bob * 0.6, 1.08, t);
+        this.drawGull(ctx, 476, 102 - bob * 0.6, 1.08, true);
       } else if (scene === "boss_razorfin") {
         this.drawPip(ctx, 158, 182 + bob, 1.22, 1, t, true);
         this.drawTidePearl(ctx, 320, 84 + Math.sin(t * 3) * 7, 32, t);
@@ -17064,14 +17127,28 @@
       const aspect = img.naturalHeight / img.naturalWidth;
       const w = targetWidth;
       const h = w * aspect;
-      const squash = 1 + Math.sin(t * 5.2) * 0.032 * bounceAmp;
-      const stretch = 1 / squash;
-      const tilt = Math.sin(t * 2.8) * 0.055 * bounceAmp;
       ctx.save();
       ctx.translate(x, y);
-      ctx.rotate(tilt * dir);
-      ctx.scale(dir * squash, stretch);
-      ctx.drawImage(img, -w * 0.5, -h * 0.5, w, h);
+      ctx.scale(dir, 1);
+      const clip = swimClips_default[key === "marlo" ? "seahorse" : key];
+      const sheet = this.swimImages.get(key);
+      if (clip && sheet?.complete && sheet.naturalWidth) {
+        const frame = Math.floor(t * 12 * bounceAmp) % 12;
+        const scale = w / img.naturalWidth * clip.scale;
+        ctx.drawImage(
+          sheet,
+          frame % 4 * clip.width,
+          Math.floor(frame / 4) * clip.height,
+          clip.width,
+          clip.height,
+          -clip.width * scale / 2,
+          -clip.height * scale / 2,
+          clip.width * scale,
+          clip.height * scale
+        );
+      } else {
+        ctx.drawImage(img, -w * 0.5, -h * 0.5, w, h);
+      }
       ctx.restore();
       return true;
     }
@@ -17284,59 +17361,15 @@
       ctx.stroke();
       ctx.restore();
     }
-    drawGull(ctx, x, y, scale, t) {
+    drawGull(ctx, x, y, scale, adult) {
+      const sheet = this.spriteImages.get(adult ? "adultGull" : "youngGull");
+      if (!sheet?.naturalWidth) return;
+      const cel = 384;
+      const size = 142 * scale;
       ctx.save();
       ctx.translate(x, y);
-      ctx.scale(scale, scale);
-      ctx.lineJoin = "round";
-      ctx.lineCap = "round";
-      const flap = Math.sin(t * 9.5) * 15;
-      ctx.fillStyle = "#CFE4F2";
-      ctx.strokeStyle = OUTLINE4;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(-4, -5);
-      ctx.quadraticCurveTo(16, -34 + flap, 40, -14 + flap);
-      ctx.lineTo(14, 2);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      const bodyGrad = ctx.createLinearGradient(0, -18, 0, 18);
-      bodyGrad.addColorStop(0, "#FFFFFF");
-      bodyGrad.addColorStop(0.65, "#EBF4FA");
-      bodyGrad.addColorStop(1, "#BDD5E8");
-      ctx.fillStyle = bodyGrad;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, 29, 17, -0.08, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = "#FFFFFF";
-      ctx.beginPath();
-      ctx.moveTo(-2, -1);
-      ctx.quadraticCurveTo(20, -26 - flap * 0.7, 46, -4 - flap * 0.7);
-      ctx.lineTo(12, 8);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = "#1E3A6E";
-      ctx.beginPath();
-      ctx.ellipse(-12, -14, 12, 6, -0.18, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = "#FFE047";
-      ctx.fillRect(-17, -14, 10, 3);
-      const beakGrad = ctx.createLinearGradient(-24, -6, -46, 8);
-      beakGrad.addColorStop(0, "#FFD447");
-      beakGrad.addColorStop(1, "#F28B1D");
-      ctx.fillStyle = beakGrad;
-      ctx.beginPath();
-      ctx.moveTo(-24, -5);
-      ctx.quadraticCurveTo(-45, -1, -44, 5);
-      ctx.lineTo(-22, 9);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      this.drawGlossyEye(ctx, -14, -4, 5.2, "#4EE1FF", true);
+      ctx.scale(-1, 1);
+      ctx.drawImage(sheet, cel, 0, cel, cel, -size / 2, -size * 0.52, size, size);
       ctx.restore();
     }
     drawNova(ctx, x, y, scale, t) {
@@ -17764,11 +17797,11 @@
     drawCage(ctx, x, y, fishCount, t) {
       ctx.save();
       ctx.translate(x, y);
-      const cast = [RIG_CAST.dot, RIG_CAST.school_coral, RIG_CAST.school_aqua];
+      const cast2 = [RIG_CAST.dot, RIG_CAST.school_coral, RIG_CAST.school_aqua];
       for (let i = 0; i < fishCount; i++) {
         this.drawRiggedFish(
           ctx,
-          cast[i % cast.length],
+          cast2[i % cast2.length],
           (i - (fishCount - 1) / 2) * 24,
           i % 2 * 14 - 4,
           0.48,
@@ -18336,7 +18369,7 @@
   };
 
   // src/scenes/ReefScene.ts
-  var ReefScene = class _ReefScene extends import_phaser7.default.Scene {
+  var ReefScene = class _ReefScene extends import_phaser9.default.Scene {
     screen = "title";
     victory = false;
     isPaused = false;
@@ -18389,7 +18422,6 @@
       swimAnimKey: "player-swim",
       chompTexKey: "player_chomp",
       chompAnimKey: "player-chomp",
-      megaTexKey: "player_megajaw",
       frameScaleMult: 1
     };
     equippedTrail = "bubbles";
@@ -18460,6 +18492,8 @@
     mermaidEndX = 0;
     mermaidPrevY = 480;
     // Entities
+    companion = null;
+    bedOutcrops = [];
     fishes = [];
     clams = [];
     pearlChests = [];
@@ -18526,6 +18560,8 @@
     // Mobile Performance & Adaptive Throttling
     envGfxTimer = 0;
     floraGfxTimer = 0;
+    evoFxTimer = 0;
+    activeScorePopups = 0;
     perfLowFrames = 0;
     perfWarmupTimer = 1.5;
     planktonHidden = false;
@@ -18622,6 +18658,8 @@
       this.pointerActive = false;
       this.envGfxTimer = 0;
       this.floraGfxTimer = 0;
+      this.evoFxTimer = 0;
+      this.activeScorePopups = 0;
       this.perfLowFrames = 0;
       this.perfWarmupTimer = 1.5;
       this.planktonHidden = false;
@@ -18636,18 +18674,23 @@
       this.uiCamera.setZoom(1);
       this.cameras.cameras = [this.bgCamera, this.cameras.main, this.uiCamera];
       const bgMask = this.cameras.main.id | this.uiCamera.id;
-      const worldMask = this.bgCamera.id | this.uiCamera.id;
+      const worldMask2 = this.bgCamera.id | this.uiCamera.id;
       const uiMask = this.cameras.main.id | this.bgCamera.id;
       this.preRenderHandler = () => {
         const list = this.children.list;
         for (let i = 0; i < list.length; i++) {
           const obj = list[i];
-          if (obj.getData("screenBG")) obj.cameraFilter = bgMask;
-          else if (obj.getData("screenUI")) obj.cameraFilter = uiMask;
-          else obj.cameraFilter = worldMask;
+          if (!obj.data) {
+            obj.cameraFilter = worldMask2;
+          } else {
+            const dataList = obj.data.list;
+            if (dataList.screenBG) obj.cameraFilter = bgMask;
+            else if (dataList.screenUI) obj.cameraFilter = uiMask;
+            else obj.cameraFilter = worldMask2;
+          }
         }
       };
-      this.events.on(import_phaser7.default.Scenes.Events.PRE_RENDER, this.preRenderHandler);
+      this.events.on(import_phaser9.default.Scenes.Events.PRE_RENDER, this.preRenderHandler);
       this.buildEnvironment();
       this.inkOverlayGfx = this.add.graphics().setScrollFactor(0).setDepth(480).setVisible(false).setData("screenUI", true);
       this.inkBlotchSprites = [];
@@ -18866,7 +18909,7 @@
       this.registerWindowGame();
       this.events.once("shutdown", () => {
         if (this.preRenderHandler) {
-          this.events.off(import_phaser7.default.Scenes.Events.PRE_RENDER, this.preRenderHandler);
+          this.events.off(import_phaser9.default.Scenes.Events.PRE_RENDER, this.preRenderHandler);
           this.preRenderHandler = null;
         }
         if (this.resizeHandler) {
@@ -18895,6 +18938,13 @@
     }
     preloadExtraSpritesInBackground() {
       let queued = false;
+      for (const [key, clip] of Object.entries(swimClips_default)) {
+        this.load.spritesheet("swim-" + key, "assets/swim/" + key + ".webp", {
+          frameWidth: clip.width,
+          frameHeight: clip.height
+        });
+        queued = true;
+      }
       for (const meta of Object.values(EXTRA_FISH_SPRITES)) {
         if (!this.textures.exists(meta.textureKey)) {
           this.load.image(meta.textureKey, meta.iconFile);
@@ -18903,7 +18953,6 @@
       }
       const deferredSprites = [
         ["mermaid_majestic", "assets/sprites/mermaid_majestic.png"],
-        ["coastal_swooper", "assets/sprites/coastal_swooper.png"],
         ["submarine", "assets/sprites/submarine.png"],
         ["depth_charge", "assets/sprites/depth_charge.png"],
         ["boss_sub", "assets/sprites/boss_sub.png"],
@@ -18948,6 +18997,8 @@
       this.seabedCausticsGfx = this.add.graphics().setDepth(51);
       this.animatedFloraGfx = this.add.graphics().setDepth(55);
       this.drawSandySeabed();
+      this.bedOutcrops = [160, 388, 760, 1135, 1400, 1910, 2120].map((x, i) => this.add.image(x, this.getSeabedY(x) + (i % 2 ? 6 : 16), "bed-coral").setOrigin(0.5, 0.94).setDepth(i % 2 ? 49 : 52).setFlipX(i % 3 === 0));
+      this.dressSeabed(1);
       this.buildSeabedFlora();
       this.biolumeCoralsGfx = this.add.graphics().setDepth(58);
       this.biolumeCoralSprites = [];
@@ -18965,32 +19016,32 @@
       const planktonColors = [7077866, 8188671, 13733119, 10420144, 16770667];
       for (let i = 0; i < planktonCount; i++) {
         const dot = this.add.circle(
-          import_phaser7.default.Math.Between(40, WORLD_WIDTH - 40),
-          import_phaser7.default.Math.Between(WATER_SURFACE_Y + 40, WORLD_HEIGHT - 50),
-          import_phaser7.default.Math.FloatBetween(2.5, 5.5),
+          import_phaser9.default.Math.Between(40, WORLD_WIDTH - 40),
+          import_phaser9.default.Math.Between(WATER_SURFACE_Y + 40, WORLD_HEIGHT - 50),
+          import_phaser9.default.Math.FloatBetween(2.5, 5.5),
           planktonColors[i % planktonColors.length],
           0
         ).setDepth(130).setVisible(false);
         this.planktonParticles.push({
           dot,
-          vx: import_phaser7.default.Math.FloatBetween(-16, 16),
-          vy: import_phaser7.default.Math.FloatBetween(-14, -4),
-          phase: import_phaser7.default.Math.FloatBetween(0, Math.PI * 2)
+          vx: import_phaser9.default.Math.FloatBetween(-16, 16),
+          vy: import_phaser9.default.Math.FloatBetween(-14, -4),
+          phase: import_phaser9.default.Math.FloatBetween(0, Math.PI * 2)
         });
       }
       this.dayNightTintRect = this.add.rectangle(0, 0, viewW, viewH, 464184, 0).setOrigin(0, 0).setScrollFactor(0).setDepth(280).setData("screenUI", true);
       const bubbleCount = mobile ? 14 : 22;
       for (let i = 0; i < bubbleCount; i++) {
         const b = this.add.image(
-          import_phaser7.default.Math.Between(60, WORLD_WIDTH - 60),
-          import_phaser7.default.Math.Between(WATER_SURFACE_Y, WORLD_HEIGHT - 40),
+          import_phaser9.default.Math.Between(60, WORLD_WIDTH - 60),
+          import_phaser9.default.Math.Between(WATER_SURFACE_Y, WORLD_HEIGHT - 40),
           "fx_bubble"
-        ).setScale(import_phaser7.default.Math.FloatBetween(0.22, 0.65)).setAlpha(import_phaser7.default.Math.FloatBetween(0.25, 0.58)).setDepth(25);
+        ).setScale(import_phaser9.default.Math.FloatBetween(0.22, 0.65)).setAlpha(import_phaser9.default.Math.FloatBetween(0.25, 0.58)).setDepth(25);
         this.ambientBubbles.push({
           img: b,
-          vy: import_phaser7.default.Math.FloatBetween(28, 68),
-          sway: import_phaser7.default.Math.FloatBetween(12, 32),
-          phase: import_phaser7.default.Math.FloatBetween(0, Math.PI * 2)
+          vy: import_phaser9.default.Math.FloatBetween(28, 68),
+          sway: import_phaser9.default.Math.FloatBetween(12, 32),
+          phase: import_phaser9.default.Math.FloatBetween(0, Math.PI * 2)
         });
       }
       this.updateParticleVisibility();
@@ -19023,7 +19074,7 @@
       g.lineTo(WORLD_WIDTH + step, seabedBottom);
       g.closePath();
       g.fillPath();
-      g.lineStyle(3, 1055802, 0.85);
+      g.lineStyle(1.5, 12429182, 0.7);
       g.beginPath();
       for (let i = 0; i < pts.length; i++) {
         const p = pts[i];
@@ -19099,7 +19150,7 @@
         g.fillCircle(x + 14, sy + 12 + x * 11 % 28, 2.1);
         g.fillCircle(x - 18, sy + 30 + x * 19 % 22, 1.8);
       }
-      g.lineStyle(3.8, 1055802, 1);
+      g.lineStyle(1.8, 9928279, 0.75);
       g.beginPath();
       for (let i = 0; i < pts.length; i++) {
         const p = pts[i];
@@ -19135,7 +19186,16 @@
         g.fillRoundedRect(cx - 24, cy - 4, 114, 34, 16);
       }
     }
+    dressSeabed(mapId) {
+      const beds = mapId === 2 || mapId === 4 ? ["grass", "sandstone"] : [5, 7, 8, 9, 10, 11].includes(mapId) ? ["sponge", "sandstone"] : mapId === 12 ? ["sandstone", "coral"] : ["coral", "grass", "sandstone"];
+      this.bedOutcrops.forEach((rock, i) => {
+        rock.setTexture("bed-" + beds[i % beds.length]);
+        rock.setScale((162 + i * 41 % 110) / rock.width);
+        rock.setTint(i % 2 ? 10867658 : 16777215);
+      });
+    }
     applyBiomeTheme(level) {
+      this.dressSeabed(level.mapId);
       if (this.textures.exists(level.bgTextureKey)) {
         this.farBg.setTexture(level.bgTextureKey);
       } else {
@@ -19181,8 +19241,8 @@
       this.farBg.setSize(w, h);
       const farScale = Math.max(cssH / 1024, 0.55) * dpr;
       this.farBg.setTileScale(farScale, farScale);
-      const midH = Math.min(cssH * 0.56, 520) * dpr;
-      const midScale = midH / 1024;
+      const midH = Math.min(cssH * 0.42, 360) * dpr;
+      const midScale = midH / this.midBg.texture.getSourceImage().height;
       this.midBg.setPosition(0, h).setSize(w, midH).setTileScale(midScale, midScale);
       this.dayNightTintRect?.setSize(w, h);
       this.bgCamera?.setSize(w, h);
@@ -19203,9 +19263,9 @@
       const cssH = Math.max(240, this.scale.height / dpr);
       if (this.screen === "playing") {
         const isPortrait = cssH > cssW;
-        const baseZoom = isPortrait ? import_phaser7.default.Math.Clamp(cssW / 560, 0.62, 1) : import_phaser7.default.Math.Clamp(Math.min(cssW / 1040, cssH / 620), 0.56, 1);
+        const baseZoom = isPortrait ? import_phaser9.default.Math.Clamp(cssW / 560, 0.62, 1) : import_phaser9.default.Math.Clamp(Math.min(cssW / 1040, cssH / 620), 0.56, 1);
         const userScale = this.saveData.settings?.cameraZoomScale ?? 1;
-        const worldZoom = import_phaser7.default.Math.Clamp(baseZoom * userScale, 0.45, 1.25);
+        const worldZoom = import_phaser9.default.Math.Clamp(baseZoom * userScale, 0.45, 1.25);
         this.cameras.main.setZoom(dpr * worldZoom);
       } else {
         const menuZoom = cssW < 640 ? 0.72 : 1;
@@ -19221,11 +19281,11 @@
       const kb = this.input.keyboard;
       if (kb) {
         this.cursors = kb.createCursorKeys();
-        this.keyW = kb.addKey(import_phaser7.default.Input.Keyboard.KeyCodes.W);
-        this.keyA = kb.addKey(import_phaser7.default.Input.Keyboard.KeyCodes.A);
-        this.keyS = kb.addKey(import_phaser7.default.Input.Keyboard.KeyCodes.S);
-        this.keyD = kb.addKey(import_phaser7.default.Input.Keyboard.KeyCodes.D);
-        this.keySpace = kb.addKey(import_phaser7.default.Input.Keyboard.KeyCodes.SPACE);
+        this.keyW = kb.addKey(import_phaser9.default.Input.Keyboard.KeyCodes.W);
+        this.keyA = kb.addKey(import_phaser9.default.Input.Keyboard.KeyCodes.A);
+        this.keyS = kb.addKey(import_phaser9.default.Input.Keyboard.KeyCodes.S);
+        this.keyD = kb.addKey(import_phaser9.default.Input.Keyboard.KeyCodes.D);
+        this.keySpace = kb.addKey(import_phaser9.default.Input.Keyboard.KeyCodes.SPACE);
         this.keySpace.on("down", () => {
           if (this.screen === "playing" && !this.isAnyModalOpen()) {
             this.triggerDash();
@@ -19328,15 +19388,15 @@
       if (this.screen === "playing" && !this.mermaidActive && this.fishes.length > 0) {
         this.npcBubbleTimer -= dt;
         if (this.npcBubbleTimer <= 0) {
-          this.npcBubbleTimer = import_phaser7.default.Math.FloatBetween(3, 5.2);
+          this.npcBubbleTimer = import_phaser9.default.Math.FloatBetween(3, 5.2);
           const view = this.cameras.main.worldView;
           const onScreen = this.fishes.filter(
             (f) => f.targetObj.x > view.left + 70 && f.targetObj.x < view.right - 70 && f.targetObj.y > view.top + 95 && f.targetObj.y < view.bottom - 60
           );
           if (onScreen.length > 0) {
-            const f = import_phaser7.default.Utils.Array.GetRandom(onScreen);
+            const f = import_phaser9.default.Utils.Array.GetRandom(onScreen);
             const canBeEaten = this.megaJawTimer > 0 || this.tier >= f.config.tier;
-            const quip = f.chasing ? import_phaser7.default.Utils.Array.GetRandom(["Chomp!", "Lunch!", "Gotcha!"]) : canBeEaten ? import_phaser7.default.Utils.Array.GetRandom(["Bloop!", "Whoa!", "Too big!", "Swim fast!"]) : import_phaser7.default.Utils.Array.GetRandom(["Bloop!", "Glub!", "Nice reef!"]);
+            const quip = f.chasing ? import_phaser9.default.Utils.Array.GetRandom(["Chomp!", "Lunch!", "Gotcha!"]) : canBeEaten ? import_phaser9.default.Utils.Array.GetRandom(["Bloop!", "Whoa!", "Too big!", "Swim fast!"]) : import_phaser9.default.Utils.Array.GetRandom(["Bloop!", "Glub!", "Nice reef!"]);
             this.spawnSpeechBubble(f.targetObj, quip, false, 1.25);
           }
         }
@@ -19529,7 +19589,11 @@
       const hat = getShopItem(this.saveData.equippedHat);
       const trail = getShopItem(this.saveData.equippedTrail);
       const skinPattern = skin?.skinPattern ?? "cadet";
-      this.activeSkinAssets = ensurePlayerSkinAssets(this, skinPattern);
+      this.activeSkinAssets = ensurePlayerSkinAssets(
+        this,
+        skinPattern,
+        isMobileDevice() || isFastPerformanceMode()
+      );
       let tint = 16777215;
       if (skinPattern === "cadet") {
         const form = this.saveData.activeEvolutionForm;
@@ -19543,9 +19607,7 @@
       this.equippedHatFrame = typeof hat?.hatFrame === "number" ? hat.hatFrame : -1;
       this.equippedTrail = trail?.trailKind ?? "bubbles";
       if (this.player?.active) {
-        if (this.megaJawTimer > 0) {
-          this.player.setTexture(this.activeSkinAssets.megaTexKey);
-        } else if (this.chompingTimer > 0) {
+        if (this.chompingTimer > 0) {
           this.player.play(this.activeSkinAssets.chompAnimKey, true);
         } else {
           const curKey = this.player.anims.currentAnim?.key;
@@ -19556,9 +19618,9 @@
         }
         this.updatePlayerScale();
         if (this.equippedSkinTint === 16777215) {
-          this.player.clearTint().setTintMode(import_phaser7.default.TintModes.MULTIPLY);
+          this.player.clearTint().setTintMode(import_phaser9.default.TintModes.MULTIPLY);
         } else {
-          this.player.setTint(this.equippedSkinTint).setTintMode(import_phaser7.default.TintModes.MULTIPLY);
+          this.player.setTint(this.equippedSkinTint).setTintMode(import_phaser9.default.TintModes.MULTIPLY);
         }
       }
       if (this.playerHat?.active) {
@@ -19575,16 +19637,19 @@
       }
       this.hud?.applySkinPreview(this.saveData);
     }
-    updatePlayerEvoVisuals(t) {
+    updatePlayerEvoVisuals(t, dt = 0.016) {
       if (!this.playerEvoFx || !this.player?.active) return;
       const form = this.saveData.activeEvolutionForm;
-      if (!form || form === EVOLUTION_ROOT_ID || !this.player.visible) {
+      if ((!form || form === EVOLUTION_ROOT_ID) && this.megaJawTimer <= 0 || !this.player.visible) {
         if (this.playerEvoActive) {
           this.playerEvoFx.clear();
           this.playerEvoActive = false;
         }
         return;
       }
+      this.evoFxTimer -= dt;
+      if (this.playerEvoActive && this.evoFxTimer > 0) return;
+      this.evoFxTimer = isFastPerformanceMode() ? 0.042 : isMobileDevice() ? 0.03 : 0;
       this.playerEvoActive = true;
       const g = this.playerEvoFx;
       g.clear();
@@ -19592,7 +19657,7 @@
       const megaMult = this.megaJawTimer > 0 ? 1.18 : 1;
       const r = tierH * 0.56 * megaMult;
       const dir = this.facingRight ? 1 : -1;
-      const rad = import_phaser7.default.Math.DegToRad(this.player.angle);
+      const rad = import_phaser9.default.Math.DegToRad(this.player.angle);
       const cos = Math.cos(rad);
       const sin = Math.sin(rad);
       const px = this.player.x;
@@ -19601,6 +19666,16 @@
         x: px + lx * cos - ly * sin,
         y: py + lx * sin + ly * cos
       });
+      if (this.megaJawTimer > 0) {
+        g.fillStyle(16762457, 0.16);
+        g.fillEllipse(px, py, r * 2.65, r * 2.1);
+        for (let i = 0; i < 3; i++) {
+          const phase = (t * 0.85 + i / 3) % 1;
+          const point = toWorld(-dir * r * (0.65 + phase * 1.2), Math.sin(i * 2 + phase * 3) * r * 0.55);
+          g.fillStyle(16767602, 1 - phase);
+          g.fillCircle(point.x, point.y, 1.8 + (1 - phase) * 2.4);
+        }
+      }
       if (form === "evo_form_zephyr") {
         const pulse = 1 + Math.sin(t * 7) * 0.06;
         g.fillStyle(5174527, 0.16);
@@ -19671,7 +19746,7 @@
       const bob = anchor.bobAmp ? Math.sin(t * 5.2) * anchor.bobAmp : 0;
       const localX = dir * tierH * anchor.anchorX * megaMult * stretchX;
       const localY = tierH * anchor.anchorY * megaMult * stretchY + bob;
-      const rad = import_phaser7.default.Math.DegToRad(this.player.angle);
+      const rad = import_phaser9.default.Math.DegToRad(this.player.angle);
       const cos = Math.cos(rad);
       const sin = Math.sin(rad);
       this.playerHat.setPosition(
@@ -19697,6 +19772,7 @@
       this.evolution.close();
       this.settingsOverlay.close(false);
       this.isPaused = false;
+      this.clearCompanion();
       this.screen = "title";
       this.touchControls.setPlaying(false);
       this.inkOverlayGfx.setVisible(false);
@@ -19714,6 +19790,7 @@
       this.evolution.close();
       this.settingsOverlay.close(false);
       this.isPaused = false;
+      this.clearCompanion();
       this.screen = "map";
       this.touchControls.setPlaying(false);
       this.inkOverlayGfx.setVisible(false);
@@ -19828,7 +19905,7 @@
       this.bonusTimer = this.currentLevel.bonusDuration ?? 0;
       this.bonusPearlSpawnTimer = 0.5;
       this.skyPearlTimer = 0.8;
-      this.megaJawSpawnCooldown = 14;
+      this.megaJawSpawnCooldown = 28;
       this.tutorialActive = false;
       this.tutorialStep = 4;
       this.tutorialStepTimer = 0;
@@ -19865,6 +19942,9 @@
       this.clearDynamicEntities();
       const startY = this.currentLevel.bonusKind === "sky_breach" ? WATER_SURFACE_Y + 140 : WORLD_HEIGHT * 0.48;
       this.player.setPosition(WORLD_WIDTH * 0.5, startY);
+      if (this.gameMode === "campaign") {
+        this.companion = ReefCompanion.forLevel(this, this.currentLevel.id, this.player.x, startY);
+      }
       this.player.setOrigin(0.5, 0.5);
       this.player.setAlpha(1);
       this.player.setAngle(0);
@@ -19913,11 +19993,12 @@
       this.pointerActive = false;
       this.applyGameplayCameraZoom();
       this.touchControls.setPlaying(true);
+      const targetZoom = this.cameras.main.zoom;
       this.tweens.killTweensOf(this.cameras.main);
-      this.cameras.main.setZoom(1.14);
+      this.cameras.main.setZoom(targetZoom * 1.14);
       this.tweens.add({
         targets: this.cameras.main,
-        zoom: 1,
+        zoom: targetZoom,
         duration: 540,
         ease: "Cubic.easeOut"
       });
@@ -19932,12 +20013,15 @@
           `DAILY: ${this.activeDaily.title.toUpperCase()} \u2022 ${this.activeDaily.modifierName}!`,
           this.activeDaily.badgeColor
         );
-      } else {
+      } else if (this.currentLevel.id !== 1) {
         const titlePrefix = isBranchBonusLevelId(this.currentLevel.id) ? "SIDE BONUS" : isPathDotLevelId(this.currentLevel.id) ? "PATH STAGE" : this.currentLevel.isBonus ? "BONUS ROUND" : `MAP ${this.currentLevel.mapId} \u2022 LVL ${this.currentLevel.id}`;
         this.hud.showBanner(
           `${titlePrefix}: ${this.currentLevel.name.toUpperCase()}!`,
           this.currentLevel.badgeColor
         );
+      }
+      if (this.companion) {
+        this.spawnSpeechBubble(this.companion.sprite, this.companion.instruction, false, 4);
       }
       if (this.gameMode === "campaign" && this.currentLevel.id === 1) {
         this.tutorialActive = true;
@@ -19962,7 +20046,7 @@
       }
       if (withSkyDrop) {
         this.startSkyDropRespawn(WORLD_WIDTH * 0.5);
-      } else {
+      } else if (!this.tutorialActive) {
         this.spawnSpeechBubble(
           this.player,
           this.gameMode === "endless" ? "Bring on Wave 1!" : this.gameMode === "daily" ? "Daily Challenge!" : this.currentLevel.bonusKind === "sky_breach" ? "Dash up to jump!" : "Let's CHOMP!",
@@ -19977,7 +20061,7 @@
      * and brief invulnerability blink (triggered on life loss respawn & Try Again).
      */
     startSkyDropRespawn(targetX) {
-      const dropX = import_phaser7.default.Math.Clamp(targetX ?? this.player.x, 180, WORLD_WIDTH - 180);
+      const dropX = import_phaser9.default.Math.Clamp(targetX ?? this.player.x, 180, WORLD_WIDTH - 180);
       this.skyDropping = true;
       this.skyDropSplashed = false;
       this.airborne = false;
@@ -20013,7 +20097,7 @@
       }
       this.spawnSpeechBubble(
         this.player,
-        import_phaser7.default.Utils.Array.GetRandom(["Cannonball!", "Incoming!", "Wheee!"]),
+        import_phaser9.default.Utils.Array.GetRandom(["Cannonball!", "Incoming!", "Wheee!"]),
         true,
         1.15
       );
@@ -20031,22 +20115,23 @@
       });
       for (let i = -4; i <= 4; i++) {
         const dropX = x + i * 11;
-        const drop = this.add.circle(dropX, surfaceY, import_phaser7.default.Math.FloatBetween(5, 9), i % 2 === 0 ? 16777215 : 10222079, 0.95).setStrokeStyle(2, 1055802, 0.85).setDepth(140);
-        const peakX = dropX + i * 24 + import_phaser7.default.Math.Between(-8, 8);
-        const peakY = surfaceY - import_phaser7.default.Math.Between(56, 128) + Math.abs(i) * 8;
+        const drop = this.add.circle(dropX, surfaceY, import_phaser9.default.Math.FloatBetween(5, 9), i % 2 === 0 ? 16777215 : 10222079, 0.95).setStrokeStyle(2, 1055802, 0.85).setDepth(140);
+        const peakX = dropX + i * 24 + import_phaser9.default.Math.Between(-8, 8);
+        const peakY = surfaceY - import_phaser9.default.Math.Between(56, 128) + Math.abs(i) * 8;
         this.tweens.add({
           targets: drop,
           x: peakX,
           y: peakY,
           scale: 0.35,
           alpha: 0,
-          duration: import_phaser7.default.Math.Between(360, 560),
+          duration: import_phaser9.default.Math.Between(360, 560),
           ease: "Quad.easeOut",
           onComplete: () => drop.destroy()
         });
       }
     }
     clearDynamicEntities() {
+      this.clearCompanion();
       for (const f of this.fishes) {
         f.alertIcon?.destroy();
         if (f.rig) f.rig.destroy();
@@ -20054,20 +20139,8 @@
         else f.sprite?.destroy();
       }
       this.fishes = [];
-      for (const c of this.clams) {
-        c.shadow.destroy();
-        c.sprite.destroy();
-        c.pearlGfx.destroy();
-      }
-      this.clams = [];
-      for (const ch of this.pearlChests) {
-        this.tweens.killTweensOf(ch.sprite);
-        ch.shadow.destroy();
-        ch.glowGfx.destroy();
-        ch.sprite.destroy();
-        ch.pearlGfx.destroy();
-      }
-      this.pearlChests = [];
+      this.clearClams();
+      this.clearPearlChests();
       for (const b of this.speechBubbles) b.container.destroy();
       this.speechBubbles = [];
       for (const w of this.whirlpools) w.sprite.destroy();
@@ -20109,6 +20182,8 @@
         this.mermaidVisual.destroy();
         this.mermaidVisual = null;
       }
+      this.activeScorePopups = 0;
+      this.evoFxTimer = 0;
     }
     // ===========================================================================
     // --- FISH SPAWNING (14 ICONIC RASTER + 1,104 RIGGED PROCEDURAL SPECIES) ---
@@ -20142,7 +20217,7 @@
         return pool[pool.length - 1];
       }
       const fallback = this.currentLevel.biomeFish.filter((k) => !FISH_SPECIES[k].predator);
-      return fallback.length > 0 ? import_phaser7.default.Utils.Array.GetRandom(fallback) : "minnow";
+      return fallback.length > 0 ? import_phaser9.default.Utils.Array.GetRandom(fallback) : "minnow";
     }
     prewarmBiomeAtlas(levelId) {
       const entries = [];
@@ -20153,17 +20228,17 @@
         }
       }
       this.prewarmedBiomeRoster = entries;
-      prewarmFishAtlasEntries(this, entries);
     }
     seedInitialFish() {
       this.prewarmBiomeAtlas(this.currentLevel.id);
       const isTutorialLevel = this.screen === "playing" && this.currentLevel.id === 1;
       const lowCap = isFastPerformanceMode();
-      const tier0Count = isTutorialLevel ? lowCap ? 7 : 9 : lowCap ? 6 : 8;
+      const mobile = isMobileDevice();
+      const tier0Count = isTutorialLevel ? lowCap ? 6 : mobile ? 7 : 9 : lowCap ? 5 : mobile ? 7 : 8;
       for (let i = 0; i < tier0Count; i++) {
         this.spawnProceduralFish(0, false, true);
       }
-      const tier1Count = lowCap ? 3 : 4;
+      const tier1Count = lowCap ? 2 : mobile ? 3 : 4;
       for (let i = 0; i < tier1Count; i++) {
         if (i % 2 === 0) this.spawnFish(this.pickFishByTier(1, false), true);
         else this.spawnProceduralFish(1, false, true);
@@ -20195,9 +20270,9 @@
     spawnStarterPreyNearPlayer() {
       for (let i = 0; i < 4; i++) {
         const angle = i / 4 * Math.PI * 2 + 0.35;
-        const dist = import_phaser7.default.Math.Between(175, 295);
-        const x = import_phaser7.default.Math.Clamp(this.player.x + Math.cos(angle) * dist, 140, WORLD_WIDTH - 140);
-        const y = import_phaser7.default.Math.Clamp(
+        const dist = import_phaser9.default.Math.Between(175, 295);
+        const x = import_phaser9.default.Math.Clamp(this.player.x + Math.cos(angle) * dist, 140, WORLD_WIDTH - 140);
+        const y = import_phaser9.default.Math.Clamp(
           this.player.y + Math.sin(angle) * dist,
           WATER_SURFACE_Y + 60,
           WORLD_HEIGHT - SEABED_MARGIN - 60
@@ -20210,7 +20285,7 @@
       const dir = Math.random() < 0.5 ? 1 : -1;
       let x;
       if (anywhere) {
-        x = import_phaser7.default.Math.Between(120, WORLD_WIDTH - 120);
+        x = import_phaser9.default.Math.Between(120, WORLD_WIDTH - 120);
         if (FISH_SPECIES[kind].predator && Math.abs(x - this.player.x) < 480) {
           x = x < this.player.x ? Math.max(120, this.player.x - 540) : Math.min(WORLD_WIDTH - 120, this.player.x + 540);
         }
@@ -20219,7 +20294,7 @@
         const margin = 130;
         x = dir === 1 ? Math.max(40, view.left - margin) : Math.min(WORLD_WIDTH - 40, view.right + margin);
       }
-      const y = import_phaser7.default.Math.Between(WATER_SURFACE_Y + 45, WORLD_HEIGHT - SEABED_MARGIN - 45);
+      const y = import_phaser9.default.Math.Between(WATER_SURFACE_Y + 45, WORLD_HEIGHT - SEABED_MARGIN - 45);
       this.spawnFishAt(kind, x, y, dir);
     }
     spawnProceduralFish(targetTier, allowPredator, anywhere = false) {
@@ -20239,7 +20314,7 @@
       const dir = Math.random() < 0.5 ? 1 : -1;
       let x;
       if (anywhere) {
-        x = import_phaser7.default.Math.Between(120, WORLD_WIDTH - 120);
+        x = import_phaser9.default.Math.Between(120, WORLD_WIDTH - 120);
         if (entry.predator && Math.abs(x - this.player.x) < 480) {
           x = x < this.player.x ? Math.max(120, this.player.x - 540) : Math.min(WORLD_WIDTH - 120, this.player.x + 540);
         }
@@ -20248,7 +20323,7 @@
         const margin = 130;
         x = dir === 1 ? Math.max(40, view.left - margin) : Math.min(WORLD_WIDTH - 40, view.right + margin);
       }
-      const y = import_phaser7.default.Math.Between(WATER_SURFACE_Y + 45, WORLD_HEIGHT - SEABED_MARGIN - 45);
+      const y = import_phaser9.default.Math.Between(WATER_SURFACE_Y + 45, WORLD_HEIGHT - SEABED_MARGIN - 45);
       this.spawnProceduralFishAt(entry, x, y, dir);
     }
     spawnFishAt(kind, x, y, dir) {
@@ -20267,10 +20342,18 @@
         sprite.setDepth(depth);
         targetObj = sprite;
       } else {
-        spriteRig = new RiggedSpriteFish(this, x, y, cfg.textureKey, depth, scale, dir);
+        spriteRig = new RiggedSpriteFish(
+          this,
+          x,
+          y,
+          cfg.textureKey,
+          depth,
+          scale,
+          dir
+        );
         targetObj = spriteRig.mesh;
       }
-      const speed = import_phaser7.default.Math.FloatBetween(cfg.speedMin, cfg.speedMax);
+      const speed = import_phaser9.default.Math.FloatBetween(cfg.speedMin, cfg.speedMax);
       this.fishes.push({
         sprite,
         rig: null,
@@ -20282,15 +20365,15 @@
         vy: 0,
         dir,
         baseY: y,
-        bobPhase: import_phaser7.default.Math.FloatBetween(0, Math.PI * 2),
-        bobAmp: kind === "seahorse" ? 16 : cfg.predator ? 6 : 10,
+        bobPhase: import_phaser9.default.Math.FloatBetween(0, Math.PI * 2),
+        bobAmp: kind === "seahorse" ? 3 : cfg.predator ? 2 : 4,
         chasing: false,
         fleeing: false,
         alertIcon: null,
         baseScale: scale,
         currentHeightPx,
         panicTimer: 0,
-        kinematics: createSwimKinematics(import_phaser7.default.Math.FloatBetween(0, Math.PI * 2))
+        kinematics: createSwimKinematics(import_phaser9.default.Math.FloatBetween(0, Math.PI * 2))
       });
     }
     spawnProceduralFishAt(entry, x, y, dir) {
@@ -20311,10 +20394,18 @@
         sprite.setDepth(depth);
         targetObj = sprite;
       } else {
-        spriteRig = new RiggedSpriteFish(this, x, y, texKey, depth, scale, dir);
+        spriteRig = new RiggedSpriteFish(
+          this,
+          x,
+          y,
+          texKey,
+          depth,
+          scale,
+          dir
+        );
         targetObj = spriteRig.mesh;
       }
-      const speed = import_phaser7.default.Math.FloatBetween(entry.speedMin, entry.speedMax);
+      const speed = import_phaser9.default.Math.FloatBetween(entry.speedMin, entry.speedMax);
       const synthConfig = {
         kind: "minnow",
         label: entry.label,
@@ -20347,20 +20438,20 @@
         vy: 0,
         dir,
         baseY: y,
-        bobPhase: import_phaser7.default.Math.FloatBetween(0, Math.PI * 2),
-        bobAmp: entry.predator ? 6 : 10,
+        bobPhase: import_phaser9.default.Math.FloatBetween(0, Math.PI * 2),
+        bobAmp: entry.predator ? 2 : 4,
         chasing: false,
         fleeing: false,
         alertIcon: null,
         baseScale: scale,
         currentHeightPx,
         panicTimer: 0,
-        kinematics: createSwimKinematics(import_phaser7.default.Math.FloatBetween(0, Math.PI * 2))
+        kinematics: createSwimKinematics(import_phaser9.default.Math.FloatBetween(0, Math.PI * 2))
       });
     }
     updatePlayerScale() {
       const tierCfg = SIZE_TIERS[this.tier] ?? SIZE_TIERS[0];
-      const megaBoost = this.megaJawTimer > 0 ? 1.24 * PLAYER_MEGAJAW_SCALE_RATIO : 1;
+      const megaBoost = this.megaJawTimer > 0 ? 1.24 : 1;
       this.playerBaseScale = tierCfg.targetHeightPx / PLAYER_BASE_OPAQUE_H * megaBoost * this.activeSkinAssets.frameScaleMult;
       this.player.setScale(this.playerBaseScale);
     }
@@ -20385,9 +20476,11 @@
         if (this.perfWarmupTimer > 0) {
           this.perfWarmupTimer -= dt;
         } else if (!isFastPerformanceMode()) {
-          if (deltaMs > 30) {
+          if (deltaMs > 26) {
             this.perfLowFrames += 1;
-            if (this.perfLowFrames >= 45) {
+            this.envGfxTimer = Math.max(this.envGfxTimer, 0.09);
+            this.floraGfxTimer = Math.max(this.floraGfxTimer, 0.11);
+            if (this.perfLowFrames >= 24) {
               setAdaptiveLowPerf(true);
               this.updateParticleVisibility();
             }
@@ -20433,10 +20526,10 @@
         });
         this.player.setAngle(kin.angleDeg);
         this.player.setScale(
-          this.playerBaseScale * kin.scaleMultX,
-          this.playerBaseScale * kin.scaleMultY
+          this.playerBaseScale,
+          this.playerBaseScale
         );
-        this.updatePlayerEvoVisuals(t);
+        this.updatePlayerEvoVisuals(t, dt);
         this.updatePlayerHatTransform();
         this.updateNpcFish(dt, t, false);
         this.stateSyncAccum += dt;
@@ -20479,7 +20572,7 @@
       }
       if (this.chompingTimer > 0) {
         this.chompingTimer -= dt;
-        if (this.chompingTimer <= 0 && this.megaJawTimer <= 0) {
+        if (this.chompingTimer <= 0) {
           this.player.setTexture(
             this.activeSkinAssets.swimTexKey,
             this.activeSkinAssets.frameScaleMult === 1 ? 2 : 0
@@ -20493,12 +20586,12 @@
         if (this.bonusPearlSpawnTimer <= 0) {
           this.bonusPearlSpawnTimer = this.currentLevel.bonusKind === "pearl_frenzy" ? 0.65 : 1.6;
           const view = this.cameras.main.worldView;
-          const px = import_phaser7.default.Math.Clamp(
-            view.left + import_phaser7.default.Math.Between(140, Math.max(240, Math.round(view.width) - 140)),
+          const px = import_phaser9.default.Math.Clamp(
+            view.left + import_phaser9.default.Math.Between(140, Math.max(240, Math.round(view.width) - 140)),
             140,
             WORLD_WIDTH - 140
           );
-          const py = import_phaser7.default.Math.Between(WATER_SURFACE_Y + 90, WORLD_HEIGHT - SEABED_MARGIN - 120);
+          const py = import_phaser9.default.Math.Between(WATER_SURFACE_Y + 90, WORLD_HEIGHT - SEABED_MARGIN - 120);
           this.spawnPearlPickup(px, py, Math.random() < 0.25 ? 3 : 1, false, 0, 18);
         }
         if (this.bonusTimer <= 0) {
@@ -20509,12 +20602,12 @@
         if (this.bonusPearlSpawnTimer <= 0) {
           this.bonusPearlSpawnTimer = 2.4;
           const cam = this.cameras.main;
-          const px = import_phaser7.default.Math.Clamp(
-            cam.scrollX + import_phaser7.default.Math.Between(140, Math.max(240, cam.width - 140)),
+          const px = import_phaser9.default.Math.Clamp(
+            cam.scrollX + import_phaser9.default.Math.Between(140, Math.max(240, cam.width - 140)),
             140,
             WORLD_WIDTH - 140
           );
-          const py = import_phaser7.default.Math.Between(WATER_SURFACE_Y + 90, WORLD_HEIGHT - SEABED_MARGIN - 120);
+          const py = import_phaser9.default.Math.Between(WATER_SURFACE_Y + 90, WORLD_HEIGHT - SEABED_MARGIN - 120);
           this.spawnPearlPickup(px, py, Math.random() < 0.35 ? 2 : 1, false, 0, 16);
         }
       }
@@ -20528,20 +20621,20 @@
           }
           if (skyCount < 10) {
             this.spawnSkyPearlArc(
-              import_phaser7.default.Math.Clamp(this.player.x + import_phaser7.default.Math.Between(-360, 360), 240, WORLD_WIDTH - 240)
+              import_phaser9.default.Math.Clamp(this.player.x + import_phaser9.default.Math.Between(-360, 360), 240, WORLD_WIDTH - 240)
             );
           }
         }
         const maxSwoopers = this.currentLevel.id === 1 && this.gameMode === "campaign" ? this.tutorialActive ? 0 : 1 : this.difficultyProfile.maxSwoopers;
         this.swooperSpawnTimer -= dt;
         if (this.swooperSpawnTimer <= 0 && this.swoopers.length < maxSwoopers) {
-          this.swooperSpawnTimer = import_phaser7.default.Math.FloatBetween(4.2, 6.8);
+          this.swooperSpawnTimer = import_phaser9.default.Math.FloatBetween(4.2, 6.8);
           this.spawnSwooper(false);
         }
       }
       this.updatePlayerMovement(dt, t);
       this.updateTutorial(dt);
-      this.updatePlayerEvoVisuals(t);
+      this.updatePlayerEvoVisuals(t, dt);
       this.updateStatusEffects(dt, t);
       this.updateSeabedClams(dt, t);
       this.updatePearlChests(dt, t);
@@ -20555,6 +20648,8 @@
       this.updatePowerups(dt, t);
       this.updatePearls(dt, t);
       this.updateStunOrbs(dt, t);
+      this.updateCompanion(dt);
+      if (this.screen !== "playing") return;
       this.updateNpcFish(dt, t, !this.mermaidActive);
       if (this.boss) {
         this.updateBoss(dt, t);
@@ -20570,7 +20665,7 @@
       const megaDur = POWERUP_INFO.megajaw.duration * this.evoBonuses.frenzyDurationMult;
       const powerupRatio = activePowerup === "megajaw" ? Math.min(1, this.megaJawTimer / megaDur) : activePowerup === "frenzy" ? Math.min(1, this.frenzyTimer / frenzyDur) : 0;
       const effectiveDashCd = PLAYER_DASH_COOLDOWN * this.evoBonuses.dashCooldownMult;
-      const dashReadyRatio = this.frenzyTimer > 0 ? 1 : 1 - import_phaser7.default.Math.Clamp(this.dashCooldown / effectiveDashCd, 0, 1);
+      const dashReadyRatio = this.frenzyTimer > 0 ? 1 : 1 - import_phaser9.default.Math.Clamp(this.dashCooldown / effectiveDashCd, 0, 1);
       const maxLives = this.gameMode === "daily" && this.activeDaily?.maxLivesOverride ? this.activeDaily.maxLivesOverride : MAX_LIVES + this.evoBonuses.bonusMaxLives;
       this.hud.updateHud({
         level: this.currentLevel,
@@ -20653,33 +20748,13 @@
       const drawEnvNow = forceRedraw || this.envGfxTimer <= 0;
       const drawFloraNow = forceRedraw || this.floraGfxTimer <= 0;
       if (drawEnvNow) {
-        this.envGfxTimer = fastPerf ? 0.08 : mobile ? 0.05 : 0.032;
+        this.envGfxTimer = fastPerf ? 0.095 : mobile ? 0.056 : 0.032;
       }
       if (drawFloraNow) {
-        this.floraGfxTimer = fastPerf ? 0.095 : mobile ? 0.06 : 0.036;
+        this.floraGfxTimer = fastPerf ? 0.11 : mobile ? 0.068 : 0.036;
       }
       if (drawFloraNow) {
         this.updateSeabedCausticsAndFlora(t, beamMult, nightFactor, lowDetail);
-      }
-      if (nightFactor > 0.04) {
-        for (let i = 0; i < this.planktonParticles.length; i++) {
-          const p = this.planktonParticles[i];
-          p.dot.x += (p.vx + Math.sin(t * 1.6 + p.phase) * 14) * dt;
-          p.dot.y += p.vy * dt;
-          if (p.dot.y < WATER_SURFACE_Y + 25) {
-            p.dot.y = WORLD_HEIGHT - 40;
-            p.dot.x = import_phaser7.default.Math.Between(50, WORLD_WIDTH - 50);
-          }
-          if (p.dot.x < 30) p.dot.x = WORLD_WIDTH - 30;
-          else if (p.dot.x > WORLD_WIDTH - 30) p.dot.x = 30;
-          const twinkle = 0.6 + Math.sin(t * 4.2 + p.phase) * 0.4;
-          p.dot.setVisible(true).setAlpha(nightFactor * 0.95 * twinkle);
-          p.dot.setScale(0.95 + twinkle * 0.55);
-        }
-      } else if (this.planktonParticles.length > 0 && this.planktonParticles[0].dot.visible) {
-        for (let i = 0; i < this.planktonParticles.length; i++) {
-          this.planktonParticles[i].dot.setVisible(false).setAlpha(0);
-        }
       }
       if (drawEnvNow) {
         if (this.biolumeCoralSprites.length > 0) {
@@ -20700,11 +20775,12 @@
             }
           }
         }
-        if (this.thermalPlumeGfx && this.thermalPlumeGfx.visible) {
+        if (this.thermalPlumeGfx && this.thermalPlumeGfx.visible && view.bottom >= WORLD_HEIGHT - 380) {
           this.thermalPlumeGfx.clear();
           const ventXs = [360, 920, 1460, 1940];
           for (let i = 0; i < ventXs.length; i++) {
             const vx = ventXs[i];
+            if (vx < view.left - 80 || vx > view.right + 80) continue;
             const baseY = WORLD_HEIGHT - 28;
             const sway = Math.sin(t * 2.4 + i) * 18;
             this.thermalPlumeGfx.fillStyle(16745528, 0.22);
@@ -20719,7 +20795,7 @@
             this.thermalPlumeGfx.fillPath();
           }
         }
-        if (this.waveLineGfx.visible) {
+        if (this.waveLineGfx.visible && view.top <= WATER_SURFACE_Y + 32) {
           this.waveLineGfx.clear();
           this.waveLineGfx.lineStyle(6, 15137791, 0.85);
           this.waveLineGfx.beginPath();
@@ -20781,7 +20857,7 @@
             p.dot.y += p.vy * dt;
             if (p.dot.y < WATER_SURFACE_Y + 25) {
               p.dot.y = WORLD_HEIGHT - 40;
-              p.dot.x = import_phaser7.default.Math.Between(50, WORLD_WIDTH - 50);
+              p.dot.x = import_phaser9.default.Math.Between(50, WORLD_WIDTH - 50);
             }
             if (p.dot.x < 30) p.dot.x = WORLD_WIDTH - 30;
             if (p.dot.x > WORLD_WIDTH - 30) p.dot.x = 30;
@@ -20812,7 +20888,7 @@
           b.img.x += Math.sin(t * 2.2 + b.phase) * b.sway * dt;
           if (b.img.y < WATER_SURFACE_Y - 12) {
             b.img.y = WORLD_HEIGHT - 20;
-            b.img.x = import_phaser7.default.Math.Between(60, WORLD_WIDTH - 60);
+            b.img.x = import_phaser9.default.Math.Between(60, WORLD_WIDTH - 60);
           }
         }
       }
@@ -20837,7 +20913,7 @@
     }
     spawnSkyPearlArc(centerX) {
       for (let i = -2; i <= 2; i++) {
-        const x = import_phaser7.default.Math.Clamp(centerX + i * 64, 100, WORLD_WIDTH - 100);
+        const x = import_phaser9.default.Math.Clamp(centerX + i * 64, 100, WORLD_WIDTH - 100);
         const arcLift = (4 - i * i) * 24;
         const y = WATER_SURFACE_Y - 148 - arcLift;
         const isCenterGold = i === 0;
@@ -20922,16 +20998,16 @@
         const dy = worldPoint.y - this.player.y;
         const dist = Math.hypot(dx, dy);
         if (dist > 14) {
-          const ramp = import_phaser7.default.Math.Clamp(dist / 135, 0.18, 1);
+          const ramp = import_phaser9.default.Math.Clamp(dist / 135, 0.18, 1);
           desiredVx = dx / dist * maxSpeed * ramp;
           desiredVy = dy / dist * maxSpeed * ramp;
         }
       }
       if (this.skyDropping) {
         if (!this.skyDropSplashed) {
-          this.playerVx = import_phaser7.default.Math.Linear(this.playerVx, desiredVx * 0.25, Math.min(1, 2.5 * dt));
+          this.playerVx = import_phaser9.default.Math.Linear(this.playerVx, desiredVx * 0.25, Math.min(1, 2.5 * dt));
           this.playerVy += 1180 * dt;
-          this.player.x = import_phaser7.default.Math.Clamp(this.player.x + this.playerVx * dt, 70, WORLD_WIDTH - 70);
+          this.player.x = import_phaser9.default.Math.Clamp(this.player.x + this.playerVx * dt, 70, WORLD_WIDTH - 70);
           this.player.y += this.playerVy * dt;
           this.player.setAngle(this.facingRight ? 62 : -62);
           if (this.player.y >= WATER_SURFACE_Y) {
@@ -20944,21 +21020,21 @@
             this.spawnBubbleBurst(this.player.x, WATER_SURFACE_Y + 6, 22, 14220287);
             this.spawnSpeechBubble(
               this.player,
-              import_phaser7.default.Utils.Array.GetRandom(["Splash!", "I'm back!", "Ready to CHOMP!"]),
+              import_phaser9.default.Utils.Array.GetRandom(["Splash!", "I'm back!", "Ready to CHOMP!"]),
               true,
               1.2
             );
           }
         } else {
-          this.playerVx = import_phaser7.default.Math.Linear(this.playerVx, desiredVx * 0.65, Math.min(1, 5 * dt));
-          this.playerVy = import_phaser7.default.Math.Linear(this.playerVy, 60, Math.min(1, 4.8 * dt));
-          this.player.x = import_phaser7.default.Math.Clamp(this.player.x + this.playerVx * dt, 54, WORLD_WIDTH - 54);
-          this.player.y = import_phaser7.default.Math.Clamp(
+          this.playerVx = import_phaser9.default.Math.Linear(this.playerVx, desiredVx * 0.65, Math.min(1, 5 * dt));
+          this.playerVy = import_phaser9.default.Math.Linear(this.playerVy, 60, Math.min(1, 4.8 * dt));
+          this.player.x = import_phaser9.default.Math.Clamp(this.player.x + this.playerVx * dt, 54, WORLD_WIDTH - 54);
+          this.player.y = import_phaser9.default.Math.Clamp(
             this.player.y + this.playerVy * dt,
             WATER_SURFACE_Y + 12,
             WORLD_HEIGHT - SEABED_MARGIN
           );
-          this.player.setAngle(import_phaser7.default.Math.Linear(this.player.angle, 0, Math.min(1, 9 * dt)));
+          this.player.setAngle(import_phaser9.default.Math.Linear(this.player.angle, 0, Math.min(1, 9 * dt)));
           if (this.player.y >= WATER_SURFACE_Y + 125 || this.playerVy < 95) {
             this.skyDropping = false;
             this.skyDropSplashed = false;
@@ -20970,9 +21046,9 @@
           }
         }
       } else if (this.airborne) {
-        this.playerVx = import_phaser7.default.Math.Linear(this.playerVx, desiredVx * 0.85, Math.min(1, 2.5 * dt));
+        this.playerVx = import_phaser9.default.Math.Linear(this.playerVx, desiredVx * 0.85, Math.min(1, 2.5 * dt));
         this.playerVy += 960 * dt;
-        this.player.x = import_phaser7.default.Math.Clamp(this.player.x + this.playerVx * dt, 54, WORLD_WIDTH - 54);
+        this.player.x = import_phaser9.default.Math.Clamp(this.player.x + this.playerVx * dt, 54, WORLD_WIDTH - 54);
         this.player.y = Math.max(SKY_TOP_Y + 70, this.player.y + this.playerVy * dt);
         this.airSpin += (this.facingRight ? 520 : -520) * dt;
         this.player.setAngle(this.airSpin);
@@ -20990,8 +21066,8 @@
         }
       } else {
         const accel = this.dashTimer > 0 ? 16 : 9.4;
-        this.playerVx = import_phaser7.default.Math.Linear(this.playerVx, desiredVx, Math.min(1, accel * dt));
-        this.playerVy = import_phaser7.default.Math.Linear(this.playerVy, desiredVy, Math.min(1, accel * dt));
+        this.playerVx = import_phaser9.default.Math.Linear(this.playerVx, desiredVx, Math.min(1, accel * dt));
+        this.playerVy = import_phaser9.default.Math.Linear(this.playerVy, desiredVy, Math.min(1, accel * dt));
         for (const wp of this.whirlpools) {
           const dx = wp.x - this.player.x;
           const dy = wp.y - this.player.y;
@@ -21004,7 +21080,7 @@
             this.playerVy += (ny * strength + nx * strength * 0.55) * dt * 2.5;
           }
         }
-        const nextX = import_phaser7.default.Math.Clamp(this.player.x + this.playerVx * dt, 54, WORLD_WIDTH - 54);
+        const nextX = import_phaser9.default.Math.Clamp(this.player.x + this.playerVx * dt, 54, WORLD_WIDTH - 54);
         const nextY = this.player.y + this.playerVy * dt;
         if (this.currentLevel.allowBreach && nextY < WATER_SURFACE_Y && this.playerVy < -130) {
           const hasSpeedBonus = this.dashTimer > 0 || this.frenzyTimer > 0;
@@ -21013,10 +21089,10 @@
             this.airSpin = this.player.angle;
             this.player.x = nextX;
             this.player.y = WATER_SURFACE_Y - 8;
-            this.playerVy = import_phaser7.default.Math.Clamp(this.playerVy * 1.15, -830, -680);
+            this.playerVy = import_phaser9.default.Math.Clamp(this.playerVy * 1.15, -830, -680);
             this.audio.playDash();
             this.spawnBubbleBurst(this.player.x, WATER_SURFACE_Y, 16, 16777215);
-            this.spawnSpeechBubble(this.player, import_phaser7.default.Utils.Array.GetRandom(["Wheee!", "Sky Jump!"]), true, 1.2);
+            this.spawnSpeechBubble(this.player, import_phaser9.default.Utils.Array.GetRandom(["Wheee!", "Sky Jump!"]), true, 1.2);
           } else {
             this.player.x = nextX;
             this.player.y = WATER_SURFACE_Y;
@@ -21032,7 +21108,7 @@
           }
         } else {
           this.player.x = nextX;
-          this.player.y = import_phaser7.default.Math.Clamp(nextY, WATER_SURFACE_Y, WORLD_HEIGHT - SEABED_MARGIN);
+          this.player.y = import_phaser9.default.Math.Clamp(nextY, WATER_SURFACE_Y, WORLD_HEIGHT - SEABED_MARGIN);
         }
       }
       if (this.playerVx > 32 && !this.facingRight) {
@@ -21065,20 +21141,15 @@
       if (!this.airborne && !this.skyDropping) {
         this.player.setAngle(kin.angleDeg);
       }
-      let sx = this.playerBaseScale * kin.scaleMultX;
-      let sy = this.playerBaseScale * kin.scaleMultY;
-      if (this.chompPopTimer > 0) {
-        const p = this.chompPopTimer / 0.18;
-        const bounce = Math.sin(p * Math.PI);
-        sx *= 1 + 0.15 * bounce;
-        sy *= 1 + 0.11 * bounce;
-      } else if (this.airborne) {
+      let sx = this.playerBaseScale;
+      let sy = this.playerBaseScale;
+      if (this.airborne) {
         sx = this.playerBaseScale * 1.15;
         sy = this.playerBaseScale * 0.88;
       }
       this.player.setScale(sx, sy);
-      if (this.player.anims.isPlaying && this.player.anims.currentAnim?.key === "player-swim") {
-        this.player.anims.timeScale = import_phaser7.default.Math.Clamp(0.85 + speed / 340, 0.85, 1.9);
+      if (this.player.anims.isPlaying && this.player.anims.currentAnim?.key === this.activeSkinAssets.swimAnimKey) {
+        this.player.anims.timeScale = import_phaser9.default.Math.Clamp(0.85 + speed / 340, 0.85, 1.9);
       }
       if (this.hurtBlinkTimer > 0) {
         this.player.setAlpha(Math.sin(t * 32) > 0 ? 1 : 0.42);
@@ -21113,7 +21184,7 @@
     }
     spawnCustomTrailParticle(intense) {
       const px = this.player.x + (this.facingRight ? -32 : 32);
-      const py = this.player.y + import_phaser7.default.Math.Between(-14, 14);
+      const py = this.player.y + import_phaser9.default.Math.Between(-14, 14);
       let key = "fx_bubble";
       let tint = 16777215;
       let scale = intense ? 0.42 : 0.3;
@@ -21123,15 +21194,15 @@
         scale = intense ? 0.38 : 0.28;
       } else if (this.equippedTrail === "lightning") {
         key = "fx_spark";
-        tint = import_phaser7.default.Utils.Array.GetRandom([5169663, 10222079, 16770652]);
+        tint = import_phaser9.default.Utils.Array.GetRandom([5169663, 10222079, 16770652]);
         scale = intense ? 0.42 : 0.3;
       } else if (this.equippedTrail === "fire") {
         key = "fx_spark";
-        tint = import_phaser7.default.Utils.Array.GetRandom([16732710, 16749604, 16769095]);
+        tint = import_phaser9.default.Utils.Array.GetRandom([16732710, 16749604, 16769095]);
         scale = intense ? 0.44 : 0.32;
       } else if (this.equippedTrail === "rainbow") {
         key = "fx_bubble";
-        tint = import_phaser7.default.Utils.Array.GetRandom([16739229, 16769095, 7077770, 5169663, 12946687]);
+        tint = import_phaser9.default.Utils.Array.GetRandom([16739229, 16769095, 7077770, 5169663, 12946687]);
         scale = intense ? 0.46 : 0.34;
       } else if (this.equippedTrail === "hearts") {
         key = "ui_heart";
@@ -21161,7 +21232,7 @@
         this.hud.hideTutorialPrompt(false);
         return;
       }
-      const moved = import_phaser7.default.Math.Distance.Between(
+      const moved = import_phaser9.default.Math.Distance.Between(
         this.tutorialPrevX,
         this.tutorialPrevY,
         this.player.x,
@@ -21269,7 +21340,7 @@
     updateSpawners(dt) {
       const isLevel1 = this.currentLevel.id === 1;
       const baseMaxFish = this.boss ? 6 : this.currentLevel.isBonus ? 13 : isLevel1 ? 16 : 17;
-      const maxFish = isFastPerformanceMode() ? Math.min(baseMaxFish, 11) : isMobileDevice() ? Math.min(baseMaxFish, 13) : baseMaxFish;
+      const maxFish = isFastPerformanceMode() ? Math.min(baseMaxFish, 9) : isMobileDevice() ? Math.min(baseMaxFish, 12) : baseMaxFish;
       const predatorCount = this.fishes.filter((f) => f.config.predator).length;
       this.fishSpawnTimer -= dt;
       if (this.fishSpawnTimer <= 0 && this.fishes.length < maxFish) {
@@ -21372,14 +21443,16 @@
     // ===========================================================================
     // --- SEABED CLAMS (GROWING WHITE GROWTH PEARLS ANCHORED ON SEABED) ---
     // ===========================================================================
-    spawnSeabedClams() {
+    clearClams() {
       for (const c of this.clams) {
         c.shadow.destroy();
         c.sprite.destroy();
-        c.pearlGfx?.destroy();
         c.pearlSprite?.destroy();
       }
       this.clams = [];
+    }
+    spawnSeabedClams() {
+      this.clearClams();
       const positions = [580, 1620];
       for (let i = 0; i < positions.length; i++) {
         const x = positions[i];
@@ -21395,7 +21468,7 @@
           pearlSprite,
           state: "growing",
           growthProgress: i === 0 ? 0.28 : 0.1,
-          growthDuration: import_phaser7.default.Math.FloatBetween(26, 36),
+          growthDuration: import_phaser9.default.Math.FloatBetween(26, 36),
           openTimer: 0,
           hasPearl: false
         };
@@ -21425,7 +21498,7 @@
           c.pearlSprite.setVisible(false);
         } else {
           c.sprite.setFrame(1);
-          const growFrac = import_phaser7.default.Math.Clamp((c.growthProgress - 0.45) / 0.55, 0, 1);
+          const growFrac = import_phaser9.default.Math.Clamp((c.growthProgress - 0.45) / 0.55, 0, 1);
           const py = y - 19;
           c.pearlSprite.setVisible(true).setPosition(x, py).setScale(0.35 + growFrac * 0.45).setAlpha(0.65 + growFrac * 0.35);
         }
@@ -21487,12 +21560,12 @@
             }
           }
           if (outFlags & 4) {
-            c.growthDuration = import_phaser7.default.Math.FloatBetween(26, 36);
+            c.growthDuration = import_phaser9.default.Math.FloatBetween(26, 36);
             c.sprite.setFrame(0);
           }
           this.drawSeabedClam(c, t);
           if (outFlags & 2) {
-            c.growthDuration = import_phaser7.default.Math.FloatBetween(26, 36);
+            c.growthDuration = import_phaser9.default.Math.FloatBetween(26, 36);
             c.sprite.setFrame(0);
             this.drawSeabedClam(c, t);
             const gpGained = 1 + this.evoBonuses.extraGrowthPearlsPerClam;
@@ -21550,7 +21623,7 @@
             c.state = "growing";
             c.hasPearl = false;
             c.growthProgress = 0;
-            c.growthDuration = import_phaser7.default.Math.FloatBetween(26, 36);
+            c.growthDuration = import_phaser9.default.Math.FloatBetween(26, 36);
             c.sprite.setFrame(0);
           }
         }
@@ -21564,7 +21637,7 @@
             c.hasPearl = false;
             c.state = "growing";
             c.growthProgress = 0;
-            c.growthDuration = import_phaser7.default.Math.FloatBetween(26, 36);
+            c.growthDuration = import_phaser9.default.Math.FloatBetween(26, 36);
             c.sprite.setFrame(0);
             this.drawSeabedClam(c, t);
             const gpGained = 1 + this.evoBonuses.extraGrowthPearlsPerClam;
@@ -21593,19 +21666,20 @@
     // ===========================================================================
     // --- RARE GLOWING PEARL CHESTS (TIMED BONUS GROWTH & SNAP HAZARD) ---
     // ===========================================================================
-    spawnPearlChests() {
+    clearPearlChests() {
       for (const ch of this.pearlChests) {
         this.tweens.killTweensOf(ch.sprite);
         ch.shadow.destroy();
-        ch.glowGfx?.destroy();
         ch.sprite.destroy();
-        ch.pearlGfx?.destroy();
         ch.glowImg?.destroy();
         ch.pearlImg?.destroy();
         ch.warnImg?.destroy();
         ch.snapRingImg?.destroy();
       }
       this.pearlChests = [];
+    }
+    spawnPearlChests() {
+      this.clearPearlChests();
       const positions = [930, 1705];
       const baseScale = 0.22;
       for (let i = 0; i < positions.length; i++) {
@@ -21615,7 +21689,7 @@
         const glowImg = this.add.image(x, y - 47, "fx_wasm_glow_soft").setDepth(63).setVisible(false);
         const sprite = this.add.sprite(x, y, "pearl_chest", 0).setOrigin(0.5, 0.96).setScale(baseScale).setDepth(64);
         const pearlImg = this.add.image(x, y - 47, "fx_wasm_gold_pearl").setDepth(65).setVisible(false);
-        const warnImg = this.add.image(x, y - 102, "fx_wasm_chest_warn").setDepth(66).setVisible(false);
+        const warnImg = this.add.image(x, y - 102, "fx_wasm_warn_badge").setDepth(66).setVisible(false);
         const snapRingImg = this.add.image(x, y - 43, "fx_wasm_snap_ring").setDepth(67).setVisible(false);
         const chest = {
           x,
@@ -21659,7 +21733,7 @@
         ch.warnImg.setVisible(false);
         ch.snapRingImg.setVisible(false);
       } else if (ch.state === "telegraph") {
-        const urgency = 1 - import_phaser7.default.Math.Clamp(ch.timer / 1.25, 0, 1);
+        const urgency = 1 - import_phaser9.default.Math.Clamp(ch.timer / 1.25, 0, 1);
         const shakeAmp = 2.6 + urgency * 3.2;
         const jitterX = Math.sin(t * 62) * shakeAmp;
         const jitterY = Math.cos(t * 74) * (1.2 + urgency * 1.5);
@@ -21688,7 +21762,7 @@
         ch.glowImg.setVisible(false);
         ch.pearlImg.setVisible(false);
         ch.warnImg.setVisible(false);
-        const snapFrac = 1 - import_phaser7.default.Math.Clamp(ch.timer / 0.55, 0, 1);
+        const snapFrac = 1 - import_phaser9.default.Math.Clamp(ch.timer / 0.55, 0, 1);
         if (snapFrac < 0.75) {
           ch.snapRingImg.setVisible(true).setPosition(x, pearlY + 4).setScale((26 + snapFrac * 56) / 48).setAlpha(0.85 * (1 - snapFrac));
         } else {
@@ -21820,7 +21894,7 @@
           if (ch.timer <= 0) {
             ch.state = "open";
             ch.hasPearl = true;
-            ch.timer = import_phaser7.default.Math.FloatBetween(4.6, 5.6);
+            ch.timer = import_phaser9.default.Math.FloatBetween(4.6, 5.6);
             ch.sprite.setFrame(2);
             this.tweens.killTweensOf(ch.sprite);
             ch.sprite.setScale(ch.baseScale * 1.16, ch.baseScale * 0.86);
@@ -21871,12 +21945,12 @@
         } else if (ch.state === "snapping") {
           if (ch.timer <= 0) {
             ch.state = "closed";
-            ch.timer = import_phaser7.default.Math.FloatBetween(22, 28);
+            ch.timer = import_phaser9.default.Math.FloatBetween(22, 28);
           }
         }
         this.drawPearlChest(ch, t);
         if (!this.mermaidActive && !this.skyDropping && !this.airborne) {
-          const dist = import_phaser7.default.Math.Distance.Between(this.player.x, this.player.y, ch.x, ch.y - 44);
+          const dist = import_phaser9.default.Math.Distance.Between(this.player.x, this.player.y, ch.x, ch.y - 44);
           const reach = playerRad + 48 + this.evoBonuses.pearlMagnetBonusPx * 0.35;
           if (dist < reach) {
             if ((ch.state === "open" || ch.state === "telegraph") && ch.hasPearl) {
@@ -21891,7 +21965,7 @@
     handleChestBonusChomp(ch, t) {
       ch.hasPearl = false;
       ch.state = "closed";
-      ch.timer = import_phaser7.default.Math.FloatBetween(26, 34);
+      ch.timer = import_phaser9.default.Math.FloatBetween(26, 34);
       ch.snapGraceTimer = 1.8;
       ch.sprite.setFrame(0);
       this.tweens.killTweensOf(ch.sprite);
@@ -21917,23 +21991,21 @@
       this.saveData.pearls += 2;
       this.levelPearlsEarned += 2;
       this.chompPopTimer = 0.22;
-      if (this.megaJawTimer <= 0) {
-        this.chompingTimer = 0.28;
-        this.player.play(this.activeSkinAssets.chompAnimKey, true);
-      }
+      this.chompingTimer = 0.28;
+      this.player.play(this.activeSkinAssets.chompAnimKey, true);
       this.audio.playChestBonus();
       for (let i = 0; i < 14; i++) {
         const a = i / 14 * Math.PI * 2 + Math.random() * 0.25;
-        const dist = import_phaser7.default.Math.Between(44, 108);
-        const spark = this.add.image(ch.x, ch.y - 48, "fx_spark").setScale(import_phaser7.default.Math.FloatBetween(0.38, 0.68)).setTint(i % 2 === 0 ? 16769095 : 7140840).setDepth(142);
+        const dist = import_phaser9.default.Math.Between(44, 108);
+        const spark = this.add.image(ch.x, ch.y - 48, "fx_spark").setScale(import_phaser9.default.Math.FloatBetween(0.38, 0.68)).setTint(i % 2 === 0 ? 16769095 : 7140840).setDepth(142);
         this.tweens.add({
           targets: spark,
           x: ch.x + Math.cos(a) * dist,
           y: ch.y - 48 + Math.sin(a) * dist - 22,
           scale: 0.05,
           alpha: 0,
-          angle: import_phaser7.default.Math.Between(-160, 160),
-          duration: import_phaser7.default.Math.Between(380, 560),
+          angle: import_phaser9.default.Math.Between(-160, 160),
+          duration: import_phaser9.default.Math.Between(380, 560),
           ease: "Cubic.easeOut",
           onComplete: () => spark.destroy()
         });
@@ -21997,7 +22069,7 @@
       this.spawnBubbleBurst(ch.x, ch.y - 44, 12, 16743305);
       this.spawnScorePopup(ch.x, ch.y - 72, "SNAP!", "#FF6B6B", 30);
       this.spawnSpeechBubble(this.player, "Yowch! Snapped!", true, 1.2);
-      this.player.setTint(16732774).setTintMode(import_phaser7.default.TintModes.FILL);
+      this.player.setTint(16732774).setTintMode(import_phaser9.default.TintModes.FILL);
       this.time.delayedCall(140, () => {
         if (this.player?.active) {
           this.applyPlayerCustomization();
@@ -22069,7 +22141,7 @@
       if (this.shockTimer > 0) {
         this.shockTimer = Math.max(0, this.shockTimer - dt);
         if (Math.sin(t * 45) > 0) {
-          this.player.setTint(16769095).setTintMode(import_phaser7.default.TintModes.FILL);
+          this.player.setTint(16769095).setTintMode(import_phaser9.default.TintModes.FILL);
         } else {
           this.applyPlayerCustomization();
         }
@@ -22078,11 +22150,11 @@
         }
       } else if (this.poisonTimer > 0) {
         this.poisonTimer = Math.max(0, this.poisonTimer - dt);
-        this.player.setTint(8978278).setTintMode(import_phaser7.default.TintModes.MULTIPLY);
+        this.player.setTint(8978278).setTintMode(import_phaser9.default.TintModes.MULTIPLY);
         this.poisonBubbleTimer -= dt;
         if (this.poisonBubbleTimer <= 0) {
           this.poisonBubbleTimer = 0.22;
-          const b = this.add.image(this.player.x + import_phaser7.default.Math.Between(-24, 24), this.player.y - 10, "fx_bubble").setScale(0.32).setTint(8126315).setDepth(124);
+          const b = this.add.image(this.player.x + import_phaser9.default.Math.Between(-24, 24), this.player.y - 10, "fx_bubble").setScale(0.32).setTint(8126315).setDepth(124);
           this.tweens.add({
             targets: b,
             y: b.y - 36,
@@ -22112,7 +22184,7 @@
       if (!isBubbleBonus) {
         sprite.setTint(isBigPink ? 16740070 : 16749795);
       } else {
-        sprite.setTint(import_phaser7.default.Utils.Array.GetRandom([9238783, 16752098, 16770667, 8322992]));
+        sprite.setTint(import_phaser9.default.Utils.Array.GetRandom([9238783, 16752098, 16770667, 8322992]));
       }
       this.pearls.push({
         sprite,
@@ -22130,6 +22202,7 @@
       });
     }
     updatePearls(dt, t) {
+      const magnet = this.evoBonuses.pearlMagnetBonusPx + (this.companion?.who === "dot" && this.companion.role === "help" ? 75 : 0);
       const playerRad = (SIZE_TIERS[this.tier]?.targetHeightPx ?? 64) * 0.62;
       const views = getWasmViews();
       if (views && views.exports.step_pearls_batch && this.pearls.length > 0) {
@@ -22161,7 +22234,7 @@
           this.player.x,
           this.player.y,
           playerRad,
-          this.evoBonuses.pearlMagnetBonusPx,
+          magnet,
           this.airborne ? 1 : 0,
           dt,
           t
@@ -22223,10 +22296,10 @@
         } else if (p.fromMermaid) {
           p.vx *= Math.max(0, 1 - 2.2 * dt);
           const targetFallVy = p.isBubbleBonus ? 205 : 185;
-          p.vy = import_phaser7.default.Math.Linear(p.vy, targetFallVy, Math.min(1, 4.2 * dt));
+          p.vy = import_phaser9.default.Math.Linear(p.vy, targetFallVy, Math.min(1, 4.2 * dt));
           const swayX = Math.sin(t * 4.5 + p.phase) * (p.isBubbleBonus ? 38 : 16);
-          p.sprite.x = import_phaser7.default.Math.Clamp(p.sprite.x + (p.vx + swayX) * dt, 70, WORLD_WIDTH - 70);
-          p.sprite.y = import_phaser7.default.Math.Clamp(
+          p.sprite.x = import_phaser9.default.Math.Clamp(p.sprite.x + (p.vx + swayX) * dt, 70, WORLD_WIDTH - 70);
+          p.sprite.y = import_phaser9.default.Math.Clamp(
             p.sprite.y + p.vy * dt,
             WATER_SURFACE_Y + 30,
             WORLD_HEIGHT - SEABED_MARGIN - 24
@@ -22236,9 +22309,9 @@
           p.sprite.x += Math.sin(t * 3.6 + p.phase) * 34 * dt;
         } else {
           p.vx *= Math.max(0, 1 - 1.8 * dt);
-          p.vy = import_phaser7.default.Math.Linear(p.vy, 26, Math.min(1, 2.2 * dt));
-          p.sprite.x = import_phaser7.default.Math.Clamp(p.sprite.x + p.vx * dt, 70, WORLD_WIDTH - 70);
-          p.sprite.y = import_phaser7.default.Math.Clamp(
+          p.vy = import_phaser9.default.Math.Linear(p.vy, 26, Math.min(1, 2.2 * dt));
+          p.sprite.x = import_phaser9.default.Math.Clamp(p.sprite.x + p.vx * dt, 70, WORLD_WIDTH - 70);
+          p.sprite.y = import_phaser9.default.Math.Clamp(
             p.sprite.y + p.vy * dt + Math.sin(t * 4 + p.phase) * 18 * dt,
             WATER_SURFACE_Y + 30,
             WORLD_HEIGHT - SEABED_MARGIN - 24
@@ -22247,9 +22320,9 @@
         const pulse = 1 + Math.sin(t * 6 + p.phase) * 0.1;
         p.glow.setPosition(p.sprite.x, p.sprite.y).setScale(pulse);
         const shopMagnetBonus = this.saveData.ownedItems.includes("ability_magnet") ? 110 : 0;
-        const totalMagnet = this.evoBonuses.pearlMagnetBonusPx + shopMagnetBonus;
+        const totalMagnet = magnet + shopMagnetBonus;
         const canInteractSky = !p.isSkyPearl || this.airborne;
-        const dist = import_phaser7.default.Math.Distance.Between(p.sprite.x, p.sprite.y, this.player.x, this.player.y);
+        const dist = import_phaser9.default.Math.Distance.Between(p.sprite.x, p.sprite.y, this.player.x, this.player.y);
         const magnetRange = p.isSkyPearl ? playerRad + 72 + totalMagnet * 0.5 : playerRad + 95 + totalMagnet;
         if (canInteractSky && dist < magnetRange && dist > 1) {
           const pull = (380 + (totalMagnet > 0 ? 120 : 0)) * dt;
@@ -22314,7 +22387,7 @@
       this.depthCharges = [];
       const view = this.cameras.main.worldView;
       const spawnX = Math.min(WORLD_WIDTH - 90, view.right + 160);
-      const spawnY = import_phaser7.default.Math.Clamp(this.player.y, WATER_SURFACE_Y + 180, WORLD_HEIGHT - 240);
+      const spawnY = import_phaser9.default.Math.Clamp(this.player.y, WATER_SURFACE_Y + 180, WORLD_HEIGHT - 240);
       const baseScale = bossCfg.targetHeightPx / bossCfg.opaqueHeightPx;
       const sprite = this.add.image(spawnX, spawnY, bossCfg.textureKey).setOrigin(0.5, 0.5).setScale(baseScale).setFlipX(true).setDepth(118);
       const shieldGfx = this.add.graphics().setDepth(123);
@@ -22361,12 +22434,12 @@
     spawnStunOrb() {
       if (!this.boss || this.stunOrbs.length >= 2) return;
       const view = this.cameras.main.worldView;
-      const x = import_phaser7.default.Math.Clamp(
-        view.left + import_phaser7.default.Math.Between(160, Math.max(240, Math.round(view.width) - 160)),
+      const x = import_phaser9.default.Math.Clamp(
+        view.left + import_phaser9.default.Math.Between(160, Math.max(240, Math.round(view.width) - 160)),
         180,
         WORLD_WIDTH - 180
       );
-      const y = import_phaser7.default.Math.Between(WATER_SURFACE_Y + 110, WORLD_HEIGHT - SEABED_MARGIN - 120);
+      const y = import_phaser9.default.Math.Between(WATER_SURFACE_Y + 110, WORLD_HEIGHT - SEABED_MARGIN - 120);
       const glow = this.add.circle(x, y, 36, 5169663, 0.3).setDepth(116);
       const sprite = this.add.image(x, y, "fx_stun_orb").setScale(0.95).setDepth(118);
       this.stunOrbs.push({ sprite, glow, baseY: y, phase: Math.random() * Math.PI * 2, life: 12 });
@@ -22379,7 +22452,7 @@
         const y = orb.baseY + Math.sin(t * 4 + orb.phase) * 14;
         orb.sprite.setPosition(orb.sprite.x, y).setAngle(Math.sin(t * 5 + orb.phase) * 15);
         orb.glow.setPosition(orb.sprite.x, y).setScale(1 + Math.sin(t * 7 + orb.phase) * 0.14);
-        const dist = import_phaser7.default.Math.Distance.Between(orb.sprite.x, y, this.player.x, this.player.y);
+        const dist = import_phaser9.default.Math.Distance.Between(orb.sprite.x, y, this.player.x, this.player.y);
         if (dist < playerRad + 34) {
           this.audio.playPowerup();
           this.spawnBubbleBurst(orb.sprite.x, y, 12, 5169663);
@@ -22515,7 +22588,7 @@
           g.strokeCircle(p.x, p.y, r);
         }
         if (!this.mermaidActive && !this.skyDropping && this.screen === "playing") {
-          const dist = import_phaser7.default.Math.Distance.Between(p.x, p.y, this.player.x, this.player.y);
+          const dist = import_phaser9.default.Math.Distance.Between(p.x, p.y, this.player.x, this.player.y);
           if (dist < playerRad + p.radius * 0.85) {
             if (p.kind === "ink") {
               this.triggerInkBlind();
@@ -22617,14 +22690,14 @@
       } else if (b.phase === "patrol") {
         const dx = this.player.x - sp.x;
         const desiredX = this.player.x + (dx < 0 ? 350 : -350);
-        const desiredY = import_phaser7.default.Math.Clamp(this.player.y, WATER_SURFACE_Y + 130, WORLD_HEIGHT - 190);
+        const desiredY = import_phaser9.default.Math.Clamp(this.player.y, WATER_SURFACE_Y + 130, WORLD_HEIGHT - 190);
         const toX = desiredX - sp.x;
         const toY = desiredY - sp.y;
-        const dist2 = Math.hypot(toX, toY) || 1;
-        b.vx = import_phaser7.default.Math.Linear(b.vx, toX / dist2 * b.config.patrolSpeed, Math.min(1, 3.2 * dt));
-        b.vy = import_phaser7.default.Math.Linear(b.vy, toY / dist2 * b.config.patrolSpeed, Math.min(1, 3.2 * dt));
-        sp.x = import_phaser7.default.Math.Clamp(sp.x + b.vx * dt, 160, WORLD_WIDTH - 160);
-        sp.y = import_phaser7.default.Math.Clamp(sp.y + b.vy * dt, WATER_SURFACE_Y + 110, WORLD_HEIGHT - 160);
+        const dist = Math.hypot(toX, toY) || 1;
+        b.vx = import_phaser9.default.Math.Linear(b.vx, toX / dist * b.config.patrolSpeed, Math.min(1, 3.2 * dt));
+        b.vy = import_phaser9.default.Math.Linear(b.vy, toY / dist * b.config.patrolSpeed, Math.min(1, 3.2 * dt));
+        sp.x = import_phaser9.default.Math.Clamp(sp.x + b.vx * dt, 160, WORLD_WIDTH - 160);
+        sp.y = import_phaser9.default.Math.Clamp(sp.y + b.vy * dt, WATER_SURFACE_Y + 110, WORLD_HEIGHT - 160);
         b.dir = this.player.x >= sp.x ? 1 : -1;
         sp.setFlipX(b.dir < 0);
         if (b.phaseTimer <= 0) {
@@ -22639,8 +22712,8 @@
           b.laserAngle = Math.atan2(this.player.y - sp.y, this.player.x - sp.x);
           b.laserSweepDir = this.player.y >= sp.y ? 1 : -1;
           if (style === "zigzag_ambush") {
-            const midX = import_phaser7.default.Math.Clamp((sp.x + this.player.x) * 0.5, 180, WORLD_WIDTH - 180);
-            const midY = import_phaser7.default.Math.Clamp(
+            const midX = import_phaser9.default.Math.Clamp((sp.x + this.player.x) * 0.5, 180, WORLD_WIDTH - 180);
+            const midY = import_phaser9.default.Math.Clamp(
               this.player.y + (this.player.y > WORLD_HEIGHT * 0.5 ? -160 : 160),
               WATER_SURFACE_Y + 120,
               WORLD_HEIGHT - 160
@@ -22649,8 +22722,8 @@
               { x: midX, y: midY },
               { x: this.player.x, y: this.player.y },
               {
-                x: import_phaser7.default.Math.Clamp(this.player.x + b.dir * 220, 180, WORLD_WIDTH - 180),
-                y: import_phaser7.default.Math.Clamp(this.player.y - 80, WATER_SURFACE_Y + 120, WORLD_HEIGHT - 160)
+                x: import_phaser9.default.Math.Clamp(this.player.x + b.dir * 220, 180, WORLD_WIDTH - 180),
+                y: import_phaser9.default.Math.Clamp(this.player.y - 80, WATER_SURFACE_Y + 120, WORLD_HEIGHT - 160)
               }
             ];
             b.zigzagIdx = 0;
@@ -22709,7 +22782,7 @@
           g.fillStyle(10420027, 0.25);
           g.lineStyle(4, 10420027, 0.85);
           for (let k = -1; k <= 1; k++) {
-            const tx = import_phaser7.default.Math.Clamp(this.player.x + k * 140, 140, WORLD_WIDTH - 140);
+            const tx = import_phaser9.default.Math.Clamp(this.player.x + k * 140, 140, WORLD_WIDTH - 140);
             const ty = this.player.y;
             g.fillCircle(tx, ty, 38);
             g.strokeCircle(tx, ty, 38);
@@ -22861,7 +22934,7 @@
               this.spawnBossProjectile({
                 x: sp.x,
                 y: sp.y - 20,
-                vx: import_phaser7.default.Math.Clamp(dx * 0.85, -360, 360),
+                vx: import_phaser9.default.Math.Clamp(dx * 0.85, -360, 360),
                 vy: -320 - k % 2 * 70,
                 radius: 18,
                 color: 8120366,
@@ -22877,13 +22950,13 @@
           this.stunBoss(3.2);
         }
       } else if (b.phase === "charge") {
-        sp.x = import_phaser7.default.Math.Clamp(sp.x + b.vx * dt, 130, WORLD_WIDTH - 130);
-        sp.y = import_phaser7.default.Math.Clamp(sp.y + b.vy * dt, WATER_SURFACE_Y + 100, WORLD_HEIGHT - 150);
+        sp.x = import_phaser9.default.Math.Clamp(sp.x + b.vx * dt, 130, WORLD_WIDTH - 130);
+        sp.y = import_phaser9.default.Math.Clamp(sp.y + b.vy * dt, WATER_SURFACE_Y + 100, WORLD_HEIGHT - 150);
         b.dir = b.vx >= 0 ? 1 : -1;
         sp.setFlipX(b.dir < 0);
         if (style === "zigzag_ambush" && b.zigzagTargets.length > 0) {
           const curTarget = b.zigzagTargets[b.zigzagIdx];
-          if (curTarget && import_phaser7.default.Math.Distance.Between(sp.x, sp.y, curTarget.x, curTarget.y) < 58) {
+          if (curTarget && import_phaser9.default.Math.Distance.Between(sp.x, sp.y, curTarget.x, curTarget.y) < 58) {
             b.zigzagIdx += 1;
             if (b.zigzagIdx < b.zigzagTargets.length) {
               const nextT = b.zigzagTargets[b.zigzagIdx];
@@ -22935,8 +23008,8 @@
       } else if (b.phase === "stunned") {
         b.vx *= Math.max(0, 1 - 3.5 * dt);
         b.vy *= Math.max(0, 1 - 3.5 * dt);
-        sp.x = import_phaser7.default.Math.Clamp(sp.x + b.vx * dt, 130, WORLD_WIDTH - 130);
-        sp.y = import_phaser7.default.Math.Clamp(sp.y + b.vy * dt, WATER_SURFACE_Y + 100, WORLD_HEIGHT - 150);
+        sp.x = import_phaser9.default.Math.Clamp(sp.x + b.vx * dt, 130, WORLD_WIDTH - 130);
+        sp.y = import_phaser9.default.Math.Clamp(sp.y + b.vy * dt, WATER_SURFACE_Y + 100, WORLD_HEIGHT - 150);
         sp.setAngle(Math.sin(t * 14) * 9);
         if (b.phaseTimer <= 0) {
           sp.setAngle(0);
@@ -22969,13 +23042,13 @@
       const wob = Math.sin(t * 7.5) * 0.04;
       sp.setScale(b.baseScale * (1 + wob), b.baseScale * (1 - wob));
       const playerRad = (SIZE_TIERS[this.tier]?.targetHeightPx ?? 54) * 0.55;
-      const dist = import_phaser7.default.Math.Distance.Between(this.player.x, this.player.y, sp.x, sp.y);
-      const tailX = sp.x - b.dir * (b.config.targetHeightPx * 0.52);
-      const distToTail = import_phaser7.default.Math.Distance.Between(this.player.x, this.player.y, tailX, sp.y);
-      const canHitBoss = b.hurtCooldown <= 0 && (b.phase === "stunned" || !b.shielded && distToTail < playerRad + 54 || this.megaJawTimer > 0);
-      if (canHitBoss && (dist < playerRad + b.config.targetHeightPx * 0.52 || distToTail < playerRad + 56)) {
+      const tailX = sp.x - b.dir * (b.config.targetHeightPx * 0.56);
+      const distToTail = import_phaser9.default.Math.Distance.Between(this.player.x, this.player.y, tailX, sp.y);
+      const atWeakPoint = !b.shielded && distToTail < playerRad + 28;
+      const touching = fishTouch(this.player, sp);
+      if (b.hurtCooldown <= 0 && (atWeakPoint || touching && (b.phase === "stunned" || this.megaJawTimer > 0))) {
         this.damageBoss();
-      } else if (b.phase !== "stunned" && b.hurtCooldown <= 0 && dist < playerRad + b.config.targetHeightPx * 0.44) {
+      } else if (touching && b.phase !== "stunned" && b.hurtCooldown <= 0) {
         this.damagePlayer(sp.x, sp.y);
       }
     }
@@ -22992,10 +23065,10 @@
       const ang = Math.atan2(this.player.y - b.sprite.y, this.player.x - b.sprite.x);
       this.playerVx = Math.cos(ang) * 440;
       this.playerVy = Math.sin(ang) * 440;
-      b.sprite.setTint(16732774).setTintMode(import_phaser7.default.TintModes.FILL);
+      b.sprite.setTint(16732774).setTintMode(import_phaser9.default.TintModes.FILL);
       this.time.delayedCall(150, () => {
         if (this.boss?.sprite?.active) {
-          this.boss.sprite.clearTint().setTintMode(import_phaser7.default.TintModes.MULTIPLY);
+          this.boss.sprite.clearTint().setTintMode(import_phaser9.default.TintModes.MULTIPLY);
         }
       });
       this.score += 350;
@@ -23086,7 +23159,7 @@
       const view = this.cameras.main.worldView;
       this.mermaidStartX = Math.max(40, view.left - 130);
       this.mermaidEndX = Math.min(WORLD_WIDTH - 40, view.right + 200);
-      this.mermaidBaseY = import_phaser7.default.Math.Clamp(
+      this.mermaidBaseY = import_phaser9.default.Math.Clamp(
         view.top + view.height * 0.43,
         WATER_SURFACE_Y + 165,
         WORLD_HEIGHT - SEABED_MARGIN - 200
@@ -23108,9 +23181,9 @@
       if (this.mermaidVisual?.container?.active) {
         const totalSwimTime = 6;
         const elapsed = 7.6 - this.mermaidTimer;
-        const frac = import_phaser7.default.Math.Clamp(elapsed / totalSwimTime, 0, 1);
-        const mx = import_phaser7.default.Math.Linear(this.mermaidStartX, this.mermaidEndX, frac);
-        const my = this.mermaidBaseY + Math.sin(t * 2.6) * 52 + Math.cos(t * 5.2) * 6;
+        const frac = import_phaser9.default.Math.Clamp(elapsed / totalSwimTime, 0, 1);
+        const mx = import_phaser9.default.Math.Linear(this.mermaidStartX, this.mermaidEndX, frac);
+        const my = this.mermaidBaseY + Math.sin(frac * Math.PI * 2) * 13;
         const vy = (my - this.mermaidPrevY) / Math.max(8e-3, dt);
         this.mermaidPrevY = my;
         this.mermaidVisual.container.setPosition(mx, my);
@@ -23127,17 +23200,17 @@
               hand.y,
               isGoldenPearl ? 3 : 1,
               false,
-              import_phaser7.default.Math.Between(12, 60),
-              import_phaser7.default.Math.Between(115, 165),
+              import_phaser9.default.Math.Between(12, 60),
+              import_phaser9.default.Math.Between(115, 165),
               true
             );
             this.spawnPearlPickup(
               mx - 24,
-              my + import_phaser7.default.Math.Between(8, 34),
+              my + import_phaser9.default.Math.Between(8, 34),
               0,
               true,
-              import_phaser7.default.Math.Between(-22, 22),
-              import_phaser7.default.Math.Between(135, 190),
+              import_phaser9.default.Math.Between(-22, 22),
+              import_phaser9.default.Math.Between(135, 190),
               true
             );
             const spk = this.add.image(hand.x, hand.y, "fx_spark").setScale(0.38).setTint(isGoldenPearl ? 16770652 : 10222079).setDepth(121);
@@ -23167,13 +23240,13 @@
     // ===========================================================================
     spawnWhirlpool() {
       const view = this.cameras.main.worldView;
-      const x = import_phaser7.default.Math.Clamp(
-        view.left + import_phaser7.default.Math.Between(180, Math.max(240, Math.round(view.width) - 180)),
+      const x = import_phaser9.default.Math.Clamp(
+        view.left + import_phaser9.default.Math.Between(180, Math.max(240, Math.round(view.width) - 180)),
         220,
         WORLD_WIDTH - 220
       );
-      const y = import_phaser7.default.Math.Clamp(
-        view.top + import_phaser7.default.Math.Between(180, Math.max(240, Math.round(view.height) - 180)),
+      const y = import_phaser9.default.Math.Clamp(
+        view.top + import_phaser9.default.Math.Between(180, Math.max(240, Math.round(view.height) - 180)),
         WATER_SURFACE_Y + 120,
         WORLD_HEIGHT - SEABED_MARGIN - 120
       );
@@ -23196,7 +23269,7 @@
         let scale = 1.42;
         let alpha = 0.82;
         if (elapsed < 0.7) {
-          scale = import_phaser7.default.Math.Linear(0.15, 1.42, elapsed / 0.7);
+          scale = import_phaser9.default.Math.Linear(0.15, 1.42, elapsed / 0.7);
           alpha = elapsed / 0.7 * 0.82;
         } else if (wp.life < 0.9) {
           const f = Math.max(0, wp.life / 0.9);
@@ -23214,7 +23287,7 @@
       const dir = Math.random() < 0.5 ? 1 : -1;
       const view = this.cameras.main.worldView;
       const x = dir === 1 ? Math.max(40, view.left - 180) : Math.min(WORLD_WIDTH - 40, view.right + 180);
-      const y = import_phaser7.default.Math.Between(
+      const y = import_phaser9.default.Math.Between(
         WATER_SURFACE_Y + 75,
         Math.min(WORLD_HEIGHT * 0.45, WATER_SURFACE_Y + 260)
       );
@@ -23284,7 +23357,7 @@
         dc.blinkRing.setRadius(32 + urgency * 28);
         dc.blinkRing.setAlpha(pulse ? 0.65 : 0.15);
         dc.sprite.setScale(0.24 + (pulse && urgency > 0.55 ? 0.04 : 0));
-        const distToPlayer = import_phaser7.default.Math.Distance.Between(dc.x, dc.y, this.player.x, this.player.y);
+        const distToPlayer = import_phaser9.default.Math.Distance.Between(dc.x, dc.y, this.player.x, this.player.y);
         if (dc.fuse <= 0 || distToPlayer < 46) {
           this.explodeDepthCharge(dc);
           dc.blinkRing.destroy();
@@ -23306,7 +23379,7 @@
         onComplete: () => shock.destroy()
       });
       this.spawnBubbleBurst(dc.x, dc.y, 12, 16770180);
-      const dist = import_phaser7.default.Math.Distance.Between(dc.x, dc.y, this.player.x, this.player.y);
+      const dist = import_phaser9.default.Math.Distance.Between(dc.x, dc.y, this.player.x, this.player.y);
       if (dist <= HAZARD_CONFIG.depthChargeBlastRadius) {
         this.damagePlayer(dc.x, dc.y);
       }
@@ -23316,18 +23389,18 @@
       const view = this.cameras.main.worldView;
       let x;
       if (anywhere) {
-        x = import_phaser7.default.Math.Clamp(
-          this.player.x + (dir === 1 ? -import_phaser7.default.Math.Between(180, 420) : import_phaser7.default.Math.Between(180, 420)),
+        x = import_phaser9.default.Math.Clamp(
+          this.player.x + (dir === 1 ? -import_phaser9.default.Math.Between(180, 420) : import_phaser9.default.Math.Between(180, 420)),
           140,
           WORLD_WIDTH - 140
         );
       } else {
         x = dir === 1 ? Math.max(-110, view.left - 140) : Math.min(WORLD_WIDTH + 110, view.right + 140);
       }
-      const baseY = import_phaser7.default.Math.Between(WATER_SURFACE_Y - 235, WATER_SURFACE_Y - 125);
-      const speed = import_phaser7.default.Math.FloatBetween(140, 195);
-      const visual = new CoastalSwooperVisual(this, x, baseY, 119, 1);
-      const wingPhase = import_phaser7.default.Math.FloatBetween(0, Math.PI * 2);
+      const baseY = import_phaser9.default.Math.Between(WATER_SURFACE_Y - 235, WATER_SURFACE_Y - 125);
+      const speed = import_phaser9.default.Math.FloatBetween(140, 195);
+      const visual = new CoastalSwooperVisual(this, x, baseY, this.currentLevel.id > 1 && Math.random() < 0.4);
+      const wingPhase = import_phaser9.default.Math.FloatBetween(0, Math.PI * 2);
       visual.updateFlight(dir, wingPhase, 0);
       this.swoopers.push({
         visual,
@@ -23337,38 +23410,38 @@
         vx: dir * speed,
         dir,
         wingPhase,
-        bobPhase: import_phaser7.default.Math.FloatBetween(0, Math.PI * 2),
-        bobAmp: import_phaser7.default.Math.FloatBetween(10, 18),
+        bobPhase: import_phaser9.default.Math.FloatBetween(0, Math.PI * 2),
+        bobAmp: import_phaser9.default.Math.FloatBetween(10, 18),
         hitCooldown: 0,
-        squawkCooldown: import_phaser7.default.Math.FloatBetween(2.5, 5)
+        squawkCooldown: import_phaser9.default.Math.FloatBetween(2.5, 5)
       });
     }
     updateSwoopers(dt, t) {
       if (this.swoopers.length === 0) return;
       const playerRad = (SIZE_TIERS[this.tier]?.targetHeightPx ?? 64) * 0.46;
-      const swooperRad = 40;
       for (let i = this.swoopers.length - 1; i >= 0; i--) {
         const sw = this.swoopers[i];
+        const swooperRad = sw.visual.adult ? 40 : 30;
         if (sw.hitCooldown > 0) sw.hitCooldown = Math.max(0, sw.hitCooldown - dt);
         if (sw.squawkCooldown > 0) sw.squawkCooldown = Math.max(0, sw.squawkCooldown - dt);
         sw.x += sw.vx * dt;
-        sw.wingPhase += 9.5 * dt;
+        sw.wingPhase += (sw.visual.adult ? 6.8 : 9.5) * dt;
         const prevY = sw.y;
         sw.y = sw.baseY + Math.sin(t * 2.4 + sw.bobPhase) * sw.bobAmp;
         const vy = (sw.y - prevY) / Math.max(8e-3, dt);
         sw.visual.container.setPosition(sw.x, sw.y);
         sw.visual.updateFlight(sw.dir, sw.wingPhase, vy);
-        if (this.airborne && sw.squawkCooldown <= 0 && import_phaser7.default.Math.Distance.Between(sw.x, sw.y, this.player.x, this.player.y) < 280) {
+        if (this.airborne && sw.squawkCooldown <= 0 && import_phaser9.default.Math.Distance.Between(sw.x, sw.y, this.player.x, this.player.y) < 280) {
           sw.squawkCooldown = 5.5;
           this.spawnSpeechBubble(
             sw.visual.container,
-            import_phaser7.default.Utils.Array.GetRandom(["SKREEE!", "DINNER!", "MINE!"]),
+            import_phaser9.default.Utils.Array.GetRandom(["SKREEE!", "DINNER!", "MINE!"]),
             false,
             1.1
           );
         }
         if (this.screen === "playing" && !this.mermaidActive && (this.airborne || this.player.y < WATER_SURFACE_Y - 12) && sw.hitCooldown <= 0) {
-          const dist = import_phaser7.default.Math.Distance.Between(sw.x, sw.y, this.player.x, this.player.y);
+          const dist = import_phaser9.default.Math.Distance.Between(sw.x, sw.y, this.player.x, this.player.y);
           if (dist < playerRad + swooperRad) {
             sw.hitCooldown = 0.85;
             this.spawnFeatherBurst(sw.x, sw.y);
@@ -23387,16 +23460,16 @@
     spawnFeatherBurst(x, y) {
       const colors = [10201792, 5465213, 14252836, 2831944];
       for (let i = 0; i < 8; i++) {
-        const a = i / 8 * Math.PI * 2 + import_phaser7.default.Math.FloatBetween(-0.3, 0.3);
-        const dist = import_phaser7.default.Math.Between(34, 78);
-        const feather = this.add.ellipse(x, y, 14, 6, colors[i % colors.length], 0.95).setStrokeStyle(1.8, 1055802, 1).setAngle(import_phaser7.default.Math.Between(-60, 60)).setDepth(142);
+        const a = i / 8 * Math.PI * 2 + import_phaser9.default.Math.FloatBetween(-0.3, 0.3);
+        const dist = import_phaser9.default.Math.Between(34, 78);
+        const feather = this.add.ellipse(x, y, 14, 6, colors[i % colors.length], 0.95).setStrokeStyle(1.8, 1055802, 1).setAngle(import_phaser9.default.Math.Between(-60, 60)).setDepth(142);
         this.tweens.add({
           targets: feather,
           x: x + Math.cos(a) * dist,
           y: y + Math.sin(a) * dist + 28,
-          angle: feather.angle + import_phaser7.default.Math.Between(-140, 140),
+          angle: feather.angle + import_phaser9.default.Math.Between(-140, 140),
           alpha: 0,
-          duration: import_phaser7.default.Math.Between(460, 720),
+          duration: import_phaser9.default.Math.Between(460, 720),
           ease: "Quad.easeOut",
           onComplete: () => feather.destroy()
         });
@@ -23408,11 +23481,11 @@
         type = Math.random() < 0.34 ? "frenzy" : "starfish";
       } else {
         const megaOnScreen = this.powerups.some((p) => p.type === "megajaw");
-        const allowMega = this.megaJawSpawnCooldown <= 0 && this.megaJawTimer <= 0 && !megaOnScreen;
+        const allowMega = this.fishEaten >= 12 && this.megaJawSpawnCooldown <= 0 && this.megaJawTimer <= 0 && !megaOnScreen;
         const roll = Math.random();
-        if (allowMega && roll < 0.08) {
+        if (allowMega && roll < 0.04) {
           type = "megajaw";
-          this.megaJawSpawnCooldown = 38;
+          this.megaJawSpawnCooldown = 65;
         } else if (roll < 0.42) {
           type = "frenzy";
         } else if (roll < 0.71) {
@@ -23422,12 +23495,12 @@
         }
       }
       const view = this.cameras.main.worldView;
-      const x = import_phaser7.default.Math.Clamp(
-        view.left + import_phaser7.default.Math.Between(140, Math.max(220, Math.round(view.width) - 140)),
+      const x = import_phaser9.default.Math.Clamp(
+        view.left + import_phaser9.default.Math.Between(140, Math.max(220, Math.round(view.width) - 140)),
         160,
         WORLD_WIDTH - 160
       );
-      const y = import_phaser7.default.Math.Between(WATER_SURFACE_Y + 90, WORLD_HEIGHT - SEABED_MARGIN - 110);
+      const y = import_phaser9.default.Math.Between(WATER_SURFACE_Y + 90, WORLD_HEIGHT - SEABED_MARGIN - 110);
       const info = POWERUP_INFO[type];
       const glow = this.add.circle(x, y, 36, info.hex, 0.24).setDepth(117);
       const sprite = this.add.image(x, y, "powerups", info.frame).setScale(0.26).setDepth(118);
@@ -23456,8 +23529,8 @@
         if (p.sparkleTimer <= 0) {
           p.sparkleTimer = 0.55;
           const spk = this.add.image(
-            p.sprite.x + import_phaser7.default.Math.Between(-24, 24),
-            bobY + import_phaser7.default.Math.Between(-22, 22),
+            p.sprite.x + import_phaser9.default.Math.Between(-24, 24),
+            bobY + import_phaser9.default.Math.Between(-22, 22),
             "fx_spark"
           ).setScale(0.24).setTint(POWERUP_INFO[p.type].hex).setDepth(119);
           this.tweens.add({
@@ -23469,7 +23542,7 @@
             onComplete: () => spk.destroy()
           });
         }
-        const dist = import_phaser7.default.Math.Distance.Between(p.sprite.x, bobY, this.player.x, this.player.y);
+        const dist = import_phaser9.default.Math.Distance.Between(p.sprite.x, bobY, this.player.x, this.player.y);
         if (dist < playerRad + 36) {
           this.activatePowerup(p.type, p.sprite.x, bobY);
           this.spawnBubbleBurst(p.sprite.x, bobY, 12, POWERUP_INFO[p.type].hex);
@@ -23501,9 +23574,8 @@
         this.hud.showBanner("PEARL SHIELD!", info.color);
       } else if (type === "megajaw") {
         this.megaJawTimer = info.duration * this.evoBonuses.frenzyDurationMult;
-        this.player.anims.stop();
-        this.player.setTexture(this.activeSkinAssets.megaTexKey);
-        this.player.setOrigin(0.5, 0.56);
+        this.chompingTimer = 0.28;
+        this.player.play(this.activeSkinAssets.chompAnimKey, true);
         this.updatePlayerScale();
         this.hud.showBanner("MEGA JAW!", info.color);
         this.spawnSpeechBubble(this.player, "MEGA CHOMP!", true, 1.3);
@@ -23576,7 +23648,16 @@
             f32[fb + 9] = cfg.chaseSpeed;
             f32[fb + 10] = cfg.detectRadius;
             f32[fb + 11] = cfg.loseInterestRadius;
-            f32[fb + 12] = cfg.targetHeightPx;
+            const desiredHeightPx = getRelativeFishTargetHeight(cfg.tier, playerTier, cfg.targetHeightPx);
+            if (Math.abs(f.currentHeightPx - desiredHeightPx) > 0.25) {
+              f.currentHeightPx = import_phaser9.default.Math.Linear(
+                f.currentHeightPx,
+                desiredHeightPx,
+                1 - Math.exp(-7.5 * dt)
+              );
+              f.baseScale = f.currentHeightPx / Math.max(64, cfg.opaqueHeightPx);
+            }
+            f32[fb + 12] = f.currentHeightPx;
             f32[fb + 13] = f.kinematics.swimPhase;
             f32[fb + 14] = f.kinematics.smoothAngle;
             f32[fb + 15] = f.kinematics.prevVx;
@@ -23626,16 +23707,10 @@
               if (nowChasing && !f.chasing) {
                 f.chasing = true;
                 if (!f.alertIcon) {
-                  f.alertIcon = this.add.text(obj.x, obj.y - cfg.targetHeightPx * 0.72, "!", {
-                    fontFamily: "LilitaOne, sans-serif",
-                    fontSize: "34px",
-                    color: "#FF5A72",
-                    stroke: "#0B2340",
-                    strokeThickness: 7
-                  }).setOrigin(0.5).setResolution(getGameDpr()).setDepth(135);
+                  f.alertIcon = this.add.image(obj.x, obj.y - f.currentHeightPx * 0.72, "ui_alert_bang").setOrigin(0.5).setDepth(135);
                   this.tweens.add({
                     targets: f.alertIcon,
-                    scale: { from: 0.4, to: 1.15 },
+                    scale: { from: 0.4, to: 1.05 },
                     duration: 180,
                     ease: "Back.easeOut"
                   });
@@ -23648,35 +23723,45 @@
                 }
               }
             }
-            if (f.rig) {
-              f.rig.applyAnimation(
-                f.dir,
-                f32[fb + 18],
-                f32[fb + 19],
-                f32[fb + 20],
-                f32[fb + 21],
-                f32[fb + 22],
-                f32[fb + 23],
-                f32[fb + 24],
-                f32[fb + 25],
-                cfg.predator,
-                this.nightFactor,
-                dt
-              );
-            } else if (f.sprite) {
-              f.sprite.setFlipX(f.dir < 0);
-              f.sprite.setAngle(f32[fb + 18]);
-              f.sprite.setScale(f.baseScale * f32[fb + 19], f.baseScale * f32[fb + 20]);
-              if (!f.fleeing && cfg.animKey && f.sprite.anims.isPlaying) {
-                f.sprite.anims.timeScale = f32[fb + 26];
+            const cullPad = Math.max(200, f.currentHeightPx * 1.5);
+            const onScreen = obj.x >= view.left - cullPad && obj.x <= view.right + cullPad && obj.y >= view.top - cullPad && obj.y <= view.bottom + cullPad;
+            if (obj.visible !== onScreen) {
+              obj.setVisible(onScreen);
+            }
+            if (onScreen) {
+              if (f.rig) {
+                f.rig.applyAnimation(
+                  f.dir,
+                  f32[fb + 18],
+                  f32[fb + 19],
+                  f32[fb + 20],
+                  f32[fb + 21],
+                  f32[fb + 22],
+                  f32[fb + 23],
+                  f32[fb + 24],
+                  f32[fb + 25],
+                  cfg.predator,
+                  this.nightFactor,
+                  dt
+                );
+              } else if (f.spriteRig) {
+                f.spriteRig.applyAnimation(f.dir, f.baseScale, f32[fb + 18], f32[fb + 13], onScreen);
+              } else if (f.sprite) {
+                f.sprite.setFlipX(f.dir < 0);
+                f.sprite.setAngle(f32[fb + 18]);
+                f.sprite.setScale(f.baseScale * f32[fb + 19], f.baseScale * f32[fb + 20]);
+                if (!f.fleeing && cfg.animKey && f.sprite.anims.isPlaying) {
+                  f.sprite.anims.timeScale = f32[fb + 26];
+                }
               }
             }
             if (f.alertIcon) {
-              f.alertIcon.setPosition(obj.x, obj.y - cfg.targetHeightPx * 0.68);
+              f.alertIcon.setPosition(obj.x, obj.y - f.currentHeightPx * 0.68);
             }
             if ((outFlags & 2) !== 0) {
               f.alertIcon?.destroy();
               if (f.rig) f.rig.destroy();
+              else if (f.spriteRig) f.spriteRig.destroy();
               else f.sprite?.destroy();
               this.fishes.splice(idx, 1);
               removed++;
@@ -23687,7 +23772,7 @@
                 if (f.catalogEntry) this.markVariantDiscovered(f.catalogEntry, false);
                 else this.markFishDiscovered(cfg.kind, false);
               }
-              if ((outFlags & 8) !== 0) {
+              if (this.touchesFish(f, (outFlags & 16) !== 0)) {
                 if (f.catalogEntry) this.markVariantDiscovered(f.catalogEntry, true);
                 else this.markFishDiscovered(cfg.kind, true);
                 const canBeEaten = (outFlags & 16) !== 0;
@@ -23715,37 +23800,42 @@
         const cfg = f.config;
         if (f.fleeing) {
           const fleeDir = obj.x >= camCenterX ? 1 : -1;
-          f.vx = import_phaser7.default.Math.Linear(f.vx, fleeDir * 560, Math.min(1, 6.5 * dt));
-          f.vy = import_phaser7.default.Math.Linear(f.vy, Math.sin(t * 7 + f.bobPhase) * 45, Math.min(1, 4 * dt));
+          f.vx = import_phaser9.default.Math.Linear(f.vx, fleeDir * 560, Math.min(1, 6.5 * dt));
+          f.vy = import_phaser9.default.Math.Linear(f.vy, Math.sin(t * 7 + f.bobPhase) * 45, Math.min(1, 4 * dt));
           obj.x += f.vx * dt;
-          obj.y = import_phaser7.default.Math.Clamp(obj.y + f.vy * dt, WATER_SURFACE_Y + 20, WORLD_HEIGHT - SEABED_MARGIN - 20);
+          obj.y = import_phaser9.default.Math.Clamp(obj.y + f.vy * dt, WATER_SURFACE_Y + 20, WORLD_HEIGHT - SEABED_MARGIN - 20);
           f.dir = fleeDir;
           const kin2 = stepSwimKinematics(f.kinematics, f.vx, f.vy, f.dir > 0, dt, {
             baseFreq: 9.5,
             maxSpeed: 560,
             dashing: true
           });
-          if (f.rig) {
-            f.rig.applyAnimation(
-              f.dir,
-              kin2.angleDeg,
-              kin2.scaleMultX,
-              kin2.scaleMultY,
-              kin2.tailAngleDeg,
-              kin2.tailSquashX,
-              kin2.dorsalAngleDeg,
-              kin2.pectoralAngleDeg,
-              0,
-              cfg.predator,
-              this.nightFactor,
-              dt
-            );
-          } else if (f.spriteRig) {
-            f.spriteRig.applyAnimation(f.dir, f.baseScale, kin2, dt, cfg.predator);
-          } else if (f.sprite) {
-            f.sprite.setFlipX(f.dir < 0);
-            f.sprite.setAngle(kin2.angleDeg);
-            f.sprite.setScale(f.baseScale * kin2.scaleMultX, f.baseScale * kin2.scaleMultY);
+          const cullPad2 = Math.max(200, cfg.targetHeightPx * 1.5);
+          const onScreen2 = obj.x >= view.left - cullPad2 && obj.x <= view.right + cullPad2 && obj.y >= view.top - cullPad2 && obj.y <= view.bottom + cullPad2;
+          if (obj.visible !== onScreen2) obj.setVisible(onScreen2);
+          if (onScreen2) {
+            if (f.rig) {
+              f.rig.applyAnimation(
+                f.dir,
+                kin2.angleDeg,
+                kin2.scaleMultX,
+                kin2.scaleMultY,
+                kin2.tailAngleDeg,
+                kin2.tailSquashX,
+                kin2.dorsalAngleDeg,
+                kin2.pectoralAngleDeg,
+                0,
+                cfg.predator,
+                this.nightFactor,
+                dt
+              );
+            } else if (f.spriteRig) {
+              f.spriteRig.applyAnimation(f.dir, f.baseScale, kin2.angleDeg, kin2.swimPhase, onScreen2);
+            } else if (f.sprite) {
+              f.sprite.setFlipX(f.dir < 0);
+              f.sprite.setAngle(kin2.angleDeg);
+              f.sprite.setScale(f.baseScale * kin2.scaleMultX, f.baseScale * kin2.scaleMultY);
+            }
           }
           if (obj.x < view.left - 240 || obj.x > view.right + 240) {
             f.alertIcon?.destroy();
@@ -23763,7 +23853,7 @@
         const distSq = dx * dx + dy * dy;
         const dist = Math.sqrt(distSq);
         const diff = this.difficultyProfile;
-        const growthFrac = this.gameMode === "endless" ? import_phaser7.default.Math.Clamp(this.endlessWaveKills / Math.max(1, this.endlessWaveTarget), 0, 1) : import_phaser7.default.Math.Clamp(this.growth / Math.max(1, this.currentLevel.goalGrowth), 0, 1);
+        const growthFrac = this.gameMode === "endless" ? import_phaser9.default.Math.Clamp(this.endlessWaveKills / Math.max(1, this.endlessWaveTarget), 0, 1) : import_phaser9.default.Math.Clamp(this.growth / Math.max(1, this.currentLevel.goalGrowth), 0, 1);
         const tierCruiseMult = cfg.tier === 0 ? 1.12 : cfg.tier === 1 ? 1.02 : cfg.tier === 2 ? 0.92 : 0.84;
         const predatorTierMult = cfg.tier >= 3 ? 1.2 : cfg.tier === 2 ? 1.08 : 1;
         const growthChaseMult = 1 + playerTier * 0.06 + growthFrac * 0.1;
@@ -23781,19 +23871,13 @@
           const targetVx = Math.cos(ang) * effChaseSpeed;
           const targetVy = Math.sin(ang) * effChaseSpeed;
           const turnLerp = Math.min(1, diff.predatorTurnAgility * dt);
-          f.vx = import_phaser7.default.Math.Linear(f.vx, targetVx, turnLerp);
-          f.vy = import_phaser7.default.Math.Linear(f.vy, targetVy, turnLerp);
+          f.vx = import_phaser9.default.Math.Linear(f.vx, targetVx, turnLerp);
+          f.vy = import_phaser9.default.Math.Linear(f.vy, targetVy, turnLerp);
           if (!f.alertIcon) {
-            f.alertIcon = this.add.text(obj.x, obj.y - f.currentHeightPx * 0.72, "!", {
-              fontFamily: "LilitaOne, sans-serif",
-              fontSize: "34px",
-              color: "#FF5A72",
-              stroke: "#0B2340",
-              strokeThickness: 7
-            }).setOrigin(0.5).setResolution(getGameDpr()).setDepth(135);
+            f.alertIcon = this.add.image(obj.x, obj.y - f.currentHeightPx * 0.72, "ui_alert_bang").setOrigin(0.5).setDepth(135);
             this.tweens.add({
               targets: f.alertIcon,
-              scale: { from: 0.4, to: 1.15 },
+              scale: { from: 0.4, to: 1.05 },
               duration: 180,
               ease: "Back.easeOut"
             });
@@ -23817,8 +23901,8 @@
             const panicBurstMult = Math.max(0.86, 1.04 - cfg.tier * 0.06);
             const fleeSpeed = Math.min(cfg.speedMax * panicBurstMult, 190);
             const zigZag = Math.sin(t * 10 + f.bobPhase) * 24;
-            f.vx = import_phaser7.default.Math.Linear(f.vx, -dx / dist * fleeSpeed, Math.min(1, 3.4 * dt));
-            f.vy = import_phaser7.default.Math.Linear(
+            f.vx = import_phaser9.default.Math.Linear(f.vx, -dx / dist * fleeSpeed, Math.min(1, 3.4 * dt));
+            f.vy = import_phaser9.default.Math.Linear(
               f.vy,
               -dy / dist * fleeSpeed * 0.72 + zigZag,
               Math.min(1, 3 * dt)
@@ -23827,8 +23911,8 @@
             const cruiseSpeed = (cfg.speedMin + cfg.speedMax) * 0.5 * tierCruiseMult * (1 + growthFrac * 0.14) * (cfg.predator ? Math.min(1.28, diff.predatorSpeedMult) : 1);
             const targetVx = f.dir * cruiseSpeed;
             const targetVy = Math.cos(t * 1.7 + f.bobPhase) * f.bobAmp;
-            f.vx = import_phaser7.default.Math.Linear(f.vx, targetVx, Math.min(1, 2.4 * dt));
-            f.vy = import_phaser7.default.Math.Linear(f.vy, targetVy, Math.min(1, 2.4 * dt));
+            f.vx = import_phaser9.default.Math.Linear(f.vx, targetVx, Math.min(1, 2.4 * dt));
+            f.vy = import_phaser9.default.Math.Linear(f.vy, targetVy, Math.min(1, 2.4 * dt));
           }
         }
         for (let w = 0; w < this.whirlpools.length; w++) {
@@ -23844,7 +23928,7 @@
           }
         }
         obj.x += f.vx * dt;
-        obj.y = import_phaser7.default.Math.Clamp(obj.y + f.vy * dt, WATER_SURFACE_Y + 20, WORLD_HEIGHT - SEABED_MARGIN - 20);
+        obj.y = import_phaser9.default.Math.Clamp(obj.y + f.vy * dt, WATER_SURFACE_Y + 20, WORLD_HEIGHT - SEABED_MARGIN - 20);
         if (Math.abs(f.vx) > 12) {
           const nextDir = f.vx > 0 ? 1 : -1;
           if (nextDir !== f.dir) {
@@ -23861,36 +23945,41 @@
         });
         const desiredHeightPx = getRelativeFishTargetHeight(cfg.tier, playerTier, cfg.targetHeightPx);
         if (Math.abs(f.currentHeightPx - desiredHeightPx) > 0.25) {
-          f.currentHeightPx = import_phaser7.default.Math.Linear(
+          f.currentHeightPx = import_phaser9.default.Math.Linear(
             f.currentHeightPx,
             desiredHeightPx,
             1 - Math.exp(-7.5 * dt)
           );
           f.baseScale = f.currentHeightPx / Math.max(64, cfg.opaqueHeightPx);
         }
-        if (f.rig) {
-          f.rig.applyAnimation(
-            f.dir,
-            kin.angleDeg,
-            kin.scaleMultX,
-            kin.scaleMultY,
-            kin.tailAngleDeg,
-            kin.tailSquashX,
-            kin.dorsalAngleDeg,
-            kin.pectoralAngleDeg,
-            kin.jawOpen,
-            cfg.predator,
-            this.nightFactor,
-            dt
-          );
-        } else if (f.spriteRig) {
-          f.spriteRig.applyAnimation(f.dir, f.baseScale, kin, dt, cfg.predator);
-        } else if (f.sprite) {
-          f.sprite.setFlipX(f.dir < 0);
-          f.sprite.setAngle(kin.angleDeg);
-          f.sprite.setScale(f.baseScale * kin.scaleMultX, f.baseScale * kin.scaleMultY);
-          if (cfg.animKey && f.sprite.anims.isPlaying) {
-            f.sprite.anims.timeScale = import_phaser7.default.Math.Clamp(0.8 + speed / 210, 0.8, 1.75);
+        const cullPad = Math.max(200, cfg.targetHeightPx * 1.5);
+        const onScreen = obj.x >= view.left - cullPad && obj.x <= view.right + cullPad && obj.y >= view.top - cullPad && obj.y <= view.bottom + cullPad;
+        if (obj.visible !== onScreen) obj.setVisible(onScreen);
+        if (onScreen) {
+          if (f.rig) {
+            f.rig.applyAnimation(
+              f.dir,
+              kin.angleDeg,
+              kin.scaleMultX,
+              kin.scaleMultY,
+              kin.tailAngleDeg,
+              kin.tailSquashX,
+              kin.dorsalAngleDeg,
+              kin.pectoralAngleDeg,
+              kin.jawOpen,
+              cfg.predator,
+              this.nightFactor,
+              dt
+            );
+          } else if (f.spriteRig) {
+            f.spriteRig.applyAnimation(f.dir, f.baseScale, kin.angleDeg, kin.swimPhase, onScreen);
+          } else if (f.sprite) {
+            f.sprite.setFlipX(f.dir < 0);
+            f.sprite.setAngle(kin.angleDeg);
+            f.sprite.setScale(f.baseScale * kin.scaleMultX, f.baseScale * kin.scaleMultY);
+            if (cfg.animKey && f.sprite.anims.isPlaying) {
+              f.sprite.anims.timeScale = import_phaser9.default.Math.Clamp(0.8 + speed / 210, 0.8, 1.75);
+            }
           }
         }
         if (f.alertIcon) {
@@ -23909,8 +23998,7 @@
             if (f.catalogEntry) this.markVariantDiscovered(f.catalogEntry, false);
             else this.markFishDiscovered(cfg.kind, false);
           }
-          const fishRad = f.currentHeightPx * 0.43;
-          if (dist < playerRad + fishRad) {
+          if (this.touchesFish(f, canBeEaten)) {
             if (f.catalogEntry) this.markVariantDiscovered(f.catalogEntry, true);
             else this.markFishDiscovered(cfg.kind, true);
             if (cfg.statusEffect === "shock" && !canBeEaten) {
@@ -23959,14 +24047,12 @@
       );
       this.audio.playChomp(this.combo);
       this.chompPopTimer = 0.18;
-      if (this.megaJawTimer <= 0) {
-        this.chompingTimer = 0.28;
-        this.player.play(this.activeSkinAssets.chompAnimKey, true);
-      }
+      this.chompingTimer = 0.28;
+      this.player.play(this.activeSkinAssets.chompAnimKey, true);
       if (this.combo >= 3 && Math.random() < 0.45) {
         this.spawnSpeechBubble(
           this.player,
-          import_phaser7.default.Utils.Array.GetRandom(["Yum!", "CHOMP!", "Tasty!", "Combo!"]),
+          import_phaser9.default.Utils.Array.GetRandom(["Yum!", "CHOMP!", "Tasty!", "Combo!"]),
           true,
           1
         );
@@ -23978,7 +24064,7 @@
       if (cfg.predator || this.fishEaten % 7 === 0) {
         const basePearlVal = cfg.predator ? 2 : 1;
         const pearlVal = Math.max(1, Math.round(basePearlVal * this.difficultyProfile.pearlBonusMult));
-        this.spawnPearlPickup(x, y, pearlVal, false, import_phaser7.default.Math.Between(-40, 40), -50);
+        this.spawnPearlPickup(x, y, pearlVal, false, import_phaser9.default.Math.Between(-40, 40), -50);
       }
       this.spawnBiteVfx(x, y, gained, comboTier.multiplier, comboTier.color);
       this.checkGrowthProgress();
@@ -23988,6 +24074,36 @@
           this.advanceEndlessWave();
         }
       }
+    }
+    clearCompanion() {
+      this.companion?.destroy();
+      this.companion = null;
+    }
+    updateCompanion(dt) {
+      const ally = this.companion;
+      if (!ally) return;
+      ally.follow(dt, this.player.x, this.player.y, this.facingRight);
+      if (this.mermaidActive || this.skyDropping || this.airborne) return;
+      const close = import_phaser9.default.Math.Distance.Between(this.player.x, this.player.y, ally.sprite.x, ally.sprite.y) < 100;
+      if (ally.role === "help" && ally.who === "marlo" && close) {
+        this.dashCooldown = Math.max(0, this.dashCooldown - dt * 0.7);
+      }
+      if (ally.role === "help" && (ally.who !== "nova" || ally.cooldown > 0)) return;
+      const range = ally.role === "escort" ? 58 : 150;
+      const threat = this.fishes.find((f) => !f.fleeing && f.config.tier > this.tier && Math.hypot(f.targetObj.x - ally.sprite.x, f.targetObj.y - ally.sprite.y) < range + f.currentHeightPx * 0.32);
+      if (ally.role === "escort") {
+        ally.guard(dt, Boolean(threat), close || this.megaJawTimer > 0);
+        if (ally.hearts === 0) this.finishGame(false);
+      } else if (threat) {
+        threat.fleeing = true;
+        ally.cooldown = 7;
+        this.spawnBubbleBurst(threat.targetObj.x, threat.targetObj.y, 8, 11597055);
+        this.spawnSpeechBubble(ally.sprite, "This way is clear!", false, 1.3);
+      }
+    }
+    touchesFish(f, edible) {
+      const fish = f.sprite ?? f.spriteRig?.mesh;
+      return Boolean(fish && fishTouch(this.player, fish, edible ? this.evoBonuses.chompRadiusMult : 1));
     }
     checkGrowthProgress() {
       const nextTier = SIZE_TIERS[this.tier + 1];
@@ -24016,6 +24132,14 @@
       if (this.invulnTimer > 0 || this.mermaidActive || !ignoreFrenzyDash && this.frenzyTimer > 0 && this.dashTimer > 0) {
         return;
       }
+      const ally = this.companion;
+      if (!this.hasShield && ally?.who === "pinch" && ally.role === "help" && ally.cooldown === 0 && Math.hypot(ally.sprite.x - this.player.x, ally.sprite.y - this.player.y) < 110) {
+        ally.cooldown = 12;
+        this.invulnTimer = 1.25;
+        this.spawnBubbleBurst(this.player.x, this.player.y, 10, 16766107);
+        this.spawnSpeechBubble(ally.sprite, "My shell can take it!", false, 1.6);
+        return;
+      }
       const ang = Math.atan2(this.player.y - fromY, this.player.x - fromX);
       this.playerVx = Math.cos(ang) * 480;
       this.playerVy = Math.sin(ang) * 480;
@@ -24037,7 +24161,7 @@
       this.audio.playHurt();
       this.cameras.main.shake(220, 0.01);
       this.spawnBubbleBurst(this.player.x, this.player.y, 12, 16743305);
-      this.player.setTint(16732774).setTintMode(import_phaser7.default.TintModes.FILL);
+      this.player.setTint(16732774).setTintMode(import_phaser9.default.TintModes.FILL);
       this.time.delayedCall(140, () => {
         if (this.player?.active) {
           this.applyPlayerCustomization();
@@ -24118,6 +24242,7 @@
         gameMode: this.gameMode,
         levelId: this.currentLevel.id,
         levelName: this.currentLevel.name,
+        escortLost: this.companion?.hearts === 0 ? this.companion.name : void 0,
         hasNextLevel: this.gameMode === "campaign" && (hasNextForDot || !this.currentLevel.isBonus && !isDotLevel && !isBranchBonus && this.currentLevel.id < MAIN_LEVEL_COUNT),
         starsEarned,
         score: this.score,
@@ -24135,17 +24260,18 @@
       this.syncWindowState();
     }
     spawnBiteVfx(x, y, points, mult, color) {
-      const sparkCount = mult >= 4 ? 9 : 6;
+      const baseCount = mult >= 4 ? 9 : 6;
+      const sparkCount = isFastPerformanceMode() ? 3 : isMobileDevice() ? Math.min(4, baseCount) : baseCount;
       for (let i = 0; i < sparkCount; i++) {
         const a = i / sparkCount * Math.PI * 2 + Math.random() * 0.4;
         const spark = this.add.image(x, y, "fx_spark").setScale(0.42).setDepth(140);
         this.tweens.add({
           targets: spark,
-          x: x + Math.cos(a) * import_phaser7.default.Math.Between(36, 78),
-          y: y + Math.sin(a) * import_phaser7.default.Math.Between(36, 78),
+          x: x + Math.cos(a) * import_phaser9.default.Math.Between(36, 78),
+          y: y + Math.sin(a) * import_phaser9.default.Math.Between(36, 78),
           scale: 0.06,
           alpha: 0,
-          angle: import_phaser7.default.Math.Between(-120, 120),
+          angle: import_phaser9.default.Math.Between(-120, 120),
           duration: 320,
           ease: "Cubic.easeOut",
           onComplete: () => spark.destroy()
@@ -24156,13 +24282,19 @@
       this.spawnScorePopup(x, y, label, color, sizePx);
     }
     spawnScorePopup(x, y, label, color, sizePx) {
+      const mobile = isMobileDevice();
+      if (this.activeScorePopups >= (isFastPerformanceMode() ? 5 : mobile ? 7 : 12)) {
+        return;
+      }
+      this.activeScorePopups += 1;
+      const res = mobile ? Math.min(1.25, getGameDpr()) : getGameDpr();
       const popup = this.add.text(x, y - 14, label, {
         fontFamily: "LilitaOne, sans-serif",
         fontSize: `${sizePx}px`,
         color,
         stroke: "#0B2340",
         strokeThickness: 6
-      }).setOrigin(0.5).setScale(0.6).setResolution(getGameDpr()).setDepth(160);
+      }).setOrigin(0.5).setScale(0.6).setResolution(res).setDepth(160);
       this.tweens.add({
         targets: popup,
         y: y - 78,
@@ -24170,21 +24302,25 @@
         alpha: 0,
         duration: 720,
         ease: "Cubic.easeOut",
-        onComplete: () => popup.destroy()
+        onComplete: () => {
+          this.activeScorePopups = Math.max(0, this.activeScorePopups - 1);
+          popup.destroy();
+        }
       });
     }
     spawnBubbleBurst(x, y, count, tintHex) {
-      for (let i = 0; i < count; i++) {
+      const scaledCount = isFastPerformanceMode() ? Math.min(count, 4) : isMobileDevice() ? Math.min(count, Math.max(3, Math.ceil(count * 0.55))) : count;
+      for (let i = 0; i < scaledCount; i++) {
         const a = Math.random() * Math.PI * 2;
-        const dist = import_phaser7.default.Math.Between(28, 92);
-        const b = this.add.image(x, y, "fx_bubble").setScale(import_phaser7.default.Math.FloatBetween(0.28, 0.58)).setTint(tintHex).setDepth(138);
+        const dist = import_phaser9.default.Math.Between(28, 92);
+        const b = this.add.image(x, y, "fx_bubble").setScale(import_phaser9.default.Math.FloatBetween(0.28, 0.58)).setTint(tintHex).setDepth(138);
         this.tweens.add({
           targets: b,
           x: x + Math.cos(a) * dist,
           y: y + Math.sin(a) * dist - 28,
           alpha: 0,
           scale: 0.1,
-          duration: import_phaser7.default.Math.Between(360, 620),
+          duration: import_phaser9.default.Math.Between(360, 620),
           ease: "Quad.easeOut",
           onComplete: () => b.destroy()
         });
@@ -24532,7 +24668,7 @@
     }
     if (mobile) {
       if (adaptiveLowPerf || isLowEndDevice()) return 1;
-      return Math.min(1.4, rawDpr);
+      return Math.min(2, rawDpr);
     }
     if (adaptiveLowPerf) return Math.min(1.25, rawDpr);
     return Math.min(2, rawDpr);
@@ -24549,7 +24685,7 @@
       origRun.call(this, ctx, go, el);
       const f = this.frame;
       const glTex = f?.source?.glTexture;
-      const hwRepeat = !go.isCropped && glTex?.wrapS === import_phaser8.default.Textures.WrapMode.REPEAT && glTex?.wrapT === import_phaser8.default.Textures.WrapMode.REPEAT && f.u0 === 0 && f.v0 === 1 && f.u1 === 1 && f.v1 === 0;
+      const hwRepeat = !go.isCropped && glTex?.wrapS === import_phaser10.default.Textures.WrapMode.REPEAT && glTex?.wrapT === import_phaser10.default.Textures.WrapMode.REPEAT && f.u0 === 0 && f.v0 === 1 && f.u1 === 1 && f.v1 === 0;
       submitter._renderOptions.wrapFrame = !hwRepeat;
       if (hwRepeat) {
         const q = this.uvMatrix.quad;
@@ -24584,23 +24720,25 @@
     await Promise.all([waitForCustomFonts(), initWasmEngine()]);
     const container = document.getElementById("game-container") ?? document.body;
     const mobile = isMobileDevice();
+    const fastMode = isFastPerformanceMode();
     const dpr = getGameDpr();
     const cssW = Math.max(320, container.clientWidth || window.innerWidth || 1280);
     const cssH = Math.max(240, container.clientHeight || window.innerHeight || 720);
-    const game = new import_phaser8.default.Game({
-      type: import_phaser8.default.AUTO,
+    const game = new import_phaser10.default.Game({
+      type: import_phaser10.default.AUTO,
       parent: "game-container",
       width: Math.round(cssW * dpr),
       height: Math.round(cssH * dpr),
       backgroundColor: "#0A6E94",
       scale: {
-        mode: import_phaser8.default.Scale.NONE,
-        autoCenter: import_phaser8.default.Scale.NO_CENTER
+        mode: import_phaser10.default.Scale.NONE,
+        autoCenter: import_phaser10.default.Scale.NO_CENTER
       },
       render: {
-        antialias: !mobile,
+        antialias: true,
         mipmapFilter: mobile ? "LINEAR" : "LINEAR_MIPMAP_LINEAR",
-        roundPixels: false,
+        roundPixels: fastMode,
+        batchSize: mobile ? 2048 : 4096,
         powerPreference: "high-performance"
       },
       callbacks: {

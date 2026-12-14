@@ -35,14 +35,6 @@ export function buildSeabedFloraItems(
   clamXs: number[]
 ): SeabedFloraItem[] {
   const items: SeabedFloraItem[] = [];
-  const kinds: SeabedFloraKind[] = [
-    'staghorn_coral',
-    'lush_kelp',
-    'brain_coral',
-    'sea_anemone',
-    'sea_fan',
-  ];
-
   const palettes: Record<
     SeabedFloraKind,
     { base: number; shade: number; hi: number; glow: number; biolum: boolean }[]
@@ -84,9 +76,9 @@ export function buildSeabedFloraItems(
     'staghorn_coral',
     'brain_coral',
   ];
-  for (let x = 68; x < worldWidth - 52; x += 94) {
-    const nearClam = clamXs.some((cx) => Math.abs(cx - x) < 48);
-    const px = nearClam ? x + 50 : x + ((idx * 29) % 28) - 14;
+  for (let x = 68; x < worldWidth - 52; x += 107) {
+    const px = x + Math.sin(x * 0.038) * 33;
+    if (clamXs.some(cx => Math.abs(cx - px) < 72)) continue;
     if (px > worldWidth - 40) continue;
 
     const kind = kindOrder[idx % kindOrder.length];
@@ -119,8 +111,8 @@ export function buildSeabedFloraItems(
       x: px,
       baseY: getSeabedY(px) + 12 + (idx % 3) * 4,
       kind,
-      height,
-      width,
+      height: height * (0.5 + 0.22 * Math.sin(x)),
+      width: width * 0.76,
       phase: idx * 0.92,
       swaySpeed:
         kind === 'lush_kelp'

@@ -42,12 +42,18 @@ export class BootScene extends Phaser.Scene {
 
     // Core backgrounds (extra biome map backgrounds preload in the background once ReefScene boots)
     this.load.image('reef_far', 'assets/backgrounds/reef_far.png');
-    this.load.image('reef_mid', 'assets/backgrounds/reef_mid.png');
-    this.load.image('reef_map', 'assets/backgrounds/reef_map.png');
+    this.load.image('reef_mid', 'assets/backgrounds/reef-shelf.webp');
+    this.load.image('reef_map', 'assets/backgrounds/lagoon-chart.webp');
 
     // Static sprites (original + 5 new fish varieties + mermaid + 2 bosses + pearl)
+    this.load.image('pip-portrait', 'assets/sprites/pip-portrait.webp');
+    for (const name of ['marlo', 'pinch', 'nova', 'dot']) {
+      this.load.image('ally-' + name, 'assets/sprites/ally-' + name + '.webp');
+    }
+    for (const habitat of ['coral', 'grass', 'sponge', 'sandstone']) {
+      this.load.image('bed-' + habitat, 'assets/backgrounds/bed-' + habitat + '.webp');
+    }
     this.load.image('player_fish', 'assets/sprites/player_fish.png');
-    this.load.image('player_megajaw', 'assets/sprites/player_megajaw.png');
     this.load.image('minnow', 'assets/sprites/minnow.png');
     this.load.image('seahorse', 'assets/sprites/seahorse.png');
     this.load.image('clownfish', 'assets/sprites/clownfish.png');
@@ -64,7 +70,10 @@ export class BootScene extends Phaser.Scene {
     this.load.image('shark', 'assets/sprites/shark.png');
     this.load.image('fish_chromis', 'assets/sprites/fish_chromis.png');
     this.load.image('mermaid_majestic', 'assets/sprites/mermaid_majestic.png');
-    this.load.image('coastal_swooper', 'assets/sprites/coastal_swooper.png');
+    for (const age of ['young', 'adult']) {
+      const key = age + '-swooper';
+      this.load.spritesheet(key, 'assets/swim/' + key + '.webp', { frameWidth: 384, frameHeight: 384 });
+    }
     this.load.image('pearl_gem', 'assets/sprites/pearl_gem.png');
     this.load.image('chomp_logo', 'assets/sprites/chomp_logo.png');
 
@@ -85,7 +94,7 @@ export class BootScene extends Phaser.Scene {
       frameWidth: 512,
       frameHeight: 512,
     });
-    this.load.spritesheet('player_swim', 'assets/sprites/player_swim_8x4.png', {
+    this.load.spritesheet('player_swim', 'assets/swim/pip-swim.webp', {
       frameWidth: 512,
       frameHeight: 512,
     });
@@ -93,15 +102,6 @@ export class BootScene extends Phaser.Scene {
       frameWidth: 512,
       frameHeight: 512,
     });
-    this.load.spritesheet('barracuda_swim', 'assets/sprites/barracuda_swim_8x4.png', {
-      frameWidth: 512,
-      frameHeight: 512,
-    });
-    this.load.spritesheet('shark_swim', 'assets/sprites/shark_swim_8x4.png', {
-      frameWidth: 512,
-      frameHeight: 512,
-    });
-
     // Audio
     this.load.audio('bgm_reef', 'assets/audio/bgm_reef.mp3');
     this.load.audio('sfx_chomp', 'assets/audio/sfx_chomp.wav');
@@ -410,22 +410,6 @@ export class BootScene extends Phaser.Scene {
         }),
         frameRate: 18,
         repeat: 0,
-      });
-    }
-    if (!this.anims.exists('barracuda-swim')) {
-      this.anims.create({
-        key: 'barracuda-swim',
-        frames: this.anims.generateFrameNumbers('barracuda_swim', { start: 2, end: 15 }),
-        frameRate: 12,
-        repeat: -1,
-      });
-    }
-    if (!this.anims.exists('shark-swim')) {
-      this.anims.create({
-        key: 'shark-swim',
-        frames: this.anims.generateFrameNumbers('shark_swim', { start: 2, end: 15 }),
-        frameRate: 10,
-        repeat: -1,
       });
     }
   }

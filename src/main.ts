@@ -101,7 +101,7 @@ export function getGameDpr(): number {
   // 'auto' mode: crisp yet light on mobile GPU fill rate
   if (mobile) {
     if (adaptiveLowPerf || isLowEndDevice()) return 1;
-    return Math.min(1.25, rawDpr);
+    return Math.min(2, rawDpr);
   }
   if (adaptiveLowPerf) return Math.min(1.25, rawDpr);
   return Math.min(2, rawDpr);
@@ -184,7 +184,7 @@ async function boot(): Promise<void> {
       autoCenter: Phaser.Scale.NO_CENTER,
     },
     render: {
-      antialias: !mobile,
+      antialias: true,
       mipmapFilter: mobile ? 'LINEAR' : 'LINEAR_MIPMAP_LINEAR',
       roundPixels: fastMode,
       batchSize: mobile ? 2048 : 4096,

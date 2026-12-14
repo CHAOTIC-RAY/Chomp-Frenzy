@@ -35,6 +35,9 @@ function tryBuildRustWasm() {
 
 tryBuildRustWasm();
 
+fs.mkdirSync('dist', { recursive: true });
+fs.copyFileSync('node_modules/phaser/dist/phaser.min.js', 'dist/phaser.min.js');
+
 const phaserGlobalPlugin = {
   name: 'phaser-global',
   setup(build) {

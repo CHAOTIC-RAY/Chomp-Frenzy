@@ -19,7 +19,6 @@ export const MAX_LIVES = 3;
 
 export const PLAYER_BASE_OPAQUE_H = 312;
 export const PLAYER_BASE_OPAQUE_W = 364;
-export const PLAYER_MEGAJAW_SCALE_RATIO = 312 / 462;
 export const PLAYER_BASE_SPEED = 435;
 export const PLAYER_DASH_SPEED = 870;
 export const PLAYER_DASH_DURATION = 0.26;
@@ -31,7 +30,7 @@ export const COMBO_TIERS: ComboTierConfig[] = [
   { minCombo: 2, multiplier: 2, label: 'x2 CHOMP!', color: '#6BFF8A', hex: 0x6bff8a },
   { minCombo: 4, multiplier: 3, label: 'x3 SUPER CHOMP!', color: '#4EE1FF', hex: 0x4ee1ff },
   { minCombo: 6, multiplier: 4, label: 'x4 FRENZY!', color: '#FF9E3D', hex: 0xff9e3d },
-  { minCombo: 9, multiplier: 5, label: 'x5 MEGA CHOMP!', color: '#FF5CB8', hex: 0xff5cb8 },
+  { minCombo: 15, multiplier: 5, label: 'x5 MEGA CHOMP!', color: '#FF5CB8', hex: 0xff5cb8 },
 ];
 
 export function getComboTier(combo: number): ComboTierConfig {
@@ -356,16 +355,15 @@ export const FISH_SPECIES: Record<FishKind, FishSpeciesConfig> = {
     label: 'Chevron Barracuda',
     bio: 'Fast silver atoll hunter that patrols reef channels in swift bursts.',
     iconFile: 'assets/sprites/barracuda.png',
-    textureKey: 'barracuda_swim',
-    animKey: 'barracuda-swim',
+    textureKey: 'barracuda',
     tier: 2,
     predator: true,
     statusEffect: 'none',
     score: 95,
     growth: 18,
     targetHeightPx: 108,
-    opaqueHeightPx: 194,
-    opaqueWidthPx: 473,
+    opaqueHeightPx: 174,
+    opaqueWidthPx: 740,
     speedMin: 165,
     speedMax: 225,
     chaseSpeed: 285,
@@ -397,8 +395,7 @@ export const FISH_SPECIES: Record<FishKind, FishSpeciesConfig> = {
     label: 'Blacktip Reef Shark',
     bio: 'Apex predator of the Maldivian lagoons. Reach MEGA size to chomp it!',
     iconFile: 'assets/sprites/shark.png',
-    textureKey: 'shark_swim',
-    animKey: 'shark-swim',
+    textureKey: 'shark',
     tier: 3,
     predator: true,
     statusEffect: 'none',
@@ -503,8 +500,8 @@ export const EXTRA_FISH_SPRITES: Record<string, GeneratedFishSpriteMeta> = {
   fish_moray: {
     textureKey: 'fish_moray',
     iconFile: 'assets/sprites/fish_moray.png',
-    opaqueWidthPx: 384,
-    opaqueHeightPx: 196,
+    opaqueWidthPx: 430,
+    opaqueHeightPx: 113,
   },
   fish_sunfish: {
     textureKey: 'fish_sunfish',
@@ -591,8 +588,8 @@ export const POWERUP_INFO: Record<
   megajaw: {
     frame: 2,
     label: 'MEGA JAW',
-    color: '#FF7096',
-    hex: 0xff7096,
+    color: '#FFD268',
+    hex: 0xffd268,
     duration: 4.0,
   },
   starfish: {

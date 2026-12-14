@@ -1,3 +1,4 @@
+import clips from '../swimClips.json';
 import {
   drawBodyAndFace,
   drawDorsalFin,
@@ -48,6 +49,8 @@ const BIOME_BG_PATHS: Record<number, string> = {
 
 const SPRITE_PATHS: Record<string, string> = {
   pip: 'assets/sprites/player_fish.png',
+  youngGull: 'assets/swim/young-swooper.webp',
+  adultGull: 'assets/swim/adult-swooper.webp',
   marlo: 'assets/sprites/seahorse.png',
   clownfish: 'assets/sprites/clownfish.png',
   minnow: 'assets/sprites/minnow.png',
@@ -269,23 +272,21 @@ export class StoryCutsceneOverlay {
   private beats: CutsceneBeat[] = [];
   private beatIndex = 0;
 
-  private animId: number | null = null;
-  private lastTs = 0;
-  private elapsed = 0;
-  private beatElapsed = 0;
-  private typedChars = 0;
-  private autoAdvanceTimer = 0;
+  private readonly panels = new Map<string, HTMLImageElement>();
+  private readonly openingPanels = [
+    ['first-light', 'first-bite'],
+    ['meet-at-the-arch', 'through-the-arch'],
+  ];
   private keyHandler: (e: KeyboardEvent) => void;
   private resizeHandler: () => void;
 
+  private swimImages = new Map<string, HTMLImageElement>();
   private bgImages = new Map<number, HTMLImageElement>();
   private spriteImages = new Map<string, HTMLImageElement>();
 
   constructor(callbacks: StoryCutsceneCallbacks) {
     this.callbacks = callbacks;
 
-    // Preload biome cutscene backgrounds & character sprites cleanly
-    this.preloadAssets();
 
     this.styleEl = document.createElement('style');
     this.styleEl.textContent = `
@@ -567,6 +568,18 @@ export class StoryCutsceneOverlay {
           padding: 8px 16px;
         }
       }
+      .chomp-cutscene-title, .chomp-cutscene-text, .chomp-cutscene-badge,
+      .chomp-cutscene-speaker { text-shadow: none; overflow-wrap: anywhere; }
+      .chomp-cutscene-text { font: 500 clamp(15px,2.3vw,21px)/1.4 VarelaRound,sans-serif; }
+      .chomp-cutscene-backdrop { width: 100%; }
+      @media (max-width: 600px) {
+        .chomp-cutscene-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+        .chomp-cutscene-head-left { flex-direction: column; align-items: flex-start; gap: 3px; }
+        .chomp-cutscene-head-right { flex-direction: column-reverse; gap: 4px; }
+        .chomp-cutscene-badge { max-width: 100%; white-space: normal; }
+        .chomp-cutscene-text { min-height: 0; }
+      }
+      .chomp-cutscene-tap-hint { display:none; }
     `;
     document.head.appendChild(this.styleEl);
 
@@ -639,24 +652,34 @@ export class StoryCutsceneOverlay {
     this.resizeHandler = () => {
       if (this.visible) {
         this.resizeCanvas();
-        this.renderFrame(this.elapsed);
+        this.drawPage();
       }
     };
     window.addEventListener('resize', this.resizeHandler);
   }
 
-  private preloadAssets(): void {
-    for (const [idStr, src] of Object.entries(BIOME_BG_PATHS)) {
+  private preloadAssets(mapId: number): void {
+    const id = BIOME_BG_PATHS[mapId] ? mapId : 1;
+    if (!this.bgImages.has(id)) {
       const img = new Image();
       img.decoding = 'async';
-      img.src = src;
-      this.bgImages.set(Number(idStr), img);
+      img.onload = () => this.drawPage();
+      img.src = BIOME_BG_PATHS[id];
+      this.bgImages.set(id, img);
     }
+    if (this.spriteImages.size) return;
     for (const [key, src] of Object.entries(SPRITE_PATHS)) {
       const img = new Image();
-      img.decoding = 'async';
+      img.onload = () => this.drawPage();
       img.src = src;
       this.spriteImages.set(key, img);
+      const swimKey = key === 'marlo' ? 'seahorse' : key;
+      if (swimKey in clips) {
+        const swim = new Image();
+        swim.onload = () => this.drawPage();
+        swim.src = 'assets/swim/' + swimKey + '.webp';
+        this.swimImages.set(key, swim);
+      }
     }
   }
 
@@ -677,6 +700,7 @@ export class StoryCutsceneOverlay {
   }
 
   public open(level: LevelConfig, fishName = DEFAULT_FISH_NAME): void {
+    this.panels.clear();
     this.currentLevel = level;
     const rawBeats =
       level.cutsceneBeats && level.cutsceneBeats.length > 0
@@ -688,10 +712,6 @@ export class StoryCutsceneOverlay {
       text: applyFishName(b.text, fishName),
     }));
     this.beatIndex = 0;
-    this.elapsed = 0;
-    this.beatElapsed = 0;
-    this.typedChars = 0;
-    this.autoAdvanceTimer = 0;
     this.visible = true;
 
     const mapCfg = level.isBonus ? null : getStoryMapConfig(level.mapId);
@@ -709,19 +729,15 @@ export class StoryCutsceneOverlay {
     this.root.classList.add('open');
     this.resizeCanvas();
 
-    this.lastTs = performance.now();
-    this.renderFrame(0);
-    this.startLoop();
+    this.drawPage();
   }
 
   public close(): void {
     this.visible = false;
     this.root.classList.remove('open');
-    this.stopLoop();
   }
 
   public destroy(): void {
-    this.stopLoop();
     window.removeEventListener('keydown', this.keyHandler);
     window.removeEventListener('resize', this.resizeHandler);
     this.root.remove();
@@ -731,19 +747,10 @@ export class StoryCutsceneOverlay {
   private advanceOrFinish(): void {
     if (!this.visible) return;
     this.callbacks.onClickSfx?.();
-    const beat = this.beats[this.beatIndex];
-    if (beat && this.typedChars < beat.text.length) {
-      this.typedChars = beat.text.length;
-      this.subtitleEl.textContent = beat.text;
-      this.autoAdvanceTimer = 0;
-      return;
-    }
     if (this.beatIndex < this.beats.length - 1) {
-      this.beatIndex += 1;
-      this.beatElapsed = 0;
-      this.typedChars = 0;
-      this.autoAdvanceTimer = 0;
+      this.beatIndex++;
       this.refreshBeatUI();
+      this.drawPage();
     } else {
       this.finish();
     }
@@ -777,7 +784,8 @@ export class StoryCutsceneOverlay {
         ? '#FF6B7D'
         : '#FFE047');
 
-    this.subtitleEl.textContent = '';
+    this.subtitleEl.textContent = beat.text;
+    this.subtitleEl.setAttribute('aria-live', 'polite');
     const isLast = this.beatIndex >= this.beats.length - 1;
     this.nextBtn.textContent = isLast ? 'DIVE IN! ▶' : 'NEXT ▶';
 
@@ -789,60 +797,47 @@ export class StoryCutsceneOverlay {
     }
   }
 
-  private startLoop(): void {
-    this.stopLoop();
-    const tick = (now: number) => {
-      if (!this.visible) return;
-      const dt = Math.min(0.05, Math.max(0.008, (now - this.lastTs) / 1000));
-      this.lastTs = now;
-      this.step(dt);
-      this.animId = requestAnimationFrame(tick);
-    };
-    this.animId = requestAnimationFrame(tick);
-  }
-
-  private stopLoop(): void {
-    if (this.animId !== null) {
-      cancelAnimationFrame(this.animId);
-      this.animId = null;
-    }
-  }
-
-  private step(dt: number): void {
-    this.elapsed += dt;
-    this.beatElapsed += dt;
-
-    const beat = this.beats[this.beatIndex];
-    if (beat) {
-      const charsPerSec = 42;
-      const targetChars = Math.min(beat.text.length, Math.floor(this.beatElapsed * charsPerSec) + 1);
-      if (targetChars > this.typedChars) {
-        this.typedChars = targetChars;
-        this.subtitleEl.textContent = beat.text.slice(0, this.typedChars);
-      } else if (this.typedChars >= beat.text.length) {
-        this.autoAdvanceTimer += dt;
-        const holdSec = this.beatIndex < this.beats.length - 1 ? 3.2 : 4.6;
-        if (this.autoAdvanceTimer >= holdSec) {
-          if (this.beatIndex < this.beats.length - 1) {
-            this.beatIndex += 1;
-            this.beatElapsed = 0;
-            this.typedChars = 0;
-            this.autoAdvanceTimer = 0;
-            this.refreshBeatUI();
-          } else {
-            this.finish();
-            return;
-          }
-        }
+  private drawPage(): void {
+    if (!this.visible || !this.currentLevel) return;
+    this.resizeCanvas();
+    const { width, height } = this.canvas;
+    const pixelRatio = height / Math.max(1, this.canvas.clientHeight);
+    const top = Math.round(this.headerEl.getBoundingClientRect().height * pixelRatio);
+    const room = Math.max(1, height - top - Math.round(this.subbarEl.getBoundingClientRect().height * pixelRatio));
+    const level = this.currentLevel;
+    const portrait = width < room;
+    const loadPanel = (index: number) => {
+      const name = this.openingPanels[level.id - 1]?.[index] ?? `${level.id}-${index + 1}`;
+      const path = 'assets/story/' + (portrait ? 'portrait/' : '') + name + '.webp';
+      let image = this.panels.get(path);
+      if (!image) {
+        image = new Image();
+        image.decoding = 'async';
+        image.onload = image.onerror = () => {
+          if (this.visible && this.currentLevel === level && this.beatIndex === index) this.drawPage();
+        };
+        this.panels.set(path, image);
+        image.src = path;
       }
+      return image;
+    };
+    const image = loadPanel(this.beatIndex);
+    if (this.beatIndex + 1 < this.beats.length) loadPanel(this.beatIndex + 1);
+    if (!image.naturalWidth) {
+      if (image.complete) {
+        this.preloadAssets(level.mapId);
+        this.renderFrame(0.6 + this.beatIndex * 1.9);
+      } else {
+        this.ctx.fillStyle = '#103b4b';
+        this.ctx.fillRect(0, 0, width, height);
+      }
+      return;
     }
-
-    this.renderFrame(this.elapsed);
+    const scale = Math.max(width / image.naturalWidth, room / image.naturalHeight);
+    const w = image.naturalWidth * scale, h = image.naturalHeight * scale;
+    this.ctx.drawImage(image, (width - w) / 2, top + (room - h) / 2, w, h);
   }
 
-  // ===========================================================================
-  // --- FULL-SCREEN VECTOR TOON STORYBOARD RENDERER ---
-  // ===========================================================================
   private renderFrame(t: number): void {
     const ctx = this.ctx;
     const level = this.currentLevel;
@@ -865,7 +860,7 @@ export class StoryCutsceneOverlay {
 
     // Smooth camera pan & gentle zoom per beat
     const targetZoom = beat?.cameraZoom ?? 1.0;
-    const zoomEase = 1 + (targetZoom - 1) * Math.min(1, this.beatElapsed * 0.65);
+    const zoomEase = targetZoom;
     const breatheZoom = zoomEase + Math.sin(t * 0.65) * 0.012;
     const panNorm = Math.sin(t * 0.45) * 0.014 + ((beat?.cameraPanX ?? 0) / 640) * 0.04;
 
@@ -1086,7 +1081,7 @@ export class StoryCutsceneOverlay {
     scene: string,
     t: number
   ): void {
-    const bob = Math.sin(t * 3.1) * 8;
+    const bob = Math.sin(t * 3.1) * 2;
     const pipX = 185 + Math.sin(t * 1.4) * 16;
     const pipY = 172 + bob;
 
@@ -1149,10 +1144,10 @@ export class StoryCutsceneOverlay {
     } else if (scene === 'crab_gull_patrol') {
       this.drawPip(ctx, 175, 184 + bob, 1.05, 1, t, true);
       this.drawCrab(ctx, 435 + Math.sin(t * 2.5) * 24, H - 56, 1.05, t, false);
-      this.drawGull(ctx, 455 + Math.cos(t * 2.2) * 42, 82 + Math.sin(t * 3) * 12, 0.95, t);
+      this.drawGull(ctx, 455 + Math.cos(t * 2.2) * 42, 82 + Math.sin(t * 3) * 12, 0.95, false);
     } else if (scene === 'boss_gull') {
       this.drawPip(ctx, 158, 186 + bob, 1.1, 1, t, true);
-      this.drawGull(ctx, 448 + Math.cos(t * 2.5) * 32, 114 + Math.sin(t * 3.2) * 15, 1.48, t);
+      this.drawGull(ctx, 448 + Math.cos(t * 2.5) * 32, 114 + Math.sin(t * 3.2) * 15, 1.48, true);
       this.drawRazorfinScrap(ctx, 320, 242 + Math.sin(t * 2) * 6);
     }
     // --- MAP 2: SEAGRASS MEADOWS ---
@@ -1371,7 +1366,7 @@ export class StoryCutsceneOverlay {
     } else if (scene === 'betrayal') {
       this.drawPip(ctx, 165, 180 + bob, 1.12, 1, t, true);
       this.drawOtter(ctx, 426, 196 + bob * 0.6, 1.06, t, true);
-      this.drawGull(ctx, 476, 102 - bob * 0.6, 1.08, t);
+      this.drawGull(ctx, 476, 102 - bob * 0.6, 1.08, true);
     } else if (scene === 'boss_razorfin') {
       this.drawPip(ctx, 158, 182 + bob, 1.22, 1, t, true);
       this.drawTidePearl(ctx, 320, 84 + Math.sin(t * 3) * 7, 32, t);
@@ -1401,15 +1396,20 @@ export class StoryCutsceneOverlay {
     const aspect = img.naturalHeight / img.naturalWidth;
     const w = targetWidth;
     const h = w * aspect;
-    const squash = 1 + Math.sin(t * 5.2) * 0.032 * bounceAmp;
-    const stretch = 1 / squash;
-    const tilt = Math.sin(t * 2.8) * 0.055 * bounceAmp;
-
     ctx.save();
     ctx.translate(x, y);
-    ctx.rotate(tilt * dir);
-    ctx.scale(dir * squash, stretch);
-    ctx.drawImage(img, -w * 0.5, -h * 0.5, w, h);
+    ctx.scale(dir, 1);
+    const clip = clips[(key === 'marlo' ? 'seahorse' : key) as keyof typeof clips];
+    const sheet = this.swimImages.get(key);
+    if (clip && sheet?.complete && sheet.naturalWidth) {
+      const frame = Math.floor(t * 12 * bounceAmp) % 12;
+      const scale = w / img.naturalWidth * clip.scale;
+      ctx.drawImage(sheet, (frame % 4) * clip.width, Math.floor(frame / 4) * clip.height,
+        clip.width, clip.height, -clip.width * scale / 2, -clip.height * scale / 2,
+        clip.width * scale, clip.height * scale);
+    } else {
+      ctx.drawImage(img, -w * 0.5, -h * 0.5, w, h);
+    }
     ctx.restore();
     return true;
   }
@@ -1709,71 +1709,15 @@ export class StoryCutsceneOverlay {
     ctx.restore();
   }
 
-  private drawGull(ctx: CanvasRenderingContext2D, x: number, y: number, scale: number, t: number): void {
+  private drawGull(ctx: CanvasRenderingContext2D, x: number, y: number, scale: number, adult: boolean): void {
+    const sheet = this.spriteImages.get(adult ? 'adultGull' : 'youngGull');
+    if (!sheet?.naturalWidth) return;
+    const cel = 384;
+    const size = 142 * scale;
     ctx.save();
     ctx.translate(x, y);
-    ctx.scale(scale, scale);
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
-    const flap = Math.sin(t * 9.5) * 15;
-
-    // Back wing
-    ctx.fillStyle = '#CFE4F2';
-    ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(-4, -5);
-    ctx.quadraticCurveTo(16, -34 + flap, 40, -14 + flap);
-    ctx.lineTo(14, 2);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Cel-shaded plump body
-    const bodyGrad = ctx.createLinearGradient(0, -18, 0, 18);
-    bodyGrad.addColorStop(0, '#FFFFFF');
-    bodyGrad.addColorStop(0.65, '#EBF4FA');
-    bodyGrad.addColorStop(1, '#BDD5E8');
-    ctx.fillStyle = bodyGrad;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 29, 17, -0.08, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Front wing
-    ctx.fillStyle = '#FFFFFF';
-    ctx.beginPath();
-    ctx.moveTo(-2, -1);
-    ctx.quadraticCurveTo(20, -26 - flap * 0.7, 46, -4 - flap * 0.7);
-    ctx.lineTo(12, 8);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Captain's jaunty little dark-navy cap!
-    ctx.fillStyle = '#1E3A6E';
-    ctx.beginPath();
-    ctx.ellipse(-12, -14, 12, 6, -0.18, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#FFE047';
-    ctx.fillRect(-17, -14, 10, 3);
-
-    // Glossy golden beak
-    const beakGrad = ctx.createLinearGradient(-24, -6, -46, 8);
-    beakGrad.addColorStop(0, '#FFD447');
-    beakGrad.addColorStop(1, '#F28B1D');
-    ctx.fillStyle = beakGrad;
-    ctx.beginPath();
-    ctx.moveTo(-24, -5);
-    ctx.quadraticCurveTo(-45, -1, -44, 5);
-    ctx.lineTo(-22, 9);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Expressive glossy eye
-    this.drawGlossyEye(ctx, -14, -4, 5.2, '#4EE1FF', true);
+    ctx.scale(-1, 1);
+    ctx.drawImage(sheet, cel, 0, cel, cel, -size / 2, -size * 0.52, size, size);
     ctx.restore();
   }
 

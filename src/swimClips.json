@@ -1,0 +1,167 @@
+{
+  "angelfish": {
+    "width": 192,
+    "height": 144,
+    "scale": 2.40451
+  },
+  "barracuda": {
+    "width": 448,
+    "height": 192,
+    "scale": 1.71296
+  },
+  "butterflyfish": {
+    "width": 192,
+    "height": 144,
+    "scale": 1.85764
+  },
+  "clownfish": {
+    "width": 192,
+    "height": 144,
+    "scale": 2.36111
+  },
+  "electric_ray": {
+    "width": 192,
+    "height": 144,
+    "scale": 1.8125
+  },
+  "fish_bannerfish": {
+    "width": 192,
+    "height": 144,
+    "scale": 2.91667
+  },
+  "fish_boxfish": {
+    "width": 192,
+    "height": 144,
+    "scale": 2.19618
+  },
+  "fish_chromis": {
+    "width": 192,
+    "height": 144,
+    "scale": 2.38715
+  },
+  "fish_coelacanth": {
+    "width": 192,
+    "height": 144,
+    "scale": 2.15909
+  },
+  "fish_dartfish": {
+    "width": 192,
+    "height": 144,
+    "scale": 2.12674
+  },
+  "fish_grouper": {
+    "width": 192,
+    "height": 144,
+    "scale": 2.34375
+  },
+  "fish_hammerhead": {
+    "width": 192,
+    "height": 144,
+    "scale": 2.82955
+  },
+  "fish_mandarinfish": {
+    "width": 192,
+    "height": 144,
+    "scale": 2.15909
+  },
+  "fish_manta": {
+    "width": 192,
+    "height": 144,
+    "scale": 2.32639
+  },
+  "fish_marlin": {
+    "width": 192,
+    "height": 144,
+    "scale": 2.69886
+  },
+  "fish_moorish_idol": {
+    "width": 192,
+    "height": 144,
+    "scale": 2.66493
+  },
+  "fish_moray": {
+    "width": 192,
+    "height": 144,
+    "scale": 2.44318
+  },
+  "fish_nautilus": {
+    "width": 192,
+    "height": 144,
+    "scale": 2.47396
+  },
+  "fish_parrotfish": {
+    "width": 192,
+    "height": 144,
+    "scale": 2.30903
+  },
+  "fish_sunfish": {
+    "width": 192,
+    "height": 144,
+    "scale": 3.29861
+  },
+  "fish_triggerfish": {
+    "width": 192,
+    "height": 144,
+    "scale": 2.37847
+  },
+  "fish_whale_shark": {
+    "width": 192,
+    "height": 144,
+    "scale": 2.70455
+  },
+  "fish_wrasse": {
+    "width": 192,
+    "height": 144,
+    "scale": 2.15909
+  },
+  "lanternfish": {
+    "width": 192,
+    "height": 144,
+    "scale": 1.46701
+  },
+  "lionfish": {
+    "width": 192,
+    "height": 144,
+    "scale": 1.98785
+  },
+  "mermaid_majestic": {
+    "width": 384,
+    "height": 176,
+    "scale": 1.36957
+  },
+  "minnow": {
+    "width": 192,
+    "height": 144,
+    "scale": 1.92708
+  },
+  "octopus": {
+    "width": 192,
+    "height": 144,
+    "scale": 1.80114
+  },
+  "powder_tang": {
+    "width": 192,
+    "height": 144,
+    "scale": 1.62326
+  },
+  "pufferfish": {
+    "width": 192,
+    "height": 144,
+    "scale": 1.85764
+  },
+  "seahorse": {
+    "width": 192,
+    "height": 144,
+    "scale": 2.13542
+  },
+  "shark": {
+    "width": 192,
+    "height": 144,
+    "scale": 2.86364
+  },
+  "swordfish": {
+    "width": 192,
+    "height": 144,
+    "scale": 2.15909
+  }
+}

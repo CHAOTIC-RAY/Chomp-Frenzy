@@ -1,8 +1,9 @@
-﻿name: Deploy Cloudflare Worker
+name: Deploy Cloudflare Worker
 
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 jobs:
@@ -10,6 +11,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run smoke
       - name: Check Cloudflare secrets
         id: cf
         env:
@@ -23,7 +33,7 @@ jobs:
             echo "configured=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Deploy Worker
-        if: steps.cf.outputs.configured == 'true'
+        if: github.event_name != 'pull_request' && steps.cf.outputs.configured == 'true'
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
