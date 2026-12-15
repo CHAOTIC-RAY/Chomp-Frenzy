@@ -4,10 +4,10 @@ import { SEABED_MARGIN, WATER_SURFACE_Y, WORLD_HEIGHT, WORLD_WIDTH } from './con
 type Ally = 'marlo' | 'pinch' | 'nova' | 'dot';
 type Role = 'escort' | 'help';
 const cast = {
-  marlo: { name: 'Marlo', height: 47, help: 'Follow my current for a quicker dash.' },
-  pinch: { name: 'Old Pinch', height: 39, help: 'Stay near my shell. I can block a hit.' },
-  nova: { name: 'Nova', height: 50, help: "I'll scatter predators with my tusk." },
-  dot: { name: 'Dot', height: 37, help: "My lights will draw pearls closer." },
+  marlo: { artHeight: 170, cadence: 1.7, ability: 'Dash boost', name: 'Marlo', height: 47, help: 'Follow my current for a quicker dash.' },
+  pinch: { artHeight: 166, cadence: 1.1, ability: 'Shell guard', name: 'Old Pinch', height: 39, help: 'Stay near my shell. I can block a hit.' },
+  nova: { artHeight: 88, cadence: 0.65, ability: 'Predator sweep', name: 'Nova', height: 50, help: "I'll scatter predators with my tusk." },
+  dot: { artHeight: 170, cadence: 2, ability: 'Pearl pull', name: 'Dot', height: 37, help: "My lights will draw pearls closer." },
 };
 
 // Companions enter after their introduction, take turns helping, and sit out solo story beats.
@@ -34,13 +34,15 @@ export class ReefCompanion {
   hearts = 3;
   cooldown = 0;
   private exposure = 0;
+  private phase = 0;
+  private lastCaption = '';
 
   private constructor(scene: Phaser.Scene, readonly who: Ally, readonly role: Role, x: number, y: number) {
     const model = cast[who];
     this.name = model.name;
     this.instruction = role === 'escort' ? 'Stay close to guard ' + model.name + '.' : model.help;
-    this.sprite = scene.add.image(x - 46, y + 14, 'ally-' + who).setDepth(120);
-    this.sprite.setScale(model.height / this.sprite.height);
+    this.sprite = scene.add.image(x - 46, y + 14, 'ally-' + who, 0).setDepth(120);
+    this.sprite.setScale(model.height / model.artHeight);
     this.label = scene.add.text(0, 0, '', {
       fontFamily: 'VarelaRound, sans-serif', fontSize: '13px', color: '#fff6dd',
       backgroundColor: '#3c2d26', padding: { x: 5, y: 2 },
@@ -56,16 +58,23 @@ export class ReefCompanion {
     const dx = tx - this.sprite.x, dy = ty - this.sprite.y;
     const distance = Math.hypot(dx, dy);
     const fraction = Math.min(1 - Math.exp(-4.2 * dt), 460 * dt / Math.max(1, distance));
+    const speed = dt > 0 ? distance * fraction / dt : 0;
+    this.phase = (this.phase + dt * cast[this.who].cadence * (0.58 + Math.min(1, speed / 290))) % 1;
+    const frame = Math.floor(this.phase * 16);
+    if (Number(this.sprite.frame.name) !== frame) this.sprite.setFrame(frame);
     this.sprite.x += dx * fraction;
     this.sprite.y += dy * fraction;
     if (Math.abs(dx) > 8) this.sprite.setFlipX(dx < 0);
     this.sprite.setAngle(Phaser.Math.Clamp(dy * (this.sprite.flipX ? -0.14 : 0.14), -14, 14));
-    this.label.setPosition(this.sprite.x, this.sprite.y - this.sprite.displayHeight * 0.52 - 3);
+    const view = this.sprite.scene.cameras.main.worldView;
+    const inset = this.label.width / 2 + 4;
+    const labelX = Phaser.Math.Clamp(this.sprite.x, view.left + inset, view.right - inset);
+    this.label.setPosition(labelX, this.sprite.y - cast[this.who].height * 0.52 - 3);
   }
 
   guard(dt: number, threatened: boolean, protectedByPip: boolean): void {
     const warning = threatened && !protectedByPip && this.cooldown === 0;
-    if (warning !== (this.exposure > 0)) this.caption(warning);
+    this.caption(warning, protectedByPip);
     this.exposure = warning ? this.exposure + dt : 0;
     if (this.exposure >= 0.65) {
       this.hearts--;
@@ -75,10 +84,23 @@ export class ReefCompanion {
     }
   }
 
-  private caption(warning = false): void {
-    this.label.setText(this.role === 'help' ? this.name :
-      (warning ? 'Guard ' : '') + this.name + ' ' + '♥'.repeat(this.hearts));
-    this.label.setColor(warning ? '#ffae82' : '#fff6dd');
+  showHelp(inRange: boolean): void {
+    const ability = cast[this.who].ability;
+    const detail = this.cooldown > 0 ? ability + ' · ' + Math.ceil(this.cooldown) + 's' :
+      inRange ? ability : 'Swim closer';
+    this.setCaption(this.name + ' · ' + detail, '#bcfff0');
+  }
+
+  private caption(warning = false, near = true): void {
+    if (this.role === 'help') { this.showHelp(true); return; }
+    const cue = warning ? 'Danger! Guard ' : near ? 'Guard ' : 'Stay near ';
+    this.setCaption(cue + this.name + ' ' + '♥'.repeat(this.hearts), warning ? '#ffad88' : '#ffdf98');
+  }
+
+  private setCaption(text: string, color: string): void {
+    if (text === this.lastCaption) return;
+    this.lastCaption = text;
+    this.label.setText(text).setColor(color);
   }
 
   destroy(): void {

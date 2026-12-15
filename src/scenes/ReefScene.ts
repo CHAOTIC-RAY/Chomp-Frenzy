@@ -7237,6 +7237,9 @@ export class ReefScene extends Phaser.Scene {
     ally.follow(dt, this.player.x, this.player.y, this.facingRight);
     if (this.mermaidActive || this.skyDropping || this.airborne) return;
     const close = Phaser.Math.Distance.Between(this.player.x, this.player.y, ally.sprite.x, ally.sprite.y) < 100;
+    if (ally.role === 'help') {
+      ally.showHelp(close || ally.who === 'nova' || ally.who === 'dot');
+    }
     if (ally.role === 'help' && ally.who === 'marlo' && close) {
       this.dashCooldown = Math.max(0, this.dashCooldown - dt * 0.7);
     }

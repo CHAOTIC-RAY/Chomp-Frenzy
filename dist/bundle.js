@@ -70,7 +70,7 @@
       this.load.image("reef_map", "assets/backgrounds/lagoon-chart.webp");
       this.load.image("pip-portrait", "assets/sprites/pip-portrait.webp");
       for (const name of ["marlo", "pinch", "nova", "dot"]) {
-        this.load.image("ally-" + name, "assets/sprites/ally-" + name + ".webp");
+        this.load.spritesheet("ally-" + name, "assets/swim/ally-" + name + ".webp", { frameWidth: 256, frameHeight: 208 });
       }
       for (const habitat of ["coral", "grass", "sponge", "sandstone"]) {
         this.load.image("bed-" + habitat, "assets/backgrounds/bed-" + habitat + ".webp");
@@ -3057,10 +3057,10 @@
 
   // src/reefCompanion.ts
   var cast = {
-    marlo: { name: "Marlo", height: 47, help: "Follow my current for a quicker dash." },
-    pinch: { name: "Old Pinch", height: 39, help: "Stay near my shell. I can block a hit." },
-    nova: { name: "Nova", height: 50, help: "I'll scatter predators with my tusk." },
-    dot: { name: "Dot", height: 37, help: "My lights will draw pearls closer." }
+    marlo: { artHeight: 170, cadence: 1.7, ability: "Dash boost", name: "Marlo", height: 47, help: "Follow my current for a quicker dash." },
+    pinch: { artHeight: 166, cadence: 1.1, ability: "Shell guard", name: "Old Pinch", height: 39, help: "Stay near my shell. I can block a hit." },
+    nova: { artHeight: 88, cadence: 0.65, ability: "Predator sweep", name: "Nova", height: 50, help: "I'll scatter predators with my tusk." },
+    dot: { artHeight: 170, cadence: 2, ability: "Pearl pull", name: "Dot", height: 37, help: "My lights will draw pearls closer." }
   };
   var missions = [
     ["marlo", "escort", [8, 11, 13, 15]],
@@ -3078,8 +3078,8 @@
       const model = cast[who];
       this.name = model.name;
       this.instruction = role === "escort" ? "Stay close to guard " + model.name + "." : model.help;
-      this.sprite = scene.add.image(x - 46, y + 14, "ally-" + who).setDepth(120);
-      this.sprite.setScale(model.height / this.sprite.height);
+      this.sprite = scene.add.image(x - 46, y + 14, "ally-" + who, 0).setDepth(120);
+      this.sprite.setScale(model.height / model.artHeight);
       this.label = scene.add.text(0, 0, "", {
         fontFamily: "VarelaRound, sans-serif",
         fontSize: "13px",
@@ -3101,6 +3101,8 @@
     hearts = 3;
     cooldown = 0;
     exposure = 0;
+    phase = 0;
+    lastCaption = "";
     follow(dt, x, y, right) {
       this.cooldown = Math.max(0, this.cooldown - dt);
       const tx = import_phaser2.default.Math.Clamp(x + (right ? -54 : 54), 26, WORLD_WIDTH - 26);
@@ -3108,15 +3110,22 @@
       const dx = tx - this.sprite.x, dy = ty - this.sprite.y;
       const distance = Math.hypot(dx, dy);
       const fraction = Math.min(1 - Math.exp(-4.2 * dt), 460 * dt / Math.max(1, distance));
+      const speed = dt > 0 ? distance * fraction / dt : 0;
+      this.phase = (this.phase + dt * cast[this.who].cadence * (0.58 + Math.min(1, speed / 290))) % 1;
+      const frame = Math.floor(this.phase * 16);
+      if (Number(this.sprite.frame.name) !== frame) this.sprite.setFrame(frame);
       this.sprite.x += dx * fraction;
       this.sprite.y += dy * fraction;
       if (Math.abs(dx) > 8) this.sprite.setFlipX(dx < 0);
       this.sprite.setAngle(import_phaser2.default.Math.Clamp(dy * (this.sprite.flipX ? -0.14 : 0.14), -14, 14));
-      this.label.setPosition(this.sprite.x, this.sprite.y - this.sprite.displayHeight * 0.52 - 3);
+      const view = this.sprite.scene.cameras.main.worldView;
+      const inset = this.label.width / 2 + 4;
+      const labelX = import_phaser2.default.Math.Clamp(this.sprite.x, view.left + inset, view.right - inset);
+      this.label.setPosition(labelX, this.sprite.y - cast[this.who].height * 0.52 - 3);
     }
     guard(dt, threatened, protectedByPip) {
       const warning = threatened && !protectedByPip && this.cooldown === 0;
-      if (warning !== this.exposure > 0) this.caption(warning);
+      this.caption(warning, protectedByPip);
       this.exposure = warning ? this.exposure + dt : 0;
       if (this.exposure >= 0.65) {
         this.hearts--;
@@ -3125,9 +3134,23 @@
         this.caption();
       }
     }
-    caption(warning = false) {
-      this.label.setText(this.role === "help" ? this.name : (warning ? "Guard " : "") + this.name + " " + "\u2665".repeat(this.hearts));
-      this.label.setColor(warning ? "#ffae82" : "#fff6dd");
+    showHelp(inRange) {
+      const ability = cast[this.who].ability;
+      const detail = this.cooldown > 0 ? ability + " \xB7 " + Math.ceil(this.cooldown) + "s" : inRange ? ability : "Swim closer";
+      this.setCaption(this.name + " \xB7 " + detail, "#bcfff0");
+    }
+    caption(warning = false, near = true) {
+      if (this.role === "help") {
+        this.showHelp(true);
+        return;
+      }
+      const cue = warning ? "Danger! Guard " : near ? "Guard " : "Stay near ";
+      this.setCaption(cue + this.name + " " + "\u2665".repeat(this.hearts), warning ? "#ffad88" : "#ffdf98");
+    }
+    setCaption(text, color) {
+      if (text === this.lastCaption) return;
+      this.lastCaption = text;
+      this.label.setText(text).setColor(color);
     }
     destroy() {
       this.sprite.destroy();
@@ -17974,6 +17997,7 @@
         position: fixed;
         left: max(18px, env(safe-area-inset-left, 18px));
         bottom: max(22px, env(safe-area-inset-bottom, 22px));
+        --control-radius: 58px;
         width: 116px;
         height: 116px;
         border-radius: 50%;
@@ -18006,6 +18030,7 @@
         position: fixed;
         right: max(20px, env(safe-area-inset-right, 20px));
         bottom: max(28px, env(safe-area-inset-bottom, 28px));
+        --control-radius: 44px;
         width: 88px;
         height: 88px;
         border-radius: 50%;
@@ -18052,6 +18077,7 @@
         .chomp-joy-base {
           left: max(14px, env(safe-area-inset-left, 14px));
           bottom: max(12px, env(safe-area-inset-bottom, 12px));
+          --control-radius: 48px;
           width: 96px;
           height: 96px;
         }
@@ -18062,6 +18088,7 @@
         .chomp-dash-btn {
           right: max(16px, env(safe-area-inset-right, 16px));
           bottom: max(16px, env(safe-area-inset-bottom, 16px));
+          --control-radius: 37px;
           width: 74px;
           height: 74px;
           font-size: 18px;
@@ -18071,6 +18098,7 @@
         .chomp-joy-base {
           left: max(14px, env(safe-area-inset-left, 14px));
           bottom: max(18px, env(safe-area-inset-bottom, 18px));
+          --control-radius: 54px;
           width: 108px;
           height: 108px;
         }
@@ -18081,6 +18109,7 @@
         .chomp-dash-btn {
           right: max(16px, env(safe-area-inset-right, 16px));
           bottom: max(22px, env(safe-area-inset-bottom, 22px));
+          --control-radius: 41px;
           width: 82px;
           height: 82px;
           font-size: 19px;
@@ -18144,10 +18173,7 @@
       this.applyPositionStyles();
     }
     bindEvents() {
-      const getMaxRadius = () => {
-        const rect = this.stickBase.getBoundingClientRect();
-        return Math.max(28, rect.width * 0.35);
-      };
+      let maxRadius = 28;
       const startDrag = (target, el, e) => {
         this.dragTarget = target;
         this.dragPointerId = e.pointerId;
@@ -18202,9 +18228,10 @@
         this.activePointerId = e.pointerId;
         this.stickBase.setPointerCapture?.(e.pointerId);
         const rect = this.stickBase.getBoundingClientRect();
+        maxRadius = Math.max(28, rect.width * 0.35);
         this.originX = rect.left + rect.width / 2;
         this.originY = rect.top + rect.height / 2;
-        this.updateStick(e.clientX, e.clientY, getMaxRadius());
+        this.updateStick(e.clientX, e.clientY, maxRadius);
       });
       this.stickBase.addEventListener("pointermove", (e) => {
         if (this.editMode) {
@@ -18214,7 +18241,7 @@
         if (e.pointerId !== this.activePointerId) return;
         e.stopPropagation();
         e.preventDefault();
-        this.updateStick(e.clientX, e.clientY, getMaxRadius());
+        this.updateStick(e.clientX, e.clientY, maxRadius);
       });
       const releaseStick = (e) => {
         if (this.editMode) {
@@ -18255,9 +18282,9 @@
       const dy = clientY - this.originY;
       const dist = Math.hypot(dx, dy);
       const clamped = Math.min(dist, maxRadius);
-      const angle = Math.atan2(dy, dx);
-      const kx = dist > 2 ? Math.cos(angle) * clamped : 0;
-      const ky = dist > 2 ? Math.sin(angle) * clamped : 0;
+      const ratio = dist > 2 ? clamped / dist : 0;
+      const kx = dx * ratio;
+      const ky = dy * ratio;
       this.stickKnob.style.transform = `translate(${kx}px, ${ky}px)`;
       this.vecX = kx / maxRadius;
       this.vecY = ky / maxRadius;
@@ -18273,9 +18300,13 @@
     }
     applyPositionStyles() {
       const scale = this.settings.controlsScale || 1;
+      const position = (fraction, start, end) => {
+        const radius = `var(--control-radius) * ${scale} + 4px`;
+        return `clamp(calc(env(safe-area-inset-${start}, 0px) + ${radius}), ${fraction * 100}%, calc(100% - env(safe-area-inset-${end}, 0px) - (${radius})))`;
+      };
       if (this.settings.joystickX !== null && this.settings.joystickY !== null) {
-        this.stickBase.style.left = `${(this.settings.joystickX * 100).toFixed(2)}%`;
-        this.stickBase.style.top = `${(this.settings.joystickY * 100).toFixed(2)}%`;
+        this.stickBase.style.left = position(this.settings.joystickX, "left", "right");
+        this.stickBase.style.top = position(this.settings.joystickY, "top", "bottom");
         this.stickBase.style.bottom = "auto";
         this.stickBase.style.right = "auto";
         this.stickBase.style.transformOrigin = "center center";
@@ -18289,8 +18320,8 @@
         this.stickBase.style.transform = `scale(${scale})`;
       }
       if (this.settings.dashX !== null && this.settings.dashY !== null) {
-        this.dashBtn.style.left = `${(this.settings.dashX * 100).toFixed(2)}%`;
-        this.dashBtn.style.top = `${(this.settings.dashY * 100).toFixed(2)}%`;
+        this.dashBtn.style.left = position(this.settings.dashX, "left", "right");
+        this.dashBtn.style.top = position(this.settings.dashY, "top", "bottom");
         this.dashBtn.style.right = "auto";
         this.dashBtn.style.bottom = "auto";
         this.dashBtn.style.transformOrigin = "center center";
@@ -24085,6 +24116,9 @@
       ally.follow(dt, this.player.x, this.player.y, this.facingRight);
       if (this.mermaidActive || this.skyDropping || this.airborne) return;
       const close = import_phaser9.default.Math.Distance.Between(this.player.x, this.player.y, ally.sprite.x, ally.sprite.y) < 100;
+      if (ally.role === "help") {
+        ally.showHelp(close || ally.who === "nova" || ally.who === "dot");
+      }
       if (ally.role === "help" && ally.who === "marlo" && close) {
         this.dashCooldown = Math.max(0, this.dashCooldown - dt * 0.7);
       }
@@ -24668,7 +24702,7 @@
     }
     if (mobile) {
       if (adaptiveLowPerf || isLowEndDevice()) return 1;
-      return Math.min(2, rawDpr);
+      return Math.min(1.5, rawDpr);
     }
     if (adaptiveLowPerf) return Math.min(1.25, rawDpr);
     return Math.min(2, rawDpr);

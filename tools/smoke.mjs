@@ -113,6 +113,16 @@ try {
     const gameplay = await page.evaluate(() => {
       const r = window.testReef;
       const play = id => r.startGame(id, false, true);
+      for (const [id, cue] of [[8, 'Guard Marlo'], [16, 'Shell guard'], [44, 'Predator sweep'], [58, 'Pearl pull']]) {
+        play(id);
+        const buddy = r.companion;
+        const frames = new Set();
+        for (let i = 0; i < 80; i++) {
+          buddy.follow(0.025, r.player.x, r.player.y, true);
+          frames.add(buddy.sprite.frame.name);
+        }
+        if (frames.size < 8 || !buddy.label.text.includes(cue)) throw Error('Companion playback or role: ' + id);
+      }
       play(8);
       const ally = r.companion;
       r.spawnFishAt('shark', ally.sprite.x, ally.sprite.y, 1);

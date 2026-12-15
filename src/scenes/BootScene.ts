@@ -48,7 +48,7 @@ export class BootScene extends Phaser.Scene {
     // Static sprites (original + 5 new fish varieties + mermaid + 2 bosses + pearl)
     this.load.image('pip-portrait', 'assets/sprites/pip-portrait.webp');
     for (const name of ['marlo', 'pinch', 'nova', 'dot']) {
-      this.load.image('ally-' + name, 'assets/sprites/ally-' + name + '.webp');
+      this.load.spritesheet('ally-' + name, 'assets/swim/ally-' + name + '.webp', { frameWidth: 256, frameHeight: 208 });
     }
     for (const habitat of ['coral', 'grass', 'sponge', 'sandstone']) {
       this.load.image('bed-' + habitat, 'assets/backgrounds/bed-' + habitat + '.webp');

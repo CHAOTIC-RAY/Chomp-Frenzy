@@ -101,7 +101,7 @@ export function getGameDpr(): number {
   // 'auto' mode: crisp yet light on mobile GPU fill rate
   if (mobile) {
     if (adaptiveLowPerf || isLowEndDevice()) return 1;
-    return Math.min(2, rawDpr);
+    return Math.min(1.5, rawDpr);
   }
   if (adaptiveLowPerf) return Math.min(1.25, rawDpr);
   return Math.min(2, rawDpr);

@@ -115,6 +115,7 @@ export class TouchControlsOverlay {
         position: fixed;
         left: max(18px, env(safe-area-inset-left, 18px));
         bottom: max(22px, env(safe-area-inset-bottom, 22px));
+        --control-radius: 58px;
         width: 116px;
         height: 116px;
         border-radius: 50%;
@@ -147,6 +148,7 @@ export class TouchControlsOverlay {
         position: fixed;
         right: max(20px, env(safe-area-inset-right, 20px));
         bottom: max(28px, env(safe-area-inset-bottom, 28px));
+        --control-radius: 44px;
         width: 88px;
         height: 88px;
         border-radius: 50%;
@@ -193,6 +195,7 @@ export class TouchControlsOverlay {
         .chomp-joy-base {
           left: max(14px, env(safe-area-inset-left, 14px));
           bottom: max(12px, env(safe-area-inset-bottom, 12px));
+          --control-radius: 48px;
           width: 96px;
           height: 96px;
         }
@@ -203,6 +206,7 @@ export class TouchControlsOverlay {
         .chomp-dash-btn {
           right: max(16px, env(safe-area-inset-right, 16px));
           bottom: max(16px, env(safe-area-inset-bottom, 16px));
+          --control-radius: 37px;
           width: 74px;
           height: 74px;
           font-size: 18px;
@@ -212,6 +216,7 @@ export class TouchControlsOverlay {
         .chomp-joy-base {
           left: max(14px, env(safe-area-inset-left, 14px));
           bottom: max(18px, env(safe-area-inset-bottom, 18px));
+          --control-radius: 54px;
           width: 108px;
           height: 108px;
         }
@@ -222,6 +227,7 @@ export class TouchControlsOverlay {
         .chomp-dash-btn {
           right: max(16px, env(safe-area-inset-right, 16px));
           bottom: max(22px, env(safe-area-inset-bottom, 22px));
+          --control-radius: 41px;
           width: 82px;
           height: 82px;
           font-size: 19px;
@@ -294,10 +300,7 @@ export class TouchControlsOverlay {
   }
 
   private bindEvents(): void {
-    const getMaxRadius = () => {
-      const rect = this.stickBase.getBoundingClientRect();
-      return Math.max(28, rect.width * 0.35);
-    };
+    let maxRadius = 28;
 
     const startDrag = (target: 'stick' | 'dash', el: HTMLElement, e: PointerEvent) => {
       this.dragTarget = target;
@@ -356,9 +359,10 @@ export class TouchControlsOverlay {
       this.activePointerId = e.pointerId;
       this.stickBase.setPointerCapture?.(e.pointerId);
       const rect = this.stickBase.getBoundingClientRect();
+      maxRadius = Math.max(28, rect.width * 0.35);
       this.originX = rect.left + rect.width / 2;
       this.originY = rect.top + rect.height / 2;
-      this.updateStick(e.clientX, e.clientY, getMaxRadius());
+      this.updateStick(e.clientX, e.clientY, maxRadius);
     });
 
     this.stickBase.addEventListener('pointermove', (e) => {
@@ -369,7 +373,7 @@ export class TouchControlsOverlay {
       if (e.pointerId !== this.activePointerId) return;
       e.stopPropagation();
       e.preventDefault();
-      this.updateStick(e.clientX, e.clientY, getMaxRadius());
+      this.updateStick(e.clientX, e.clientY, maxRadius);
     });
 
     const releaseStick = (e: PointerEvent) => {
@@ -415,9 +419,9 @@ export class TouchControlsOverlay {
     const dy = clientY - this.originY;
     const dist = Math.hypot(dx, dy);
     const clamped = Math.min(dist, maxRadius);
-    const angle = Math.atan2(dy, dx);
-    const kx = dist > 2 ? Math.cos(angle) * clamped : 0;
-    const ky = dist > 2 ? Math.sin(angle) * clamped : 0;
+    const ratio = dist > 2 ? clamped / dist : 0;
+    const kx = dx * ratio;
+    const ky = dy * ratio;
     this.stickKnob.style.transform = `translate(${kx}px, ${ky}px)`;
     this.vecX = kx / maxRadius;
     this.vecY = ky / maxRadius;
@@ -436,9 +440,13 @@ export class TouchControlsOverlay {
 
   private applyPositionStyles(): void {
     const scale = this.settings.controlsScale || 1;
+    const position = (fraction: number, start: string, end: string) => {
+      const radius = `var(--control-radius) * ${scale} + 4px`;
+      return `clamp(calc(env(safe-area-inset-${start}, 0px) + ${radius}), ${fraction * 100}%, calc(100% - env(safe-area-inset-${end}, 0px) - (${radius})))`;
+    };
     if (this.settings.joystickX !== null && this.settings.joystickY !== null) {
-      this.stickBase.style.left = `${(this.settings.joystickX * 100).toFixed(2)}%`;
-      this.stickBase.style.top = `${(this.settings.joystickY * 100).toFixed(2)}%`;
+      this.stickBase.style.left = position(this.settings.joystickX, 'left', 'right');
+      this.stickBase.style.top = position(this.settings.joystickY, 'top', 'bottom');
       this.stickBase.style.bottom = 'auto';
       this.stickBase.style.right = 'auto';
       this.stickBase.style.transformOrigin = 'center center';
@@ -453,8 +461,8 @@ export class TouchControlsOverlay {
     }
 
     if (this.settings.dashX !== null && this.settings.dashY !== null) {
-      this.dashBtn.style.left = `${(this.settings.dashX * 100).toFixed(2)}%`;
-      this.dashBtn.style.top = `${(this.settings.dashY * 100).toFixed(2)}%`;
+      this.dashBtn.style.left = position(this.settings.dashX, 'left', 'right');
+      this.dashBtn.style.top = position(this.settings.dashY, 'top', 'bottom');
       this.dashBtn.style.right = 'auto';
       this.dashBtn.style.bottom = 'auto';
       this.dashBtn.style.transformOrigin = 'center center';
