@@ -273,6 +273,22 @@ interface BossProjectile {
   hasSplit?: boolean;
 }
 
+const bossAttackHints = {
+  laser_beam: 'Dodge the sweeping beam',
+  shield_jaw_dash: 'Leave the charge lane',
+  starburst_spikes: 'Swim between the spines',
+  zigzag_ambush: 'Clear the marked path',
+  electric_ink_coils: 'Dodge the shock and ink',
+  shockwave_jaw_charge: 'Dash clear of the shockwave',
+  ice_ram_shards: 'Keep clear of splitting ice',
+  toxic_sludge_lob: 'Dodge the falling sludge',
+  tentacle_ink_sweep: 'Swim between the ink arms',
+  razorfin_multiphase: 'Grab a stun orb',
+  feather_volley: 'Dodge the feather volleys',
+  crystal_fan: 'Watch for splitting crystals',
+  kraken_crosscurrent: 'Slip between the tide waves',
+};
+
 interface ActiveBoss {
   config: BossConfig;
   sprite: Phaser.GameObjects.Image;
@@ -3150,6 +3166,7 @@ export class ReefScene extends Phaser.Scene {
       bossHp: this.boss?.hp ?? 0,
       bossMaxHp: this.boss?.maxHp ?? 1,
       bossStunned: this.boss?.phase === 'stunned',
+      bossAttackHint: this.boss ? bossAttackHints[this.resolveEffectiveBossStyle(this.boss)] : undefined,
       dayPhase: this.dayPhase,
     });
 
@@ -5200,11 +5217,15 @@ export class ReefScene extends Phaser.Scene {
     const spawnX = Math.min(WORLD_WIDTH - 90, view.right + 160);
     const spawnY = Phaser.Math.Clamp(this.player.y, WATER_SURFACE_Y + 180, WORLD_HEIGHT - 240);
 
+    const frame = this.textures.getFrame(bossCfg.textureKey);
     const baseScale = bossCfg.targetHeightPx / bossCfg.opaqueHeightPx;
+    const displayScale = bossCfg.textureKey === bossCfg.id && frame
+      ? Math.min(bossCfg.targetHeightPx / frame.height, 370 / frame.width)
+      : baseScale;
     const sprite = this.add
       .image(spawnX, spawnY, bossCfg.textureKey)
       .setOrigin(0.5, 0.5)
-      .setScale(baseScale)
+      .setScale(displayScale)
       .setFlipX(true)
       .setDepth(118);
 
@@ -5236,7 +5257,7 @@ export class ReefScene extends Phaser.Scene {
       vx: -240,
       vy: 0,
       dir: -1,
-      baseScale,
+      baseScale: displayScale,
       shielded: true,
       hurtCooldown: 0,
       chargeTargetX: this.player.x,
@@ -5568,6 +5589,7 @@ export class ReefScene extends Phaser.Scene {
     b.shieldGfx.clear();
 
     const style = this.resolveEffectiveBossStyle(b);
+    const aimedVolley = style === 'feather_volley' || style === 'crystal_fan' || style === 'kraken_crosscurrent';
 
     if (b.phase === 'enter') {
       sp.x += b.vx * dt;
@@ -5645,6 +5667,16 @@ export class ReefScene extends Phaser.Scene {
         }
         g.fillStyle(beamCol, 0.55);
         g.fillCircle(sp.x + b.dir * 52, sp.y, 18 + (flash ? 8 : 0));
+      } else if (aimedVolley) {
+        const color = style === 'feather_volley' ? 0xffe5b0 : style === 'crystal_fan' ? 0xc49bff : 0xff855c;
+        g.lineStyle(4, color, 0.8);
+        const angle = Math.atan2(b.chargeTargetY - sp.y, b.chargeTargetX - sp.x);
+        const rays = style === 'kraken_crosscurrent' ? 4 : style === 'crystal_fan' ? 3 : 1;
+        const spread = style === 'kraken_crosscurrent' ? 0.27 : 0.18;
+        for (let side = -rays; side <= rays; side++) {
+          const aim = angle + side * spread;
+          g.lineBetween(sp.x, sp.y, sp.x + Math.cos(aim) * 310, sp.y + Math.sin(aim) * 310);
+        }
       } else if (style === 'starburst_spikes' || style === 'electric_ink_coils') {
         // Spinning radial charge-up ring
         sp.setAngle(Math.sin(t * 24) * 14);
@@ -5699,11 +5731,10 @@ export class ReefScene extends Phaser.Scene {
 
       if (b.phaseTimer <= 0) {
         sp.setAngle(0);
-        b.attackCycle += 1;
         b.subTimer = 0;
 
         if (
-          style === 'laser_beam' ||
+          aimedVolley || style === 'laser_beam' ||
           style === 'starburst_spikes' ||
           style === 'electric_ink_coils' ||
           style === 'toxic_sludge_lob' ||
@@ -5735,7 +5766,30 @@ export class ReefScene extends Phaser.Scene {
       const g = b.telegraphGfx;
       b.subTimer += dt;
 
-      if (style === 'laser_beam') {
+      if (aimedVolley) {
+        const elapsed = b.subTimer;
+        const delay = style === 'feather_volley' ? 0.37 : 0.61;
+        const wave = Math.floor(elapsed / delay);
+        if (wave !== Math.floor((elapsed - dt) / delay)) {
+          const angle = Math.atan2(b.chargeTargetY - sp.y, b.chargeTargetX - sp.x);
+          const crystal = style === 'crystal_fan';
+          const kraken = style === 'kraken_crosscurrent';
+          const count = kraken ? 9 : crystal ? 7 : 3;
+          for (let k = 0; k < count; k++) {
+            const aim = angle + (k - (count - 1) / 2) * (kraken ? 0.27 : 0.18) + (wave % 2 ? 0.12 : 0);
+            const speed = crystal ? 245 : kraken ? 300 + (k % 2) * 90 : 435;
+            this.spawnBossProjectile({
+              x: sp.x, y: sp.y,
+              vx: Math.cos(aim) * speed, vy: Math.sin(aim) * speed,
+              radius: crystal ? 14 : kraken ? 19 : 10,
+              kind: crystal ? 'ice' : kraken ? 'laser_orb' : 'spike',
+              color: kraken ? 0xff855c : 0xffe5b0,
+              life: 2.9,
+              splitDelay: crystal ? 0.82 : undefined,
+            });
+          }
+        }
+      } else if (style === 'laser_beam') {
         // Sweeping blazing mechanical laser beam!
         b.laserAngle += b.laserSweepDir * 0.52 * dt;
         const beamLen = 1050;
@@ -5938,6 +5992,7 @@ export class ReefScene extends Phaser.Scene {
       sp.setAngle(Math.sin(t * 14) * 9);
       if (b.phaseTimer <= 0) {
         sp.setAngle(0);
+        b.attackCycle += 1;
         b.phase = 'patrol';
         b.phaseTimer = 2.6;
         b.shielded = true;
@@ -5957,7 +6012,7 @@ export class ReefScene extends Phaser.Scene {
       b.shieldGfx.lineStyle(6, 0x59f8ff, 0.85);
       b.shieldGfx.strokeCircle(sp.x, sp.y, rad);
     } else {
-      const tailX = sp.x - b.dir * (b.config.targetHeightPx * 0.56);
+      const tailX = sp.x - b.dir * (sp.displayWidth * 0.32);
       const pulse = 1 + Math.sin(t * 14) * 0.18;
       b.shieldGfx.lineStyle(5, 0xffe047, 0.95);
       b.shieldGfx.strokeCircle(tailX, sp.y, 28 * pulse);
@@ -5974,7 +6029,7 @@ export class ReefScene extends Phaser.Scene {
     sp.setScale(b.baseScale * (1 + wob), b.baseScale * (1 - wob));
 
     const playerRad = (SIZE_TIERS[this.tier]?.targetHeightPx ?? 54) * 0.55;
-    const tailX = sp.x - b.dir * (b.config.targetHeightPx * 0.56);
+    const tailX = sp.x - b.dir * (sp.displayWidth * 0.32);
     const distToTail = Phaser.Math.Distance.Between(this.player.x, this.player.y, tailX, sp.y);
     const atWeakPoint = !b.shielded && distToTail < playerRad + 28;
     const touching = fishTouch(this.player, sp);

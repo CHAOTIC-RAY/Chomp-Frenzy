@@ -1,3 +1,4 @@
+import { campaignBossTextures } from '../bossArt';
 import Phaser from 'phaser';
 import { getGameDpr } from '../main';
 
@@ -41,6 +42,9 @@ export class BootScene extends Phaser.Scene {
     });
 
     // Core backgrounds (extra biome map backgrounds preload in the background once ReefScene boots)
+    for (const key of campaignBossTextures) {
+      this.load.image(key, 'assets/bosses/' + key + '.webp');
+    }
     this.load.image('reef_far', 'assets/backgrounds/reef_far.png');
     this.load.image('reef_mid', 'assets/backgrounds/reef-shelf.webp');
     this.load.image('reef_map', 'assets/backgrounds/lagoon-chart.webp');

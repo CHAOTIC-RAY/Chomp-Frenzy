@@ -200,6 +200,30 @@ try {
           bar.x + 155 * bar.scaleX <= scoreGroup.x - 4;
       });
       assert.ok(fits, 'Landscape boss bar fits between growth and score');
+      const encounters = await page.evaluate(ids => {
+        const reef = window.testReef;
+        return ids.map(id => {
+          window.game.startGame(id, true);
+          window.game.triggerBossTest();
+          const boss = reef.boss;
+          if (!boss || boss.sprite.texture.key !== boss.config.id || boss.sprite.width < 100) {
+            throw Error('Missing campaign boss art for level ' + id);
+          }
+          reef.invulnTimer = 30;
+          boss.hurtCooldown = 30;
+          const phases = new Set();
+          for (let tick = 0; tick < 225; tick++) {
+            reef.updateBoss(0.05, tick * 0.05);
+            phases.add(boss.phase);
+          }
+          if (!phases.has('telegraph') || !phases.has('stunned') ||
+              (!phases.has('attack') && !phases.has('charge'))) {
+            throw Error('Incomplete boss cycle for level ' + id + ' ' + [...phases].join(', '));
+          }
+          return boss.config.attackStyle;
+        });
+      }, CAMPAIGN_LEVELS.filter(level => level.boss).map(level => level.id));
+      assert.equal(new Set(encounters).size, 12);
     }
     assert.deepEqual(errors, []);
     console.log(viewport.width + 'px: first dive, Mega Jaw, Next Level, map dive, 176 story panels, companions, collision masks and rare pickup passed');

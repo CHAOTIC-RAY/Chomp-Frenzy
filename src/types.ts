@@ -112,7 +112,10 @@ export type BossAttackStyle =
   | 'ice_ram_shards'
   | 'toxic_sludge_lob'
   | 'tentacle_ink_sweep'
-  | 'razorfin_multiphase';
+  | 'razorfin_multiphase'
+  | 'feather_volley'
+  | 'crystal_fan'
+  | 'kraken_crosscurrent';
 
 export type FishBodyShape =
   | 'reef_oval'

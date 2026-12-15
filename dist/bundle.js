@@ -35,6 +35,22 @@
   // src/main.ts
   var import_phaser10 = __toESM(require_phaser());
 
+  // src/bossArt.ts
+  var campaignBossTextures = [
+    "boss_gull_captain",
+    "boss_barracuda_bruiser",
+    "boss_starfish_queen",
+    "boss_slick_otter",
+    "boss_madame_mora",
+    "boss_hammerhead",
+    "boss_orca_matriarch",
+    "boss_sludge_gulper",
+    "boss_squid_warden",
+    "boss_lord_razorfin",
+    "boss_crystal_leviathan",
+    "boss_emperor_kraken"
+  ];
+
   // src/scenes/BootScene.ts
   var import_phaser = __toESM(require_phaser());
   var BootScene = class extends import_phaser.default.Scene {
@@ -65,6 +81,9 @@
         barFill.destroy();
         title.destroy();
       });
+      for (const key of campaignBossTextures) {
+        this.load.image(key, "assets/bosses/" + key + ".webp");
+      }
       this.load.image("reef_far", "assets/backgrounds/reef_far.png");
       this.load.image("reef_mid", "assets/backgrounds/reef-shelf.webp");
       this.load.image("reef_map", "assets/backgrounds/lagoon-chart.webp");
@@ -486,8 +505,8 @@
         id: "boss_gull_captain",
         name: "GULL CAPTAIN",
         subtitle: "Lagoon Sky Raider",
-        textureKey: "boss_sub",
-        attackStyle: "laser_beam",
+        textureKey: "boss_gull_captain",
+        attackStyle: "feather_volley",
         maxHp: 4,
         targetHeightPx: 174,
         opaqueHeightPx: 318,
@@ -516,7 +535,7 @@
         id: "boss_barracuda_bruiser",
         name: "BARRACUDA BRUISER",
         subtitle: "Meadow Enforcer",
-        textureKey: "barracuda",
+        textureKey: "boss_barracuda_bruiser",
         attackStyle: "shield_jaw_dash",
         maxHp: 4,
         targetHeightPx: 170,
@@ -546,7 +565,7 @@
         id: "boss_starfish_queen",
         name: "STARFISH QUEEN",
         subtitle: "Crown-of-Thorns Tyrant",
-        textureKey: "boss_tyrant",
+        textureKey: "boss_starfish_queen",
         attackStyle: "starburst_spikes",
         maxHp: 5,
         targetHeightPx: 188,
@@ -576,7 +595,7 @@
         id: "boss_slick_otter",
         name: "SLICK THE OTTER BOSS",
         subtitle: "Kelp Gang Leader",
-        textureKey: "boss_sub",
+        textureKey: "boss_slick_otter",
         attackStyle: "zigzag_ambush",
         maxHp: 5,
         targetHeightPx: 186,
@@ -606,8 +625,8 @@
       boss: {
         id: "boss_madame_mora",
         name: "MADAME MORA",
-        subtitle: "Possessive Wreck Eel",
-        textureKey: "boss_tyrant",
+        subtitle: "Electric Wreck Octopus",
+        textureKey: "boss_madame_mora",
         attackStyle: "electric_ink_coils",
         maxHp: 5,
         targetHeightPx: 196,
@@ -637,7 +656,7 @@
         id: "boss_hammerhead",
         name: "HAMMERHEAD HUNTER",
         subtitle: "Open-Sea Apex Stalker",
-        textureKey: "shark",
+        textureKey: "boss_hammerhead",
         attackStyle: "shockwave_jaw_charge",
         maxHp: 5,
         targetHeightPx: 198,
@@ -667,7 +686,7 @@
         id: "boss_orca_matriarch",
         name: "ORCA MATRIARCH",
         subtitle: "Glacial Pack Commander",
-        textureKey: "boss_tyrant",
+        textureKey: "boss_orca_matriarch",
         attackStyle: "ice_ram_shards",
         maxHp: 6,
         targetHeightPx: 204,
@@ -698,7 +717,7 @@
         id: "boss_sludge_gulper",
         name: "SLUDGE GULPER",
         subtitle: "Mutated Waste Behemoth",
-        textureKey: "boss_sub",
+        textureKey: "boss_sludge_gulper",
         attackStyle: "toxic_sludge_lob",
         maxHp: 6,
         targetHeightPx: 206,
@@ -729,7 +748,7 @@
         id: "boss_squid_warden",
         name: "GIANT SQUID WARDEN",
         subtitle: "Keeper of the Deep Cages",
-        textureKey: "octopus",
+        textureKey: "boss_squid_warden",
         attackStyle: "tentacle_ink_sweep",
         maxHp: 6,
         targetHeightPx: 208,
@@ -760,7 +779,7 @@
         id: "boss_lord_razorfin",
         name: "LORD RAZORFIN",
         subtitle: "Tyrant of the Stolen Tide Pearl",
-        textureKey: "boss_tyrant",
+        textureKey: "boss_lord_razorfin",
         attackStyle: "razorfin_multiphase",
         maxHp: 7,
         targetHeightPx: 222,
@@ -791,8 +810,8 @@
         id: "boss_crystal_leviathan",
         name: "CRYSTAL LEVIATHAN",
         subtitle: "Prism Rift Guardian",
-        textureKey: "boss_tyrant",
-        attackStyle: "ice_ram_shards",
+        textureKey: "boss_crystal_leviathan",
+        attackStyle: "crystal_fan",
         maxHp: 7,
         targetHeightPx: 218,
         opaqueHeightPx: 302,
@@ -823,8 +842,8 @@
         id: "boss_emperor_kraken",
         name: "EMPEROR KRAKEN",
         subtitle: "Ancient Citadel Sovereign",
-        textureKey: "octopus",
-        attackStyle: "razorfin_multiphase",
+        textureKey: "boss_emperor_kraken",
+        attackStyle: "kraken_crosscurrent",
         maxHp: 8,
         targetHeightPx: 226,
         opaqueHeightPx: 199,
@@ -898,7 +917,7 @@
         scene: "boss_gull",
         isBoss: true,
         beats: [
-          { speaker: "GULL CAPTAIN", text: "Looking for your school? Funny place to look. They went up.", mood: "action", cameraZoom: 1.04 },
+          { speaker: "GULL CAPTAIN", text: "Your school went up in the net. Swim between my feathers if you want to follow.", mood: "action", cameraZoom: 1.04 },
           { speaker: "NARRATOR", text: "A scrap of net caught on the coral. The knot carried a mark shaped like a fin.", mood: "tense", cameraZoom: 1.12 }
         ]
       }
@@ -965,7 +984,7 @@
         scene: "boss_barracuda",
         isBoss: true,
         beats: [
-          { speaker: "BARRACUDA BRUISER", text: "Come out of the grass. I can wait all tide.", mood: "action", cameraZoom: 1.05 },
+          { speaker: "BARRACUDA BRUISER", text: "Come out of the grass. Once my jaw guard locks, I'm coming straight through.", mood: "action", cameraZoom: 1.05 },
           { speaker: "NARRATOR", text: "Beyond the barracuda's patrol, the green water faded to chalk.", mood: "tense", cameraZoom: 1.12 }
         ]
       }
@@ -1032,7 +1051,7 @@
         scene: "boss_starfish",
         isBoss: true,
         beats: [
-          { speaker: "STARFISH QUEEN", text: "He promised me this whole reef. Every last branch.", mood: "action", cameraZoom: 1.06 },
+          { speaker: "STARFISH QUEEN", text: "He promised me this reef. Now dance between my spines.", mood: "action", cameraZoom: 1.06 },
           { speaker: "OLD PINCH", text: "Razorfin paid her in promises. Come on. His trail runs through the kelp.", mood: "triumph", cameraZoom: 1.12 }
         ]
       }
@@ -1099,7 +1118,7 @@
         scene: "boss_otter",
         isBoss: true,
         beats: [
-          { speaker: "SLICK", text: "Looking for a wreck? Funny how much a map is worth down here.", mood: "action", cameraZoom: 1.05 },
+          { speaker: "SLICK", text: "Looking for my map? You'll have to keep up when I change direction.", mood: "action", cameraZoom: 1.05 },
           { speaker: "NARRATOR", text: "One corner of Slick's chart showed a broken hull. Someone had circled it twice.", mood: "triumph", cameraZoom: 1.12 }
         ]
       }
@@ -1166,7 +1185,7 @@
         scene: "boss_mora",
         isBoss: true,
         beats: [
-          { speaker: "MADAME MORA", text: "Set that book down. Wood gives way so easily these days.", mood: "action", cameraZoom: 1.06 },
+          { speaker: "MADAME MORA", text: "Set that book down. One shock from my arms could split this hull.", mood: "action", cameraZoom: 1.06 },
           { speaker: "NARRATOR", text: "A beam split behind them. Pip carried the log into open water.", mood: "action", cameraZoom: 1.12 }
         ]
       }
@@ -1233,7 +1252,7 @@
         scene: "boss_hammerhead",
         isBoss: true,
         beats: [
-          { speaker: "HAMMERHEAD HUNTER", text: "That last place in line looks awfully lonely.", mood: "action", cameraZoom: 1.06 },
+          { speaker: "HAMMERHEAD HUNTER", text: "That last place looks lonely. Let's see how you handle the wake when I ram.", mood: "action", cameraZoom: 1.06 },
           { speaker: "TUNA CAPTAIN", text: "When the hunter turns, swim north. I'll keep him watching me.", mood: "tense", cameraZoom: 1.12 }
         ]
       }
@@ -1300,7 +1319,7 @@
         scene: "boss_orca",
         isBoss: true,
         beats: [
-          { speaker: "ORCA MATRIARCH", text: "Every opening in this ice belongs to my family.", mood: "action", cameraZoom: 1.06 },
+          { speaker: "ORCA MATRIARCH", text: "Every opening belongs to my family. Even the ice behind me bites.", mood: "action", cameraZoom: 1.06 },
           { speaker: "NOVA", text: "Just one more crack, Pip. Then we can slip south.", mood: "triumph", cameraZoom: 1.12 }
         ]
       }
@@ -1367,7 +1386,7 @@
         scene: "boss_sludge",
         isBoss: true,
         beats: [
-          { speaker: "SLUDGE GULPER", text: "Everything that sinks down here is mine.", mood: "action", cameraZoom: 1.06 },
+          { speaker: "SLUDGE GULPER", text: "Everything that sinks is mine. Watch what's about to fall.", mood: "action", cameraZoom: 1.06 },
           { speaker: "DOT", text: "Even he has to breathe. Look for the gap when he rises.", mood: "triumph", cameraZoom: 1.12 }
         ]
       }
@@ -1435,7 +1454,7 @@
         scene: "boss_squid",
         isBoss: true,
         beats: [
-          { speaker: "GIANT SQUID WARDEN", text: "I counted every fish that came in. I will count every fish that leaves.", mood: "action", cameraZoom: 1.06 },
+          { speaker: "GIANT SQUID WARDEN", text: "I counted every fish that came in. Let's see you slip between my arms.", mood: "action", cameraZoom: 1.06 },
           { speaker: "DOT", text: "Then count us together. Pip, the exit's behind his arms.", mood: "triumph", cameraZoom: 1.12 }
         ]
       }
@@ -1502,7 +1521,7 @@
         scene: "boss_razorfin",
         isBoss: true,
         beats: [
-          { speaker: "LORD RAZORFIN", text: "A whole ocean answered when I called. What do you have, little fish?", mood: "action", cameraZoom: 1.06 },
+          { speaker: "LORD RAZORFIN", text: "I have the Tide Pearl. If my charge misses, its light will find you.", mood: "action", cameraZoom: 1.06 },
           { speaker: "PIP", text: "I tapped on one cage. Listen to how many tapped back.", mood: "triumph", cameraZoom: 1.12 }
         ]
       }
@@ -1570,7 +1589,7 @@
         scene: "boss_orca",
         isBoss: true,
         beats: [
-          { speaker: "CRYSTAL LEVIATHAN", text: "These shards have held the rift together longer than your reef has stood.", mood: "action", cameraZoom: 1.06 },
+          { speaker: "CRYSTAL LEVIATHAN", text: "These shards hold the rift together. Watch the gaps when I fan them out.", mood: "action", cameraZoom: 1.06 },
           { speaker: "PIP", text: "Tell me where the missing piece goes. I'll carry it.", mood: "triumph", cameraZoom: 1.12 }
         ]
       }
@@ -1639,7 +1658,7 @@
         scene: "boss_squid",
         isBoss: true,
         beats: [
-          { speaker: "EMPEROR KRAKEN", text: "The tide has carried many champions here. What will you carry home?", mood: "action", cameraZoom: 1.06 },
+          { speaker: "EMPEROR KRAKEN", text: "Swim between my tide waves, little champion. What will you carry home?", mood: "action", cameraZoom: 1.06 },
           { speaker: "PIP", text: "A story for the little fish under the arch. And everyone who helped me get back.", mood: "triumph", cameraZoom: 1.14 }
         ]
       }
@@ -14548,7 +14567,7 @@
           this.bossNameText.setText(bName);
           this.fitTextWidth(this.bossNameText, 282);
         }
-        const bHint = params.bossStunned ? "BOSS STUNNED! CHOMP NOW!" : "GRAB STUN ORB OR CHOMP TAIL!";
+        const bHint = params.bossStunned ? "CHOMP NOW!" : params.bossAttackHint ?? "GRAB A STUN ORB";
         const bColor = params.bossStunned ? "#6BFF8A" : "#9BF9FF";
         if (bHint !== this.lastBossHintStr || bColor !== this.lastBossHintColor) {
           this.lastBossHintStr = bHint;
@@ -18403,6 +18422,21 @@
   };
 
   // src/scenes/ReefScene.ts
+  var bossAttackHints = {
+    laser_beam: "Dodge the sweeping beam",
+    shield_jaw_dash: "Leave the charge lane",
+    starburst_spikes: "Swim between the spines",
+    zigzag_ambush: "Clear the marked path",
+    electric_ink_coils: "Dodge the shock and ink",
+    shockwave_jaw_charge: "Dash clear of the shockwave",
+    ice_ram_shards: "Keep clear of splitting ice",
+    toxic_sludge_lob: "Dodge the falling sludge",
+    tentacle_ink_sweep: "Swim between the ink arms",
+    razorfin_multiphase: "Grab a stun orb",
+    feather_volley: "Dodge the feather volleys",
+    crystal_fan: "Watch for splitting crystals",
+    kraken_crosscurrent: "Slip between the tide waves"
+  };
   var ReefScene = class _ReefScene extends import_phaser9.default.Scene {
     screen = "title";
     victory = false;
@@ -20729,6 +20763,7 @@
         bossHp: this.boss?.hp ?? 0,
         bossMaxHp: this.boss?.maxHp ?? 1,
         bossStunned: this.boss?.phase === "stunned",
+        bossAttackHint: this.boss ? bossAttackHints[this.resolveEffectiveBossStyle(this.boss)] : void 0,
         dayPhase: this.dayPhase
       });
       this.stateSyncAccum += dt;
@@ -22422,8 +22457,10 @@
       const view = this.cameras.main.worldView;
       const spawnX = Math.min(WORLD_WIDTH - 90, view.right + 160);
       const spawnY = import_phaser9.default.Math.Clamp(this.player.y, WATER_SURFACE_Y + 180, WORLD_HEIGHT - 240);
+      const frame = this.textures.getFrame(bossCfg.textureKey);
       const baseScale = bossCfg.targetHeightPx / bossCfg.opaqueHeightPx;
-      const sprite = this.add.image(spawnX, spawnY, bossCfg.textureKey).setOrigin(0.5, 0.5).setScale(baseScale).setFlipX(true).setDepth(118);
+      const displayScale = bossCfg.textureKey === bossCfg.id && frame ? Math.min(bossCfg.targetHeightPx / frame.height, 370 / frame.width) : baseScale;
+      const sprite = this.add.image(spawnX, spawnY, bossCfg.textureKey).setOrigin(0.5, 0.5).setScale(displayScale).setFlipX(true).setDepth(118);
       const shieldGfx = this.add.graphics().setDepth(123);
       const telegraphGfx = this.add.graphics().setDepth(112);
       const stunStarsText = this.add.text(spawnX, spawnY - bossCfg.targetHeightPx * 0.65, "\u2605 DIZZY! CHOMP! \u2605", {
@@ -22446,7 +22483,7 @@
         vx: -240,
         vy: 0,
         dir: -1,
-        baseScale,
+        baseScale: displayScale,
         shielded: true,
         hurtCooldown: 0,
         chargeTargetX: this.player.x,
@@ -22716,6 +22753,7 @@
       b.telegraphGfx.clear();
       b.shieldGfx.clear();
       const style = this.resolveEffectiveBossStyle(b);
+      const aimedVolley = style === "feather_volley" || style === "crystal_fan" || style === "kraken_crosscurrent";
       if (b.phase === "enter") {
         sp.x += b.vx * dt;
         if (b.phaseTimer <= 0) {
@@ -22788,6 +22826,16 @@
           }
           g.fillStyle(beamCol, 0.55);
           g.fillCircle(sp.x + b.dir * 52, sp.y, 18 + (flash ? 8 : 0));
+        } else if (aimedVolley) {
+          const color = style === "feather_volley" ? 16770480 : style === "crystal_fan" ? 12884991 : 16745820;
+          g.lineStyle(4, color, 0.8);
+          const angle = Math.atan2(b.chargeTargetY - sp.y, b.chargeTargetX - sp.x);
+          const rays = style === "kraken_crosscurrent" ? 4 : style === "crystal_fan" ? 3 : 1;
+          const spread = style === "kraken_crosscurrent" ? 0.27 : 0.18;
+          for (let side = -rays; side <= rays; side++) {
+            const aim = angle + side * spread;
+            g.lineBetween(sp.x, sp.y, sp.x + Math.cos(aim) * 310, sp.y + Math.sin(aim) * 310);
+          }
         } else if (style === "starburst_spikes" || style === "electric_ink_coils") {
           sp.setAngle(Math.sin(t * 24) * 14);
           const col = style === "starburst_spikes" ? 16735370 : 5169663;
@@ -22837,9 +22885,8 @@
         }
         if (b.phaseTimer <= 0) {
           sp.setAngle(0);
-          b.attackCycle += 1;
           b.subTimer = 0;
-          if (style === "laser_beam" || style === "starburst_spikes" || style === "electric_ink_coils" || style === "toxic_sludge_lob" || style === "tentacle_ink_sweep") {
+          if (aimedVolley || style === "laser_beam" || style === "starburst_spikes" || style === "electric_ink_coils" || style === "toxic_sludge_lob" || style === "tentacle_ink_sweep") {
             b.phase = "attack";
             b.phaseTimer = style === "laser_beam" || style === "tentacle_ink_sweep" ? 1.55 : 1.15;
             b.shielded = style === "laser_beam";
@@ -22859,7 +22906,32 @@
       } else if (b.phase === "attack") {
         const g = b.telegraphGfx;
         b.subTimer += dt;
-        if (style === "laser_beam") {
+        if (aimedVolley) {
+          const elapsed = b.subTimer;
+          const delay = style === "feather_volley" ? 0.37 : 0.61;
+          const wave = Math.floor(elapsed / delay);
+          if (wave !== Math.floor((elapsed - dt) / delay)) {
+            const angle = Math.atan2(b.chargeTargetY - sp.y, b.chargeTargetX - sp.x);
+            const crystal = style === "crystal_fan";
+            const kraken = style === "kraken_crosscurrent";
+            const count = kraken ? 9 : crystal ? 7 : 3;
+            for (let k = 0; k < count; k++) {
+              const aim = angle + (k - (count - 1) / 2) * (kraken ? 0.27 : 0.18) + (wave % 2 ? 0.12 : 0);
+              const speed = crystal ? 245 : kraken ? 300 + k % 2 * 90 : 435;
+              this.spawnBossProjectile({
+                x: sp.x,
+                y: sp.y,
+                vx: Math.cos(aim) * speed,
+                vy: Math.sin(aim) * speed,
+                radius: crystal ? 14 : kraken ? 19 : 10,
+                kind: crystal ? "ice" : kraken ? "laser_orb" : "spike",
+                color: kraken ? 16745820 : 16770480,
+                life: 2.9,
+                splitDelay: crystal ? 0.82 : void 0
+              });
+            }
+          }
+        } else if (style === "laser_beam") {
           b.laserAngle += b.laserSweepDir * 0.52 * dt;
           const beamLen = 1050;
           const ex = sp.x + Math.cos(b.laserAngle) * beamLen;
@@ -23049,6 +23121,7 @@
         sp.setAngle(Math.sin(t * 14) * 9);
         if (b.phaseTimer <= 0) {
           sp.setAngle(0);
+          b.attackCycle += 1;
           b.phase = "patrol";
           b.phaseTimer = 2.6;
           b.shielded = true;
@@ -23064,7 +23137,7 @@
         b.shieldGfx.lineStyle(6, 5896447, 0.85);
         b.shieldGfx.strokeCircle(sp.x, sp.y, rad);
       } else {
-        const tailX2 = sp.x - b.dir * (b.config.targetHeightPx * 0.56);
+        const tailX2 = sp.x - b.dir * (sp.displayWidth * 0.32);
         const pulse = 1 + Math.sin(t * 14) * 0.18;
         b.shieldGfx.lineStyle(5, 16769095, 0.95);
         b.shieldGfx.strokeCircle(tailX2, sp.y, 28 * pulse);
@@ -23078,7 +23151,7 @@
       const wob = Math.sin(t * 7.5) * 0.04;
       sp.setScale(b.baseScale * (1 + wob), b.baseScale * (1 - wob));
       const playerRad = (SIZE_TIERS[this.tier]?.targetHeightPx ?? 54) * 0.55;
-      const tailX = sp.x - b.dir * (b.config.targetHeightPx * 0.56);
+      const tailX = sp.x - b.dir * (sp.displayWidth * 0.32);
       const distToTail = import_phaser9.default.Math.Distance.Between(this.player.x, this.player.y, tailX, sp.y);
       const atWeakPoint = !b.shielded && distToTail < playerRad + 28;
       const touching = fishTouch(this.player, sp);

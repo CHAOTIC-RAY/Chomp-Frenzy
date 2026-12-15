@@ -3273,6 +3273,7 @@ export class HudOverlay {
     bossHp: number;
     bossMaxHp: number;
     bossStunned: boolean;
+    bossAttackHint?: string;
     dayPhase?: 'day' | 'sunset' | 'night';
   }): void {
     if (params.score !== this.lastScoreTextVal) {
@@ -3370,7 +3371,7 @@ export class HudOverlay {
         this.fitTextWidth(this.bossNameText, 282);
       }
 
-      const bHint = params.bossStunned ? 'BOSS STUNNED! CHOMP NOW!' : 'GRAB STUN ORB OR CHOMP TAIL!';
+      const bHint = params.bossStunned ? 'CHOMP NOW!' : params.bossAttackHint ?? 'GRAB A STUN ORB';
       const bColor = params.bossStunned ? '#6BFF8A' : '#9BF9FF';
       if (bHint !== this.lastBossHintStr || bColor !== this.lastBossHintColor) {
         this.lastBossHintStr = bHint;
