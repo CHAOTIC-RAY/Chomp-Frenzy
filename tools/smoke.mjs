@@ -112,7 +112,11 @@ try {
 
     const gameplay = await page.evaluate(() => {
       const r = window.testReef;
-      const play = id => r.startGame(id, false, true);
+      const play = id => {
+        r.startGame(id, false, true);
+        // Keep the randomly seeded school out of these controlled encounters.
+        for (const fish of r.fishes) fish.targetObj.setPosition(10, 10);
+      };
       for (const [id, cue] of [[8, 'Guard Marlo'], [16, 'Shell guard'], [44, 'Predator sweep'], [58, 'Pearl pull']]) {
         play(id);
         const buddy = r.companion;
