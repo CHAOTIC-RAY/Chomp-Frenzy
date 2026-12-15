@@ -2060,7 +2060,7 @@ export class HudOverlay {
       // Single-row Floating Landscape / Desktop HUD over open ocean
       const hudScale = Math.min(
         1,
-        Math.max(0.5, (width - pad * 2) / 1110),
+        (width - pad * 2) / 1110,
         isShortLandscape ? Math.max(0.54, height / 520) : 1
       );
 
@@ -2073,8 +2073,7 @@ export class HudOverlay {
 
       const centerX = width * 0.5;
       this.chompMeterGroup.setPosition(centerX, topY).setScale(hudScale);
-      const bossScale = width < 1050 ? hudScale * 0.84 : hudScale;
-      this.bossBarContainer.setPosition(centerX, topY).setScale(bossScale);
+
       this.powerupContainer.setPosition(centerX, topY + 74 * hudScale).setScale(hudScale);
 
       const abilityW = 128 * hudScale;
@@ -2083,6 +2082,11 @@ export class HudOverlay {
 
       const scoreW = 166 * hudScale;
       this.scoreGroup.setPosition(abilityX - 10 * hudScale - scoreW, topY).setScale(hudScale);
+      const bossLeft = this.growthGroup.x + 236 * hudScale + 6;
+      const bossRight = this.scoreGroup.x - 6;
+      const bossScale = Math.min(hudScale, (bossRight - bossLeft) / 310);
+      const bossX = Phaser.Math.Clamp(centerX, bossLeft + 155 * bossScale, bossRight - 155 * bossScale);
+      this.bossBarContainer.setPosition(bossX, topY).setScale(bossScale);
     }
 
     this.bannerText

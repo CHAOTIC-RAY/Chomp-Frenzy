@@ -190,6 +190,17 @@ try {
       return { guarded, hurt, lost, current, shell, scatter, solo, locked, rare, hit, clear, flipped };
     });
     for (const [check, result] of Object.entries(gameplay)) assert.ok(result, check);
+    if (viewport.width === 390) {
+      await page.setViewportSize({ width: 667, height: 375 });
+      await page.evaluate(() => { window.game.startGame(84, true); window.game.triggerBossTest(); });
+      await page.waitForFunction(() => window.testReef.hud.bossBarContainer.visible);
+      const fits = await page.evaluate(() => {
+        const { growthGroup, bossBarContainer: bar, scoreGroup } = window.testReef.hud;
+        return bar.scaleX > 0 && bar.x - 155 * bar.scaleX >= growthGroup.x + 236 * growthGroup.scaleX + 4 &&
+          bar.x + 155 * bar.scaleX <= scoreGroup.x - 4;
+      });
+      assert.ok(fits, 'Landscape boss bar fits between growth and score');
+    }
     assert.deepEqual(errors, []);
     console.log(viewport.width + 'px: first dive, Mega Jaw, Next Level, map dive, 176 story panels, companions, collision masks and rare pickup passed');
     await page.close();

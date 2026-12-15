@@ -5329,8 +5329,8 @@ export class ReefScene extends Phaser.Scene {
     gravity?: number;
     splitDelay?: number;
   }): void {
-    const gfx = this.add.graphics().setDepth(121);
-    this.bossProjectiles.push({
+    const gfx = this.add.graphics().setPosition(opts.x, opts.y).setDepth(121);
+    const p: BossProjectile = {
       gfx,
       x: opts.x,
       y: opts.y,
@@ -5345,7 +5345,63 @@ export class ReefScene extends Phaser.Scene {
       gravity: opts.gravity ?? 0,
       splitDelay: opts.splitDelay,
       hasSplit: false,
-    });
+    };
+    this.drawProjectileShape(p);
+    this.bossProjectiles.push(p);
+  }
+
+  private drawProjectileShape(p: BossProjectile): void {
+    const g = p.gfx;
+    const r = p.radius;
+    if (p.kind === 'spike') {
+      g.fillStyle(p.color, 1);
+      g.lineStyle(3, p.outline, 1);
+      g.beginPath();
+      g.moveTo(r * 1.6, 0);
+      g.lineTo(-r * 0.8, r * 0.7);
+      g.lineTo(-r * 0.8, -r * 0.7);
+      g.closePath();
+      g.fillPath();
+      g.strokePath();
+    } else if (p.kind === 'ice') {
+      g.fillStyle(0xd8fbff, 0.95);
+      g.lineStyle(3, 0x101c3a, 1);
+      g.beginPath();
+      g.moveTo(0, -r * 1.3);
+      g.lineTo(r, 0);
+      g.lineTo(0, r * 1.3);
+      g.lineTo(-r, 0);
+      g.closePath();
+      g.fillPath();
+      g.strokePath();
+    } else if (p.kind === 'sludge') {
+      g.fillStyle(0x9eff3b, 0.35);
+      g.fillCircle(0, 0, r * 1.45);
+      g.fillStyle(0x7be82e, 0.96);
+      g.lineStyle(3, 0x1a2e08, 1);
+      g.fillCircle(0, 0, r);
+      g.strokeCircle(0, 0, r);
+      g.fillStyle(0xdfff99, 0.8);
+      g.fillCircle(-r * 0.3, -r * 0.3, r * 0.3);
+    } else if (p.kind === 'ink') {
+      g.fillStyle(0x2e124d, 0.85);
+      g.lineStyle(3, 0xc58cff, 0.95);
+      g.fillCircle(0, 0, r);
+      g.strokeCircle(0, 0, r);
+    } else if (p.kind === 'electric') {
+      g.fillStyle(0x4ee1ff, 0.35);
+      g.fillCircle(0, 0, r * 1.5);
+      g.fillStyle(0xffe65c, 0.95);
+      g.lineStyle(3, 0x101c3a, 1);
+      g.fillCircle(0, 0, r);
+      g.strokeCircle(0, 0, r);
+    } else {
+      g.fillStyle(p.color, 0.95);
+      g.lineStyle(3, p.outline, 1);
+      g.fillCircle(0, 0, r);
+      g.strokeCircle(0, 0, r);
+    }
+    if (p.kind === 'spike') g.setRotation(Math.atan2(p.vy, p.vx));
   }
 
   private updateBossProjectiles(dt: number, t: number): void {
@@ -5380,63 +5436,8 @@ export class ReefScene extends Phaser.Scene {
         }
       }
 
-      // Draw crisp Vector Toon projectile
-      const g = p.gfx;
-      g.clear();
-      const pulse = 1 + Math.sin(t * 14 + i) * 0.12;
-      const r = p.radius * pulse;
-
-      if (p.kind === 'spike') {
-        const ang = Math.atan2(p.vy, p.vx);
-        const cos = Math.cos(ang);
-        const sin = Math.sin(ang);
-        g.fillStyle(p.color, 1);
-        g.lineStyle(3, p.outline, 1);
-        g.beginPath();
-        g.moveTo(p.x + cos * r * 1.6, p.y + sin * r * 1.6);
-        g.lineTo(p.x - cos * r * 0.8 - sin * r * 0.7, p.y - sin * r * 0.8 + cos * r * 0.7);
-        g.lineTo(p.x - cos * r * 0.8 + sin * r * 0.7, p.y - sin * r * 0.8 - cos * r * 0.7);
-        g.closePath();
-        g.fillPath();
-        g.strokePath();
-      } else if (p.kind === 'ice') {
-        g.fillStyle(0xd8fbff, 0.95);
-        g.lineStyle(3, 0x101c3a, 1);
-        g.beginPath();
-        g.moveTo(p.x, p.y - r * 1.3);
-        g.lineTo(p.x + r, p.y);
-        g.lineTo(p.x, p.y + r * 1.3);
-        g.lineTo(p.x - r, p.y);
-        g.closePath();
-        g.fillPath();
-        g.strokePath();
-      } else if (p.kind === 'sludge') {
-        g.fillStyle(0x9eff3b, 0.35);
-        g.fillCircle(p.x, p.y, r * 1.45);
-        g.fillStyle(0x7be82e, 0.96);
-        g.lineStyle(3, 0x1a2e08, 1);
-        g.fillCircle(p.x, p.y, r);
-        g.strokeCircle(p.x, p.y, r);
-        g.fillStyle(0xdfff99, 0.8);
-        g.fillCircle(p.x - r * 0.3, p.y - r * 0.3, r * 0.3);
-      } else if (p.kind === 'ink') {
-        g.fillStyle(0x2e124d, 0.85);
-        g.lineStyle(3, 0xc58cff, 0.95);
-        g.fillCircle(p.x, p.y, r);
-        g.strokeCircle(p.x, p.y, r);
-      } else if (p.kind === 'electric') {
-        g.fillStyle(0x4ee1ff, 0.35);
-        g.fillCircle(p.x, p.y, r * 1.5);
-        g.fillStyle(0xffe65c, 0.95);
-        g.lineStyle(3, 0x101c3a, 1);
-        g.fillCircle(p.x, p.y, r);
-        g.strokeCircle(p.x, p.y, r);
-      } else {
-        g.fillStyle(p.color, 0.95);
-        g.lineStyle(3, p.outline, 1);
-        g.fillCircle(p.x, p.y, r);
-        g.strokeCircle(p.x, p.y, r);
-      }
+      p.gfx.setPosition(p.x, p.y).setScale(1 + Math.sin(t * 14 + i) * 0.12);
+      if (p.kind === 'spike') p.gfx.setRotation(Math.atan2(p.vy, p.vx));
 
       // Collision with Pip
       if (!this.mermaidActive && !this.skyDropping && this.screen === 'playing') {

@@ -13544,7 +13544,7 @@
       } else {
         const hudScale = Math.min(
           1,
-          Math.max(0.5, (width - pad * 2) / 1110),
+          (width - pad * 2) / 1110,
           isShortLandscape ? Math.max(0.54, height / 520) : 1
         );
         this.hudBarBg.clear();
@@ -13553,14 +13553,17 @@
         this.growthGroup.setPosition(pad + 194 * hudScale, topY).setScale(hudScale);
         const centerX = width * 0.5;
         this.chompMeterGroup.setPosition(centerX, topY).setScale(hudScale);
-        const bossScale = width < 1050 ? hudScale * 0.84 : hudScale;
-        this.bossBarContainer.setPosition(centerX, topY).setScale(bossScale);
         this.powerupContainer.setPosition(centerX, topY + 74 * hudScale).setScale(hudScale);
         const abilityW = 128 * hudScale;
         const abilityX = width - pad - abilityW;
         this.abilityGroup.setPosition(abilityX, topY).setScale(hudScale);
         const scoreW = 166 * hudScale;
         this.scoreGroup.setPosition(abilityX - 10 * hudScale - scoreW, topY).setScale(hudScale);
+        const bossLeft = this.growthGroup.x + 236 * hudScale + 6;
+        const bossRight = this.scoreGroup.x - 6;
+        const bossScale = Math.min(hudScale, (bossRight - bossLeft) / 310);
+        const bossX = import_phaser8.default.Math.Clamp(centerX, bossLeft + 155 * bossScale, bossRight - 155 * bossScale);
+        this.bossBarContainer.setPosition(bossX, topY).setScale(bossScale);
       }
       this.bannerText.setPosition(width / 2 * dpr, height * 0.3 * dpr).setWordWrapWidth(Math.max(240, width - 40), true).setScale(dpr);
       const tutLayout = this.getTutorialLayout(width, height);
@@ -22517,8 +22520,8 @@
       }
     }
     spawnBossProjectile(opts) {
-      const gfx = this.add.graphics().setDepth(121);
-      this.bossProjectiles.push({
+      const gfx = this.add.graphics().setPosition(opts.x, opts.y).setDepth(121);
+      const p = {
         gfx,
         x: opts.x,
         y: opts.y,
@@ -22533,7 +22536,62 @@
         gravity: opts.gravity ?? 0,
         splitDelay: opts.splitDelay,
         hasSplit: false
-      });
+      };
+      this.drawProjectileShape(p);
+      this.bossProjectiles.push(p);
+    }
+    drawProjectileShape(p) {
+      const g = p.gfx;
+      const r = p.radius;
+      if (p.kind === "spike") {
+        g.fillStyle(p.color, 1);
+        g.lineStyle(3, p.outline, 1);
+        g.beginPath();
+        g.moveTo(r * 1.6, 0);
+        g.lineTo(-r * 0.8, r * 0.7);
+        g.lineTo(-r * 0.8, -r * 0.7);
+        g.closePath();
+        g.fillPath();
+        g.strokePath();
+      } else if (p.kind === "ice") {
+        g.fillStyle(14220287, 0.95);
+        g.lineStyle(3, 1055802, 1);
+        g.beginPath();
+        g.moveTo(0, -r * 1.3);
+        g.lineTo(r, 0);
+        g.lineTo(0, r * 1.3);
+        g.lineTo(-r, 0);
+        g.closePath();
+        g.fillPath();
+        g.strokePath();
+      } else if (p.kind === "sludge") {
+        g.fillStyle(10420027, 0.35);
+        g.fillCircle(0, 0, r * 1.45);
+        g.fillStyle(8120366, 0.96);
+        g.lineStyle(3, 1715720, 1);
+        g.fillCircle(0, 0, r);
+        g.strokeCircle(0, 0, r);
+        g.fillStyle(14679961, 0.8);
+        g.fillCircle(-r * 0.3, -r * 0.3, r * 0.3);
+      } else if (p.kind === "ink") {
+        g.fillStyle(3019341, 0.85);
+        g.lineStyle(3, 12946687, 0.95);
+        g.fillCircle(0, 0, r);
+        g.strokeCircle(0, 0, r);
+      } else if (p.kind === "electric") {
+        g.fillStyle(5169663, 0.35);
+        g.fillCircle(0, 0, r * 1.5);
+        g.fillStyle(16770652, 0.95);
+        g.lineStyle(3, 1055802, 1);
+        g.fillCircle(0, 0, r);
+        g.strokeCircle(0, 0, r);
+      } else {
+        g.fillStyle(p.color, 0.95);
+        g.lineStyle(3, p.outline, 1);
+        g.fillCircle(0, 0, r);
+        g.strokeCircle(0, 0, r);
+      }
+      if (p.kind === "spike") g.setRotation(Math.atan2(p.vy, p.vx));
     }
     updateBossProjectiles(dt, t) {
       const playerRad = (SIZE_TIERS[this.tier]?.targetHeightPx ?? 54) * 0.46;
@@ -22563,61 +22621,8 @@
             p.life = 0;
           }
         }
-        const g = p.gfx;
-        g.clear();
-        const pulse = 1 + Math.sin(t * 14 + i) * 0.12;
-        const r = p.radius * pulse;
-        if (p.kind === "spike") {
-          const ang = Math.atan2(p.vy, p.vx);
-          const cos = Math.cos(ang);
-          const sin = Math.sin(ang);
-          g.fillStyle(p.color, 1);
-          g.lineStyle(3, p.outline, 1);
-          g.beginPath();
-          g.moveTo(p.x + cos * r * 1.6, p.y + sin * r * 1.6);
-          g.lineTo(p.x - cos * r * 0.8 - sin * r * 0.7, p.y - sin * r * 0.8 + cos * r * 0.7);
-          g.lineTo(p.x - cos * r * 0.8 + sin * r * 0.7, p.y - sin * r * 0.8 - cos * r * 0.7);
-          g.closePath();
-          g.fillPath();
-          g.strokePath();
-        } else if (p.kind === "ice") {
-          g.fillStyle(14220287, 0.95);
-          g.lineStyle(3, 1055802, 1);
-          g.beginPath();
-          g.moveTo(p.x, p.y - r * 1.3);
-          g.lineTo(p.x + r, p.y);
-          g.lineTo(p.x, p.y + r * 1.3);
-          g.lineTo(p.x - r, p.y);
-          g.closePath();
-          g.fillPath();
-          g.strokePath();
-        } else if (p.kind === "sludge") {
-          g.fillStyle(10420027, 0.35);
-          g.fillCircle(p.x, p.y, r * 1.45);
-          g.fillStyle(8120366, 0.96);
-          g.lineStyle(3, 1715720, 1);
-          g.fillCircle(p.x, p.y, r);
-          g.strokeCircle(p.x, p.y, r);
-          g.fillStyle(14679961, 0.8);
-          g.fillCircle(p.x - r * 0.3, p.y - r * 0.3, r * 0.3);
-        } else if (p.kind === "ink") {
-          g.fillStyle(3019341, 0.85);
-          g.lineStyle(3, 12946687, 0.95);
-          g.fillCircle(p.x, p.y, r);
-          g.strokeCircle(p.x, p.y, r);
-        } else if (p.kind === "electric") {
-          g.fillStyle(5169663, 0.35);
-          g.fillCircle(p.x, p.y, r * 1.5);
-          g.fillStyle(16770652, 0.95);
-          g.lineStyle(3, 1055802, 1);
-          g.fillCircle(p.x, p.y, r);
-          g.strokeCircle(p.x, p.y, r);
-        } else {
-          g.fillStyle(p.color, 0.95);
-          g.lineStyle(3, p.outline, 1);
-          g.fillCircle(p.x, p.y, r);
-          g.strokeCircle(p.x, p.y, r);
-        }
+        p.gfx.setPosition(p.x, p.y).setScale(1 + Math.sin(t * 14 + i) * 0.12);
+        if (p.kind === "spike") p.gfx.setRotation(Math.atan2(p.vy, p.vx));
         if (!this.mermaidActive && !this.skyDropping && this.screen === "playing") {
           const dist = import_phaser9.default.Math.Distance.Between(p.x, p.y, this.player.x, this.player.y);
           if (dist < playerRad + p.radius * 0.85) {
