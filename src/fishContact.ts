@@ -2,10 +2,17 @@ import type Phaser from 'phaser';
 
 type FishSprite = Phaser.GameObjects.Image | Phaser.GameObjects.Sprite;
 const cells = 40;
-const silhouettes = new WeakMap<Phaser.Textures.Frame, Uint8Array>();
+interface Silhouette {
+  mask: Uint8Array;
+  width: number;
+  height: number;
+  area: number;
+}
+
+const silhouettes = new WeakMap<Phaser.Textures.Frame, Silhouette>();
 let sampler: CanvasRenderingContext2D | null = null;
 
-function silhouette(frame: Phaser.Textures.Frame): Uint8Array {
+function silhouette(frame: Phaser.Textures.Frame): Silhouette {
   const cached = silhouettes.get(frame);
   if (cached) return cached;
   if (!sampler) {
@@ -18,13 +25,34 @@ function silhouette(frame: Phaser.Textures.Frame): Uint8Array {
     frame.cutX, frame.cutY, frame.cutWidth, frame.cutHeight, 0, 0, cells, cells);
   const pixels = sampler.getImageData(0, 0, cells, cells).data;
   const mask = new Uint8Array(cells * cells);
-  for (let i = 0; i < mask.length; i++) mask[i] = pixels[4 * i + 3] >= 96 ? 1 : 0;
-  silhouettes.set(frame, mask);
-  return mask;
+  let left = cells, right = -1, top = cells, bottom = -1, filled = 0;
+  for (let i = 0; i < mask.length; i++) {
+    if (pixels[4 * i + 3] < 96) continue;
+    mask[i] = 1;
+    const x = i % cells, y = Math.floor(i / cells);
+    left = Math.min(left, x);
+    right = Math.max(right, x);
+    top = Math.min(top, y);
+    bottom = Math.max(bottom, y);
+    filled++;
+  }
+  const shape = { mask, width: Math.max(0, right-left+1) / cells,
+    height: Math.max(0, bottom-top+1) / cells, area: filled / (cells*cells) };
+  silhouettes.set(frame, shape);
+  return shape;
+}
+
+/** Compare the visible bodies, including their current scale and excluding transparent padding. */
+export function smallerPrey(hunter: FishSprite, prey: FishSprite): boolean {
+  const h = silhouette(hunter.frame), p = silhouette(prey.frame);
+  const hunterSpan = Math.max(h.width * hunter.displayWidth, h.height * hunter.displayHeight);
+  const preySpan = Math.max(p.width * prey.displayWidth, p.height * prey.displayHeight);
+  return p.area > 0 && preySpan <= hunterSpan * .95 &&
+    p.area * prey.displayWidth * prey.displayHeight < h.area * hunter.displayWidth * hunter.displayHeight;
 }
 
 function worldMask(sprite: FishSprite, reach: number) {
-  const mask = silhouette(sprite.frame);
+  const { mask } = silhouette(sprite.frame);
   const cos = Math.cos(sprite.rotation), sin = Math.sin(sprite.rotation);
   const w = sprite.displayWidth * reach, h = sprite.displayHeight * reach;
   return (x: number, y: number) => {

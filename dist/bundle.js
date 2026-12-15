@@ -84,6 +84,8 @@
       for (const key of campaignBossTextures) {
         this.load.image(key, "assets/bosses/" + key + ".webp");
       }
+      this.load.spritesheet("living-reef", "assets/backgrounds/living-reef.webp", { frameWidth: 192, frameHeight: 192 });
+      this.load.image("shipwreck_prop", "assets/sprites/shipwreck_prop.png");
       this.load.image("reef_far", "assets/backgrounds/reef_far.png");
       this.load.image("reef_mid", "assets/backgrounds/reef-shelf.webp");
       this.load.image("reef_map", "assets/backgrounds/lagoon-chart.webp");
@@ -448,12 +450,34 @@
     );
     const pixels = sampler.getImageData(0, 0, cells, cells).data;
     const mask = new Uint8Array(cells * cells);
-    for (let i = 0; i < mask.length; i++) mask[i] = pixels[4 * i + 3] >= 96 ? 1 : 0;
-    silhouettes.set(frame, mask);
-    return mask;
+    let left = cells, right = -1, top = cells, bottom = -1, filled = 0;
+    for (let i = 0; i < mask.length; i++) {
+      if (pixels[4 * i + 3] < 96) continue;
+      mask[i] = 1;
+      const x = i % cells, y = Math.floor(i / cells);
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y);
+      filled++;
+    }
+    const shape = {
+      mask,
+      width: Math.max(0, right - left + 1) / cells,
+      height: Math.max(0, bottom - top + 1) / cells,
+      area: filled / (cells * cells)
+    };
+    silhouettes.set(frame, shape);
+    return shape;
+  }
+  function smallerPrey(hunter, prey) {
+    const h = silhouette(hunter.frame), p = silhouette(prey.frame);
+    const hunterSpan = Math.max(h.width * hunter.displayWidth, h.height * hunter.displayHeight);
+    const preySpan = Math.max(p.width * prey.displayWidth, p.height * prey.displayHeight);
+    return p.area > 0 && preySpan <= hunterSpan * 0.95 && p.area * prey.displayWidth * prey.displayHeight < h.area * hunter.displayWidth * hunter.displayHeight;
   }
   function worldMask(sprite, reach) {
-    const mask = silhouette(sprite.frame);
+    const { mask } = silhouette(sprite.frame);
     const cos = Math.cos(sprite.rotation), sin = Math.sin(sprite.rotation);
     const w = sprite.displayWidth * reach, h = sprite.displayHeight * reach;
     return (x, y) => {
@@ -3103,9 +3127,11 @@
         fontFamily: "VarelaRound, sans-serif",
         fontSize: "13px",
         color: "#fff6dd",
+        align: "center",
         backgroundColor: "#3c2d26",
         padding: { x: 5, y: 2 }
       }).setOrigin(0.5, 1).setResolution(2).setDepth(121);
+      this.shieldRing = scene.add.circle(x, y, model.height * 0.68, 7861486, 0.12).setStrokeStyle(2, 10878970, 0.9).setDepth(119).setVisible(false);
       this.caption();
       this.follow(0, x, y, true);
     }
@@ -3118,45 +3144,87 @@
     name;
     instruction;
     hearts = 3;
+    meals = 0;
+    feedingTier = 0;
+    biteCooldown = 0;
+    static milestones = [3, 7, 12];
+    shielded = false;
+    mega = false;
+    shieldRing;
+    hurtCooldown = 0;
     cooldown = 0;
     exposure = 0;
     phase = 0;
     lastCaption = "";
-    follow(dt, x, y, right) {
+    follow(dt, x, y, right, frenzy = false, mega = false, prey) {
+      this.mega = mega;
+      const size = (1 + this.feedingTier * 0.2) * (mega ? 1.35 : 1);
+      this.sprite.setScale(cast[this.who].height / cast[this.who].artHeight * size);
+      this.shieldRing.setScale(size);
+      this.biteCooldown = Math.max(0, this.biteCooldown - dt);
+      this.hurtCooldown = Math.max(0, this.hurtCooldown - dt);
+      this.sprite.setAlpha(this.hurtCooldown > 2.6 ? 0.65 : 1);
       this.cooldown = Math.max(0, this.cooldown - dt);
-      const tx = import_phaser2.default.Math.Clamp(x + (right ? -54 : 54), 26, WORLD_WIDTH - 26);
-      const ty = import_phaser2.default.Math.Clamp(y + 17, WATER_SURFACE_Y + 34, WORLD_HEIGHT - SEABED_MARGIN);
+      const tx = import_phaser2.default.Math.Clamp(prey?.x ?? x + (right ? -54 : 54), 26, WORLD_WIDTH - 26);
+      const ty = import_phaser2.default.Math.Clamp(prey?.y ?? y + 17, WATER_SURFACE_Y + 34, WORLD_HEIGHT - SEABED_MARGIN);
       const dx = tx - this.sprite.x, dy = ty - this.sprite.y;
       const distance = Math.hypot(dx, dy);
-      const fraction = Math.min(1 - Math.exp(-4.2 * dt), 460 * dt / Math.max(1, distance));
+      const step = (frenzy ? 760 : 460) * dt / Math.max(1, distance);
+      const fraction = Math.min(prey ? 1 : 1 - Math.exp(-(frenzy ? 7 : 4.2) * dt), step);
       const speed = dt > 0 ? distance * fraction / dt : 0;
       this.phase = (this.phase + dt * cast[this.who].cadence * (0.58 + Math.min(1, speed / 290))) % 1;
       const frame = Math.floor(this.phase * 16);
       if (Number(this.sprite.frame.name) !== frame) this.sprite.setFrame(frame);
       this.sprite.x += dx * fraction;
       this.sprite.y += dy * fraction;
+      this.shieldRing.setPosition(this.sprite.x, this.sprite.y).setVisible(this.shielded);
       if (Math.abs(dx) > 8) this.sprite.setFlipX(dx < 0);
       this.sprite.setAngle(import_phaser2.default.Math.Clamp(dy * (this.sprite.flipX ? -0.14 : 0.14), -14, 14));
       const view = this.sprite.scene.cameras.main.worldView;
       const inset = this.label.width / 2 + 4;
       const labelX = import_phaser2.default.Math.Clamp(this.sprite.x, view.left + inset, view.right - inset);
-      this.label.setPosition(labelX, this.sprite.y - cast[this.who].height * 0.52 - 3);
+      this.label.setPosition(labelX, this.sprite.y - cast[this.who].height * size * 0.52 - 3);
     }
     guard(dt, threatened, protectedByPip) {
-      const warning = threatened && !protectedByPip && this.cooldown === 0;
+      const warning = threatened && !protectedByPip && this.hurtCooldown === 0;
       this.caption(warning, protectedByPip);
       this.exposure = warning ? this.exposure + dt : 0;
       if (this.exposure >= 0.65) {
-        this.hearts--;
-        this.exposure = 0;
-        this.cooldown = 3;
-        this.caption();
+        this.takeHit();
       }
+    }
+    eat() {
+      this.biteCooldown = 0.65;
+      this.meals++;
+      const grew = this.meals === _ReefCompanion.milestones[this.feedingTier];
+      if (grew) this.feedingTier++;
+      this.caption();
+      return grew;
+    }
+    sharePowerup(type) {
+      if (type === "shield") this.shielded = true;
+      if (type === "megajaw") this.mega = true;
+      if (type === "starfish") this.hearts = Math.min(3, this.hearts + 1);
+      this.caption();
+    }
+    takeHit() {
+      if (this.mega || this.hurtCooldown > 0 || this.hearts === 0) return false;
+      if (this.shielded) {
+        this.shielded = false;
+        this.shieldRing.setVisible(false);
+      } else this.hearts--;
+      this.hurtCooldown = 3;
+      this.exposure = 0;
+      this.caption();
+      return true;
+    }
+    get healthText() {
+      return "\u2665".repeat(this.hearts) + "\u2661".repeat(3 - this.hearts);
     }
     showHelp(inRange) {
       const ability = cast[this.who].ability;
       const detail = this.cooldown > 0 ? ability + " \xB7 " + Math.ceil(this.cooldown) + "s" : inRange ? ability : "Swim closer";
-      this.setCaption(this.name + " \xB7 " + detail, "#bcfff0");
+      this.setCaption(this.name + " " + this.healthText + "\n" + detail, "#bcfff0");
     }
     caption(warning = false, near = true) {
       if (this.role === "help") {
@@ -3164,9 +3232,13 @@
         return;
       }
       const cue = warning ? "Danger! Guard " : near ? "Guard " : "Stay near ";
-      this.setCaption(cue + this.name + " " + "\u2665".repeat(this.hearts), warning ? "#ffad88" : "#ffdf98");
+      this.setCaption(cue + this.name + " " + this.healthText, warning ? "#ffad88" : "#ffdf98");
     }
     setCaption(text, color) {
+      if (this.meals > 0) {
+        const next = _ReefCompanion.milestones[this.feedingTier];
+        text += next ? "  \u2022  " + this.meals + "/" + next : "  \u2022  Full grown";
+      }
       if (text === this.lastCaption) return;
       this.lastCaption = text;
       this.label.setText(text).setColor(color);
@@ -3174,6 +3246,7 @@
     destroy() {
       this.sprite.destroy();
       this.label.destroy();
+      this.shieldRing.destroy();
     }
   };
 
@@ -18450,6 +18523,7 @@
     seabedGfx;
     seabedCausticsGfx;
     animatedFloraGfx;
+    reefPlants = [];
     seabedFlora = [];
     dayNightTintRect;
     biolumeCoralsGfx;
@@ -19024,8 +19098,7 @@
         ["submarine", "assets/sprites/submarine.png"],
         ["depth_charge", "assets/sprites/depth_charge.png"],
         ["boss_sub", "assets/sprites/boss_sub.png"],
-        ["boss_tyrant", "assets/sprites/boss_tyrant.png"],
-        ["shipwreck_prop", "assets/sprites/shipwreck_prop.png"]
+        ["boss_tyrant", "assets/sprites/boss_tyrant.png"]
       ];
       for (const [key, path] of deferredSprites) {
         if (!this.textures.exists(key)) {
@@ -19229,11 +19302,18 @@
     }
     buildSeabedFlora() {
       const clearXs = [580, 930, 1620, 1705];
-      this.seabedFlora = buildSeabedFloraItems(
+      const items = buildSeabedFloraItems(
         WORLD_WIDTH,
         (x) => this.getSeabedY(x),
         clearXs
       );
+      this.seabedFlora = items.filter((item) => item.kind === "brain_coral");
+      this.reefPlants = items.filter((item) => item.kind !== "brain_coral").map((item, i) => {
+        const row = item.kind === "sea_anemone" ? 1 : item.kind === "lush_kelp" ? i % 2 ? 3 : 0 : 2;
+        const height = import_phaser9.default.Math.Clamp(item.height * 1.45, 44, 125);
+        const sprite = this.add.image(item.x, item.baseY, "living-reef", row * 8).setOrigin(0.5, 0.97).setDepth(55).setFlipX(i % 3 === 0).setScale(height / 177);
+        return { sprite, row, phase: item.phase };
+      });
       wasmSyncFlora(this.seabedFlora);
     }
     drawSkyZone() {
@@ -19949,6 +20029,7 @@
       this.envGfxTimer = 0;
       this.floraGfxTimer = 0;
       this.currentLevel = levelConfig;
+      if (levelConfig.boss) this.loadBossMotion(levelConfig.boss);
       this.difficultyProfile = getDifficultyProfile(
         this.currentLevel,
         this.gameMode,
@@ -20965,6 +21046,12 @@
     updateSeabedCausticsAndFlora(t, beamMult, nightFactor, lowDetail = false) {
       if (!this.seabedCausticsGfx || !this.animatedFloraGfx) return;
       const view = this.cameras.main.worldView;
+      for (const plant of this.reefPlants) {
+        if (plant.sprite.x < view.left - 90 || plant.sprite.x > view.right + 90) continue;
+        const rate = plant.row === 2 ? 0.29 : plant.row === 1 ? 0.65 : 0.42;
+        const frame = plant.row * 8 + Math.floor((t * rate + plant.phase) * 8) % 8;
+        if (Number(plant.sprite.frame.name) !== frame) plant.sprite.setFrame(frame);
+      }
       drawSeabedFloraAndCaustics(
         this.seabedCausticsGfx,
         this.animatedFloraGfx,
@@ -22271,7 +22358,7 @@
       });
     }
     updatePearls(dt, t) {
-      const magnet = this.evoBonuses.pearlMagnetBonusPx + (this.companion?.who === "dot" && this.companion.role === "help" ? 75 : 0);
+      const magnet = this.evoBonuses.pearlMagnetBonusPx + (this.companion?.who === "dot" && this.companion.hearts > 0 && this.companion.role === "help" ? 75 : 0);
       const playerRad = (SIZE_TIERS[this.tier]?.targetHeightPx ?? 64) * 0.62;
       const views = getWasmViews();
       if (views && views.exports.step_pearls_batch && this.pearls.length > 0) {
@@ -22441,7 +22528,16 @@
     // ===========================================================================
     // --- BOSS FIGHT SYSTEM (LEVELS 3 & 6) ---
     // ===========================================================================
+    loadBossMotion(cfg) {
+      if (cfg.textureKey !== cfg.id) return;
+      const key = cfg.id + "-motion";
+      if (!this.textures.exists(key)) {
+        this.load.image(key, "assets/swim/" + cfg.id + ".webp");
+        if (!this.load.isLoading()) this.load.start();
+      }
+    }
     startBossFight(bossCfg) {
+      this.loadBossMotion(bossCfg);
       for (const f of this.fishes) {
         if (f.config.predator) f.fleeing = true;
       }
@@ -22483,7 +22579,9 @@
         vx: -240,
         vy: 0,
         dir: -1,
-        baseScale: displayScale,
+        kinematics: createSwimKinematics(0),
+        strikeTime: 0,
+        blinkTimer: 2.4,
         shielded: true,
         hurtCooldown: 0,
         chargeTargetX: this.player.x,
@@ -22672,6 +22770,8 @@
             }
             this.damagePlayer(p.x, p.y);
             p.life = 0;
+          } else if (p.life > 0 && this.companion && Math.hypot(p.x - this.companion.sprite.x, p.y - this.companion.sprite.y) < p.radius + 13 && this.companion.takeHit()) {
+            p.life = 0;
           }
         }
         if (p.life <= 0 || p.x < -80 || p.x > WORLD_WIDTH + 80 || p.y < WATER_SURFACE_Y - 80 || p.y > WORLD_HEIGHT + 80) {
@@ -22715,7 +22815,13 @@
         g.strokePath();
       }
     }
-    checkLaserHitPlayer(x1, y1, angle, length, halfWidth) {
+    applyBeamToAllyAndCheckPlayer(x1, y1, angle, length, halfWidth) {
+      const ally = this.companion;
+      if (ally) {
+        const ax = ally.sprite.x - x1, ay = ally.sprite.y - y1;
+        const along = ax * Math.cos(angle) + ay * Math.sin(angle);
+        if (along >= 0 && along <= length && Math.abs(ay * Math.cos(angle) - ax * Math.sin(angle)) < halfWidth + 13) ally.takeHit();
+      }
       const dx = this.player.x - x1;
       const dy = this.player.y - y1;
       const cos = Math.cos(angle);
@@ -22741,6 +22847,7 @@
       const b = this.boss;
       if (!b) return;
       const sp = b.sprite;
+      const previousX = sp.x, previousY = sp.y;
       b.phaseTimer -= dt;
       if (b.hurtCooldown > 0) b.hurtCooldown = Math.max(0, b.hurtCooldown - dt);
       if (b.phase !== "stunned") {
@@ -22837,7 +22944,6 @@
             g.lineBetween(sp.x, sp.y, sp.x + Math.cos(aim) * 310, sp.y + Math.sin(aim) * 310);
           }
         } else if (style === "starburst_spikes" || style === "electric_ink_coils") {
-          sp.setAngle(Math.sin(t * 24) * 14);
           const col = style === "starburst_spikes" ? 16735370 : 5169663;
           g.lineStyle(6, col, 0.8);
           g.strokeCircle(sp.x, sp.y, 110 + Math.sin(t * 20) * 18);
@@ -22862,7 +22968,6 @@
             g.fillCircle(pt.x, pt.y, 28);
           }
         } else if (style === "toxic_sludge_lob") {
-          sp.setAngle(Math.sin(t * 18) * 10);
           g.fillStyle(10420027, 0.25);
           g.lineStyle(4, 10420027, 0.85);
           for (let k = -1; k <= 1; k++) {
@@ -22884,7 +22989,6 @@
           g.fillCircle(b.chargeTargetX, b.chargeTargetY, 48);
         }
         if (b.phaseTimer <= 0) {
-          sp.setAngle(0);
           b.subTimer = 0;
           if (aimedVolley || style === "laser_beam" || style === "starburst_spikes" || style === "electric_ink_coils" || style === "toxic_sludge_lob" || style === "tentacle_ink_sweep") {
             b.phase = "attack";
@@ -22954,7 +23058,7 @@
           g.strokePath();
           g.fillStyle(16777215, 0.95);
           g.fillCircle(sp.x, sp.y, 22);
-          if (this.checkLaserHitPlayer(sp.x, sp.y, b.laserAngle, beamLen, 16)) {
+          if (this.applyBeamToAllyAndCheckPlayer(sp.x, sp.y, b.laserAngle, beamLen, 16)) {
             this.damagePlayer(sp.x, sp.y);
           }
         } else if (style === "tentacle_ink_sweep") {
@@ -22974,13 +23078,12 @@
             g.moveTo(sp.x, sp.y);
             g.lineTo(ex, ey);
             g.strokePath();
-            if (this.checkLaserHitPlayer(sp.x, sp.y, a, beamLen, 15)) {
+            if (this.applyBeamToAllyAndCheckPlayer(sp.x, sp.y, a, beamLen, 15)) {
               this.triggerInkBlind();
               this.damagePlayer(sp.x, sp.y);
             }
           }
         } else if (style === "starburst_spikes") {
-          sp.setAngle(t * 280);
           if (b.subTimer >= 0.08 && b.subTimer < 0.14) {
             b.subTimer = 0.2;
             for (let k = 0; k < 8; k++) {
@@ -23054,7 +23157,6 @@
           }
         }
         if (b.phaseTimer <= 0) {
-          sp.setAngle(0);
           this.stunBoss(3.2);
         }
       } else if (b.phase === "charge") {
@@ -23118,15 +23220,55 @@
         b.vy *= Math.max(0, 1 - 3.5 * dt);
         sp.x = import_phaser9.default.Math.Clamp(sp.x + b.vx * dt, 130, WORLD_WIDTH - 130);
         sp.y = import_phaser9.default.Math.Clamp(sp.y + b.vy * dt, WATER_SURFACE_Y + 100, WORLD_HEIGHT - 150);
-        sp.setAngle(Math.sin(t * 14) * 9);
         if (b.phaseTimer <= 0) {
-          sp.setAngle(0);
           b.attackCycle += 1;
           b.phase = "patrol";
           b.phaseTimer = 2.6;
           b.shielded = true;
         }
       }
+      const motionKey = b.config.id + "-motion";
+      if (sp.texture.key !== motionKey && this.textures.exists(motionKey)) {
+        const sheet = this.textures.get(motionKey);
+        const frame = sheet.get("__BASE");
+        const w = frame.width / 5, h = frame.height / 5;
+        if (!sheet.has("0")) {
+          for (let i = 0; i < 24; i++) sheet.add(String(i), 0, i % 5 * w, Math.floor(i / 5) * h, w, h);
+        }
+        const scale = sp.displayWidth / (w - 32);
+        sp.setTexture(motionKey, "0").setScale(scale);
+      }
+      const charging = b.phase === "charge";
+      const swim = stepSwimKinematics(
+        b.kinematics,
+        (sp.x - previousX) / Math.max(dt, 1e-3),
+        (sp.y - previousY) / Math.max(dt, 1e-3),
+        b.dir > 0,
+        dt,
+        { baseFreq: b.phase === "stunned" ? 2 : 4, maxSpeed: b.config.patrolSpeed, dashing: charging }
+      );
+      let pose = Math.floor(swim.swimPhase * 12 / (Math.PI * 2)) % 12;
+      if (b.phase === "telegraph") {
+        pose = 12 + import_phaser9.default.Math.Clamp(Math.floor((1 - b.phaseTimer / 1.15) * 4), 0, 3);
+        b.strikeTime = 0;
+      } else if (charging || b.phase === "attack") {
+        const delay = aimedVolley ? style === "feather_volley" ? 0.37 : 0.61 : 0;
+        const elapsed = b.strikeTime - delay;
+        if (elapsed < 0) pose = 15;
+        else {
+          const sinceShot = aimedVolley ? elapsed % delay : elapsed;
+          if (sinceShot < 0.32) pose = 16 + Math.min(3, Math.floor(sinceShot / 0.08));
+        }
+        b.strikeTime += dt;
+      }
+      if (b.phase === "patrol" || b.phase === "stunned" || b.phase === "enter") {
+        b.blinkTimer -= dt;
+        if (b.blinkTimer <= 0 && b.blinkTimer > -0.22) pose = 20 + Math.min(3, Math.floor(-b.blinkTimer / 0.055));
+        if (b.blinkTimer <= -0.22) b.blinkTimer = 2.8 + b.attackCycle % 3 * 0.48;
+      }
+      if (sp.texture.key === motionKey) sp.setFrame(String(pose));
+      const pitch = b.phase === "telegraph" ? -7 * b.dir * (1 - b.phaseTimer / 1.15) : b.phase === "stunned" ? 9 * b.dir : swim.angleDeg;
+      sp.angle += (pitch - sp.angle) * (1 - Math.exp(-9 * dt));
       const rad = b.config.targetHeightPx * 0.68;
       const isJawBoss = (style === "shield_jaw_dash" || style === "shockwave_jaw_charge") && (b.phase === "telegraph" || b.phase === "charge");
       if (isJawBoss) {
@@ -23148,12 +23290,11 @@
       if (b.phase === "stunned") {
         b.stunStarsText.setPosition(sp.x, sp.y - b.config.targetHeightPx * 0.62 + Math.sin(t * 8) * 6);
       }
-      const wob = Math.sin(t * 7.5) * 0.04;
-      sp.setScale(b.baseScale * (1 + wob), b.baseScale * (1 - wob));
       const playerRad = (SIZE_TIERS[this.tier]?.targetHeightPx ?? 54) * 0.55;
       const tailX = sp.x - b.dir * (sp.displayWidth * 0.32);
       const distToTail = import_phaser9.default.Math.Distance.Between(this.player.x, this.player.y, tailX, sp.y);
       const atWeakPoint = !b.shielded && distToTail < playerRad + 28;
+      if (this.companion && b.phase !== "stunned" && fishTouch(this.companion.sprite, sp)) this.companion.takeHit();
       const touching = fishTouch(this.player, sp);
       if (b.hurtCooldown <= 0 && (atWeakPoint || touching && (b.phase === "stunned" || this.megaJawTimer > 0))) {
         this.damageBoss();
@@ -23652,7 +23793,9 @@
           });
         }
         const dist = import_phaser9.default.Math.Distance.Between(p.sprite.x, bobY, this.player.x, this.player.y);
-        if (dist < playerRad + 36) {
+        const buddy = this.companion;
+        const buddyInReach = buddy && buddy.hearts > 0 && Math.hypot(p.sprite.x - buddy.sprite.x, bobY - buddy.sprite.y) < 44;
+        if (dist < playerRad + 36 || buddyInReach) {
           this.activatePowerup(p.type, p.sprite.x, bobY);
           this.spawnBubbleBurst(p.sprite.x, bobY, 12, POWERUP_INFO[p.type].hex);
           p.glow.destroy();
@@ -23670,6 +23813,10 @@
     activatePowerup(type, px, py) {
       this.audio.playPowerup();
       const info = POWERUP_INFO[type];
+      if (this.companion && this.companion.hearts > 0) {
+        this.companion.sharePowerup(type);
+        this.spawnBubbleBurst(this.companion.sprite.x, this.companion.sprite.y, 5, info.hex);
+      }
       if (type === "frenzy") {
         this.frenzyTimer = Math.max(
           this.frenzyTimer,
@@ -24124,17 +24271,20 @@
         }
       }
     }
-    chompFish(f, index) {
-      const x = f.targetObj.x;
-      const y = f.targetObj.y;
-      const cfg = f.config;
+    removeEatenFish(f, index) {
       f.alertIcon?.destroy();
       if (f.rig) f.rig.destroy();
       else if (f.spriteRig) f.spriteRig.destroy();
       else f.sprite?.destroy();
       this.fishes.splice(index, 1);
       if (f.catalogEntry) this.markVariantDiscovered(f.catalogEntry, true);
-      else this.markFishDiscovered(cfg.kind, true);
+      else this.markFishDiscovered(f.config.kind, true);
+    }
+    chompFish(f, index) {
+      const x = f.targetObj.x;
+      const y = f.targetObj.y;
+      const cfg = f.config;
+      this.removeEatenFish(f, index);
       if (cfg.statusEffect === "poison") {
         this.triggerPoison();
       } else if (cfg.statusEffect === "ink") {
@@ -24191,8 +24341,50 @@
     updateCompanion(dt) {
       const ally = this.companion;
       if (!ally) return;
-      ally.follow(dt, this.player.x, this.player.y, this.facingRight);
-      if (this.mermaidActive || this.skyDropping || this.airborne) return;
+      if (ally.hearts === 0) {
+        if (ally.role === "escort") this.finishGame(false);
+        else {
+          this.hud.showBanner(ally.name + " retreated!", "#ffad88");
+          this.clearCompanion();
+        }
+        return;
+      }
+      const canHunt = !this.mermaidActive && !this.skyDropping && !this.airborne;
+      const mega = this.megaJawTimer > 0;
+      let preyIndex = -1;
+      const leash = ally.role === "escort" ? 145 : 230;
+      let nearest = 150;
+      if (canHunt && ally.biteCooldown <= dt) {
+        for (let i = 0; i < this.fishes.length; i++) {
+          const f = this.fishes[i];
+          if (!mega && (f.config.tier > ally.feedingTier || f.config.statusEffect && f.config.statusEffect !== "none")) continue;
+          const { x, y } = f.targetObj;
+          const fromAlly = Math.hypot(x - ally.sprite.x, y - ally.sprite.y);
+          if (fromAlly >= nearest) continue;
+          const fromPip = Math.hypot(x - this.player.x, y - this.player.y);
+          if (fromPip > leash) continue;
+          const body = f.sprite ?? f.spriteRig?.mesh;
+          if (!body || !mega && !smallerPrey(ally.sprite, body)) continue;
+          preyIndex = i;
+          nearest = fromAlly;
+        }
+      }
+      const prey = this.fishes[preyIndex];
+      ally.follow(dt, this.player.x, this.player.y, this.facingRight, this.frenzyTimer > 0, mega, prey?.targetObj);
+      if (!canHunt) return;
+      const fish = prey?.sprite ?? prey?.spriteRig?.mesh;
+      if (fish && (mega || smallerPrey(ally.sprite, fish)) && fishTouch(ally.sprite, fish)) {
+        const { x, y } = prey.targetObj;
+        this.removeEatenFish(prey, preyIndex);
+        const points = Math.round(prey.config.score * this.difficultyProfile.scoreMult);
+        this.score += points;
+        this.audio.playChomp(1);
+        this.spawnBiteVfx(x, y, points, 1, "#bcfff0");
+        if (ally.eat()) {
+          this.audio.playGrow();
+          this.spawnSpeechBubble(ally.sprite, "I grew!", false, 1.3);
+        }
+      }
       const close = import_phaser9.default.Math.Distance.Between(this.player.x, this.player.y, ally.sprite.x, ally.sprite.y) < 100;
       if (ally.role === "help") {
         ally.showHelp(close || ally.who === "nova" || ally.who === "dot");
@@ -24200,12 +24392,15 @@
       if (ally.role === "help" && ally.who === "marlo" && close) {
         this.dashCooldown = Math.max(0, this.dashCooldown - dt * 0.7);
       }
-      if (ally.role === "help" && (ally.who !== "nova" || ally.cooldown > 0)) return;
-      const range = ally.role === "escort" ? 58 : 150;
-      const threat = this.fishes.find((f) => !f.fleeing && f.config.tier > this.tier && Math.hypot(f.targetObj.x - ally.sprite.x, f.targetObj.y - ally.sprite.y) < range + f.currentHeightPx * 0.32);
+      const sweeping = ally.role === "help" && ally.who === "nova" && ally.cooldown === 0;
+      const range = sweeping ? 150 : ally.role === "escort" ? 58 : 12;
+      const threatTier = sweeping ? this.tier : ally.feedingTier;
+      const threat = this.fishes.find((f) => !f.fleeing && f.config.tier > threatTier && Math.hypot(f.targetObj.x - ally.sprite.x, f.targetObj.y - ally.sprite.y) < range + f.currentHeightPx * 0.32);
       if (ally.role === "escort") {
         ally.guard(dt, Boolean(threat), close || this.megaJawTimer > 0);
         if (ally.hearts === 0) this.finishGame(false);
+      } else if (threat && !sweeping) {
+        ally.takeHit();
       } else if (threat) {
         threat.fleeing = true;
         ally.cooldown = 7;
@@ -24245,7 +24440,7 @@
         return;
       }
       const ally = this.companion;
-      if (!this.hasShield && ally?.who === "pinch" && ally.role === "help" && ally.cooldown === 0 && Math.hypot(ally.sprite.x - this.player.x, ally.sprite.y - this.player.y) < 110) {
+      if (!this.hasShield && ally?.who === "pinch" && ally.hearts > 0 && ally.role === "help" && ally.cooldown === 0 && Math.hypot(ally.sprite.x - this.player.x, ally.sprite.y - this.player.y) < 110) {
         ally.cooldown = 12;
         this.invulnTimer = 1.25;
         this.spawnBubbleBurst(this.player.x, this.player.y, 10, 16766107);
@@ -24354,7 +24549,7 @@
         gameMode: this.gameMode,
         levelId: this.currentLevel.id,
         levelName: this.currentLevel.name,
-        escortLost: this.companion?.hearts === 0 ? this.companion.name : void 0,
+        escortLost: this.companion?.role === "escort" && this.companion.hearts === 0 ? this.companion.name : void 0,
         hasNextLevel: this.gameMode === "campaign" && (hasNextForDot || !this.currentLevel.isBonus && !isDotLevel && !isBranchBonus && this.currentLevel.id < MAIN_LEVEL_COUNT),
         starsEarned,
         score: this.score,

@@ -16,6 +16,12 @@ angelfish barracuda butterflyfish clownfish electric_ray lanternfish lionfish mi
 octopus powder_tang pufferfish seahorse shark swordfish mermaid_majestic player_fish""".split())
 
 
+def tail_stroke(width, height, rear, phase):
+    """Side-view stroke: the trunk leads, the tail bends and foreshortens."""
+    stroke = np.sin(phase - 3.5 * rear)
+    return width * .09 * rear**2.5 * stroke**2, height * .105 * rear**2 * stroke
+
+
 def swim_frames(key, count=CELS):
     image = Image.open(SPRITES / (key + ".png")).convert("RGBA")
     body = image.crop(image.getchannel("A").point(lambda a: 255 if a > 16 else 0).getbbox())
@@ -41,9 +47,7 @@ def swim_frames(key, count=CELS):
     for i in range(count):
         phase = 2 * np.pi * i / count
         # Side-on tail strokes foreshorten the tail on each side of neutral.
-        stroke = np.sin(phase - 3.5 * rear)
-        dx = sprite.width * .09 * rear**2.5 * stroke**2
-        dy = sprite.height * .105 * rear**2 * stroke
+        dx, dy = tail_stroke(sprite.width, sprite.height, rear, phase)
         if key == "fish_moray":
             dy = sprite.width * .054 * rear**1.1 * np.sin(phase - 6.8 * rear)
         elif mermaid:

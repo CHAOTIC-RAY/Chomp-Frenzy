@@ -1,6 +1,8 @@
 import Phaser from 'phaser';
 import { SEABED_MARGIN, WATER_SURFACE_Y, WORLD_HEIGHT, WORLD_WIDTH } from './config';
 
+import type { PowerupType } from './types';
+
 type Ally = 'marlo' | 'pinch' | 'nova' | 'dot';
 type Role = 'escort' | 'help';
 const cast = {
@@ -32,6 +34,14 @@ export class ReefCompanion {
   readonly name: string;
   readonly instruction: string;
   hearts = 3;
+  meals = 0;
+  feedingTier = 0;
+  biteCooldown = 0;
+  private static readonly milestones = [3, 7, 12];
+  private shielded = false;
+  private mega = false;
+  private readonly shieldRing: Phaser.GameObjects.Arc;
+  hurtCooldown = 0;
   cooldown = 0;
   private exposure = 0;
   private phase = 0;
@@ -45,59 +55,104 @@ export class ReefCompanion {
     this.sprite.setScale(model.height / model.artHeight);
     this.label = scene.add.text(0, 0, '', {
       fontFamily: 'VarelaRound, sans-serif', fontSize: '13px', color: '#fff6dd',
-      backgroundColor: '#3c2d26', padding: { x: 5, y: 2 },
+      align: 'center', backgroundColor: '#3c2d26', padding: { x: 5, y: 2 },
     }).setOrigin(0.5, 1).setResolution(2).setDepth(121);
+    this.shieldRing = scene.add.circle(x, y, model.height * .68, 0x77f4ee, .12)
+      .setStrokeStyle(2, 0xa5fffa, .9).setDepth(119).setVisible(false);
     this.caption();
     this.follow(0, x, y, true);
   }
 
-  follow(dt: number, x: number, y: number, right: boolean): void {
+  follow(dt: number, x: number, y: number, right: boolean, frenzy = false, mega = false, prey?: { x: number; y: number }): void {
+    this.mega = mega;
+    const size = (1 + this.feedingTier * .2) * (mega ? 1.35 : 1);
+    this.sprite.setScale(cast[this.who].height / cast[this.who].artHeight * size);
+    this.shieldRing.setScale(size);
+    this.biteCooldown = Math.max(0, this.biteCooldown - dt);
+    this.hurtCooldown = Math.max(0, this.hurtCooldown - dt);
+    this.sprite.setAlpha(this.hurtCooldown > 2.6 ? 0.65 : 1);
     this.cooldown = Math.max(0, this.cooldown - dt);
-    const tx = Phaser.Math.Clamp(x + (right ? -54 : 54), 26, WORLD_WIDTH - 26);
-    const ty = Phaser.Math.Clamp(y + 17, WATER_SURFACE_Y + 34, WORLD_HEIGHT - SEABED_MARGIN);
+    const tx = Phaser.Math.Clamp(prey?.x ?? (x + (right ? -54 : 54)), 26, WORLD_WIDTH - 26);
+    const ty = Phaser.Math.Clamp(prey?.y ?? (y + 17), WATER_SURFACE_Y + 34, WORLD_HEIGHT - SEABED_MARGIN);
     const dx = tx - this.sprite.x, dy = ty - this.sprite.y;
     const distance = Math.hypot(dx, dy);
-    const fraction = Math.min(1 - Math.exp(-4.2 * dt), 460 * dt / Math.max(1, distance));
+    // Keep swimming through the approach so a moving fish cannot outrun a slowing follower.
+    const step = (frenzy ? 760 : 460) * dt / Math.max(1, distance);
+    const fraction = Math.min(prey ? 1 : 1 - Math.exp(-(frenzy ? 7 : 4.2) * dt), step);
     const speed = dt > 0 ? distance * fraction / dt : 0;
     this.phase = (this.phase + dt * cast[this.who].cadence * (0.58 + Math.min(1, speed / 290))) % 1;
     const frame = Math.floor(this.phase * 16);
     if (Number(this.sprite.frame.name) !== frame) this.sprite.setFrame(frame);
     this.sprite.x += dx * fraction;
     this.sprite.y += dy * fraction;
+    this.shieldRing.setPosition(this.sprite.x, this.sprite.y).setVisible(this.shielded);
     if (Math.abs(dx) > 8) this.sprite.setFlipX(dx < 0);
     this.sprite.setAngle(Phaser.Math.Clamp(dy * (this.sprite.flipX ? -0.14 : 0.14), -14, 14));
     const view = this.sprite.scene.cameras.main.worldView;
     const inset = this.label.width / 2 + 4;
     const labelX = Phaser.Math.Clamp(this.sprite.x, view.left + inset, view.right - inset);
-    this.label.setPosition(labelX, this.sprite.y - cast[this.who].height * 0.52 - 3);
+    this.label.setPosition(labelX, this.sprite.y - cast[this.who].height * size * 0.52 - 3);
   }
 
   guard(dt: number, threatened: boolean, protectedByPip: boolean): void {
-    const warning = threatened && !protectedByPip && this.cooldown === 0;
+    const warning = threatened && !protectedByPip && this.hurtCooldown === 0;
     this.caption(warning, protectedByPip);
     this.exposure = warning ? this.exposure + dt : 0;
     if (this.exposure >= 0.65) {
-      this.hearts--;
-      this.exposure = 0;
-      this.cooldown = 3;
-      this.caption();
+      this.takeHit();
     }
+  }
+
+  eat(): boolean {
+    this.biteCooldown = .65;
+    this.meals++;
+    const grew = this.meals === ReefCompanion.milestones[this.feedingTier];
+    if (grew) this.feedingTier++;
+    this.caption();
+    return grew;
+  }
+
+  sharePowerup(type: PowerupType): void {
+    if (type === 'shield') this.shielded = true;
+    if (type === 'megajaw') this.mega = true;
+    if (type === 'starfish') this.hearts = Math.min(3, this.hearts + 1);
+    this.caption();
+  }
+
+  takeHit(): boolean {
+    if (this.mega || this.hurtCooldown > 0 || this.hearts === 0) return false;
+    if (this.shielded) {
+      this.shielded = false;
+      this.shieldRing.setVisible(false);
+    } else this.hearts--;
+    this.hurtCooldown = 3;
+    this.exposure = 0;
+    this.caption();
+    return true;
+  }
+
+  private get healthText(): string {
+    return '♥'.repeat(this.hearts) + '♡'.repeat(3 - this.hearts);
   }
 
   showHelp(inRange: boolean): void {
     const ability = cast[this.who].ability;
     const detail = this.cooldown > 0 ? ability + ' · ' + Math.ceil(this.cooldown) + 's' :
       inRange ? ability : 'Swim closer';
-    this.setCaption(this.name + ' · ' + detail, '#bcfff0');
+    this.setCaption(this.name + ' ' + this.healthText + '\n' + detail, '#bcfff0');
   }
 
   private caption(warning = false, near = true): void {
     if (this.role === 'help') { this.showHelp(true); return; }
     const cue = warning ? 'Danger! Guard ' : near ? 'Guard ' : 'Stay near ';
-    this.setCaption(cue + this.name + ' ' + '♥'.repeat(this.hearts), warning ? '#ffad88' : '#ffdf98');
+    this.setCaption(cue + this.name + ' ' + this.healthText, warning ? '#ffad88' : '#ffdf98');
   }
 
   private setCaption(text: string, color: string): void {
+    if (this.meals > 0) {
+      const next = ReefCompanion.milestones[this.feedingTier];
+      text += next ? '  •  ' + this.meals + '/' + next : '  •  Full grown';
+    }
     if (text === this.lastCaption) return;
     this.lastCaption = text;
     this.label.setText(text).setColor(color);
@@ -106,5 +161,6 @@ export class ReefCompanion {
   destroy(): void {
     this.sprite.destroy();
     this.label.destroy();
+    this.shieldRing.destroy();
   }
 }

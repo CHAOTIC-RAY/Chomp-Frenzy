@@ -123,6 +123,59 @@ try {
         }
         if (frames.size < 8 || !buddy.label.text.includes(cue)) throw Error('Companion playback or role: ' + id);
       }
+      for (const id of [8, 16, 44, 58]) {
+        play(id);
+        const hunter = r.companion, startScale = hunter.sprite.scaleX;
+        const pipGrowth = r.growth;
+        r.spawnFishAt('minnow', hunter.sprite.x, hunter.sprite.y, 1);
+        const oversized = r.fishes.at(-1);
+        const body = oversized.sprite ?? oversized.spriteRig.mesh;
+        const scale = body.scaleX;
+        body.setScale(scale * 5);
+        r.updateCompanion(.05);
+        if (!r.fishes.includes(oversized)) throw Error('Companion ate oversized same-tier prey');
+        body.setPosition(10, 10);
+        for (let meal = 0; meal < 3; meal++) {
+          const x = r.player.x + (meal === 0 ? 32 : -78);
+          r.spawnFishAt('minnow', x, r.player.y + 17, 1);
+          const prey = r.fishes.at(-1);
+          for (let tick = 0; tick < 40 && hunter.meals === meal; tick++) {
+            prey.targetObj.x += 4;
+            r.updateCompanion(.05);
+          }
+          if (r.fishes.includes(prey)) throw Error('Companion failed to pursue moving prey on level ' + id);
+          if (hunter.meals !== meal + 1) throw Error('Companion missed prey on level ' + id);
+        }
+        r.updateCompanion(.05);
+        if (hunter.feedingTier !== 1 || hunter.sprite.scaleX <= startScale || r.growth !== pipGrowth)
+          throw Error('Independent companion growth failed on level ' + id);
+      }
+      play(84);
+      const dot = r.companion;
+      if (r.shipwreckProps.some(ship => ship.texture.key !== 'shipwreck_prop'))
+        throw Error('Shipwreck placeholder');
+      if (!r.reefPlants.length || r.reefPlants.some(p => p.sprite.texture.key !== 'living-reef'))
+        throw Error('Foreground reef art missing');
+      dot.hearts = 2;
+      r.activatePowerup('shield', dot.sprite.x, dot.sprite.y);
+      dot.takeHit();
+      if (dot.hearts !== 2 || !r.hasShield) throw Error('Companion shield must block independently');
+      r.activatePowerup('starfish', dot.sprite.x, dot.sprite.y);
+      if (dot.hearts !== 3) throw Error('Starfish should restore one companion heart');
+      dot.hurtCooldown = 0;
+      r.activatePowerup('megajaw', dot.sprite.x, dot.sprite.y);
+      r.spawnFishAt('shark', dot.sprite.x, dot.sprite.y, 1);
+      const preyCount = r.fishes.length;
+      r.updateCompanion(0.01);
+      if (dot.takeHit() || r.fishes.length !== preyCount - 1) throw Error('Companion Mega Jaw');
+      const start = r.player.x - 280;
+      dot.sprite.x = start;
+      dot.follow(.05, r.player.x, r.player.y, true);
+      const regularStep = dot.sprite.x - start;
+      dot.sprite.x = start;
+      r.activatePowerup('frenzy', dot.sprite.x, dot.sprite.y);
+      r.updateCompanion(.05);
+      if (dot.sprite.x - start <= regularStep) throw Error('Companion Frenzy speed');
       play(8);
       const ally = r.companion;
       r.spawnFishAt('shark', ally.sprite.x, ally.sprite.y, 1);
@@ -132,7 +185,7 @@ try {
         r.player.setPosition(1000, 520);
         ally.sprite.setPosition(guarded ? 970 : 730, 520);
         enemy.targetObj.setPosition(ally.sprite.x, 520);
-        ally.cooldown = 0;
+        ally.hurtCooldown = 0;
         for (let i = 0; i < 15; i++) {
           ally.sprite.x = guarded ? 970 : 730;
           r.updateCompanion(0.05);
@@ -194,34 +247,63 @@ try {
       await page.setViewportSize({ width: 667, height: 375 });
       await page.evaluate(() => { window.game.startGame(84, true); window.game.triggerBossTest(); });
       await page.waitForFunction(() => window.testReef.hud.bossBarContainer.visible);
+      await page.evaluate(() => {
+        const r = window.testReef, ally = r.companion;
+        const lives = r.lives;
+        ally.sprite.setPosition(r.player.x - 140, r.player.y);
+        const strike = () => {
+          r.spawnBossProjectile({x: ally.sprite.x, y: ally.sprite.y, vx: 0, vy: 0,
+            radius: 12, color: 0xff855c, kind: 'laser_orb', life: 2});
+          r.updateBossProjectiles(0.01, 0);
+        };
+        strike();
+        strike();
+        if (ally.hearts !== 2 || r.lives !== lives || !ally.label.text.includes('♥♥♡'))
+          throw Error('Dot should lose one heart independently of Pip');
+        for (let i = 0; i < 2; i++) {
+          ally.hurtCooldown = 0;
+          strike();
+        }
+        r.updateCompanion(0.01);
+        if (r.companion || r.screen !== 'playing') throw Error('Helper retreat failed');
+      });
       const fits = await page.evaluate(() => {
         const { growthGroup, bossBarContainer: bar, scoreGroup } = window.testReef.hud;
         return bar.scaleX > 0 && bar.x - 155 * bar.scaleX >= growthGroup.x + 236 * growthGroup.scaleX + 4 &&
           bar.x + 155 * bar.scaleX <= scoreGroup.x - 4;
       });
       assert.ok(fits, 'Landscape boss bar fits between growth and score');
-      const encounters = await page.evaluate(ids => {
+      const encounters = await page.evaluate(async ids => {
         const reef = window.testReef;
-        return ids.map(id => {
+        const styles = [];
+        for (const id of ids) {
           window.game.startGame(id, true);
           window.game.triggerBossTest();
           const boss = reef.boss;
-          if (!boss || boss.sprite.texture.key !== boss.config.id || boss.sprite.width < 100) {
+          if (!boss || !boss.sprite.texture.key.startsWith(boss.config.id) || boss.sprite.width < 100) {
             throw Error('Missing campaign boss art for level ' + id);
           }
           reef.invulnTimer = 30;
           boss.hurtCooldown = 30;
+          const motionKey = boss.config.id + '-motion';
+          for (let wait = 0; wait < 200 && !reef.textures.exists(motionKey); wait++)
+            await new Promise(resolve => setTimeout(resolve, 25));
+          const frames = new Set();
           const phases = new Set();
           for (let tick = 0; tick < 225; tick++) {
             reef.updateBoss(0.05, tick * 0.05);
             phases.add(boss.phase);
+            frames.add(boss.sprite.frame.name);
           }
           if (!phases.has('telegraph') || !phases.has('stunned') ||
               (!phases.has('attack') && !phases.has('charge'))) {
             throw Error('Incomplete boss cycle for level ' + id + ' ' + [...phases].join(', '));
           }
-          return boss.config.attackStyle;
-        });
+          if (boss.sprite.texture.key !== motionKey || frames.size !== 24)
+            throw Error('Boss motion missing for level ' + id);
+          styles.push(boss.config.attackStyle);
+        }
+        return styles;
       }, CAMPAIGN_LEVELS.filter(level => level.boss).map(level => level.id));
       assert.equal(new Set(encounters).size, 12);
     }

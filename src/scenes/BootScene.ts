@@ -45,6 +45,8 @@ export class BootScene extends Phaser.Scene {
     for (const key of campaignBossTextures) {
       this.load.image(key, 'assets/bosses/' + key + '.webp');
     }
+    this.load.spritesheet('living-reef', 'assets/backgrounds/living-reef.webp', { frameWidth: 192, frameHeight: 192 });
+    this.load.image('shipwreck_prop', 'assets/sprites/shipwreck_prop.png');
     this.load.image('reef_far', 'assets/backgrounds/reef_far.png');
     this.load.image('reef_mid', 'assets/backgrounds/reef-shelf.webp');
     this.load.image('reef_map', 'assets/backgrounds/lagoon-chart.webp');
