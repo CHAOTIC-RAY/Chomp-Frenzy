@@ -3419,6 +3419,93 @@
     }
   };
 
+  // src/campaignMission.ts
+  var routes = {
+    rescue: [5, 11, 19, 30, 41, 48, 53, 61, 74],
+    escape: [4, 12, 20, 24, 27, 38, 51, 62, 65, 75, 79],
+    current: [9, 22, 31, 37, 39, 45, 54, 60, 69, 73, 80, 83],
+    recover: [2, 10, 17, 25, 32, 34, 55, 58, 66, 67, 71, 76, 82],
+    shelter: [3, 13, 18, 23, 33, 40, 46, 50, 59, 68, 72, 81]
+  };
+  var byId = /* @__PURE__ */ new Map();
+  for (const [kind, ids] of Object.entries(routes)) {
+    for (const id of ids) byId.set(id, kind);
+  }
+  var instructions = {
+    rescue: "Stay inside each bubble to free the trapped fish",
+    escape: "Race through the rings before time runs out",
+    current: "Cross the currents through each gate",
+    recover: "Collect the marked pearl fragments",
+    shelter: "Rest in each shelter to recover a heart"
+  };
+  function missionHint(id) {
+    const kind = byId.get(id);
+    return kind ? instructions[kind] + (needsGrowth(kind) ? " and fill the growth bar." : ".") : "";
+  }
+  function needsGrowth(kind) {
+    return kind !== "rescue" && kind !== "escape";
+  }
+  var CampaignMission = class _CampaignMission {
+    constructor(kind, level) {
+      this.kind = kind;
+      const count = 3 + Math.floor((level.mapId - 1) / 4) + Number(kind === "escape");
+      this.hold = kind === "rescue" ? 0.55 : kind === "shelter" ? 1.6 : 0;
+      this.texture = kind === "rescue" ? level.id === 11 ? "seahorse" : level.id === 30 ? "pufferfish" : level.id === 19 ? "clownfish" : level.id === 61 ? "lanternfish" : "minnow" : "pearl_gem";
+      const direction = level.id % 2 ? -1 : 1;
+      const path = kind === "escape" ? [285, 690, 440, -170, -690, -370] : kind === "current" ? [285, -280, 530, -500, 690] : kind === "shelter" ? [285, 610, 30, -510, -220] : [285, 720, 120, -560, -780];
+      this.points = Array.from({ length: count }, (_, i) => ({
+        x: 1100 + direction * path[i],
+        y: 280 + (level.id * 137 + i * 307) % 550
+      }));
+      this.limit = 7 + count * 2 - Math.floor(level.mapId / 4);
+      this.seconds = this.limit;
+    }
+    static forLevel(level) {
+      const kind = byId.get(level.id);
+      return kind && !level.boss && !level.isBonus ? new _CampaignMission(kind, level) : null;
+    }
+    points;
+    limit;
+    hold;
+    texture;
+    completed = 0;
+    dwell = 0;
+    seconds = 0;
+    retries = 0;
+    get requiresGrowth() {
+      return needsGrowth(this.kind);
+    }
+    get progress() {
+      return this.completed / this.points.length;
+    }
+    get target() {
+      return this.points[this.completed];
+    }
+    get label() {
+      const verb = { rescue: "FREE", escape: "RACE", current: "GATES", recover: "FIND", shelter: "HOLD" }[this.kind];
+      const clock = this.kind === "escape" ? " \xB7 " + Math.ceil(this.seconds) + "s" : "";
+      return verb + " " + this.completed + "/" + this.points.length + clock;
+    }
+    step(x, y, dt) {
+      const target = this.target;
+      if (!target) return false;
+      if (this.kind === "escape" && this.completed && (this.seconds -= dt) <= 0) {
+        this.completed = 0;
+        this.seconds = this.limit + 5 * ++this.retries;
+        return false;
+      }
+      if (Math.hypot(target.x - x, target.y - y) > 86) {
+        this.dwell = 0;
+        return false;
+      }
+      this.dwell += dt;
+      if (this.dwell < this.hold) return false;
+      this.dwell = 0;
+      this.completed++;
+      return true;
+    }
+  };
+
   // src/scenes/ReefScene.ts
   var import_phaser9 = __toESM(require_phaser());
 
@@ -13706,11 +13793,7 @@
       return MAP_BG_TABLE[mapId] ?? MAP_BG_TABLE[1];
     }
     preloadAllMapBackgrounds() {
-      const mobileOrFast = isMobileDevice() || isFastPerformanceMode();
-      const mapIds = mobileOrFast ? [
-        this.activeMapId,
-        Math.min(12, this.activeMapId + 1)
-      ] : [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 0];
+      const mapIds = [this.activeMapId, (this.activeMapId + 1) % (STORY_MAPS.length + 1)];
       let queuedAny = false;
       for (const id of mapIds) {
         const asset = this.getMapBgAsset(id);
@@ -13824,8 +13907,8 @@
         isShortLandscape ? 0.84 : 1,
         Math.max(0.54, (width - 16) / 590)
       );
-      this.prevChapterBtn.setX(isPortrait ? -56 : -278);
-      this.nextChapterBtn.setX(isPortrait ? 56 : 278);
+      this.prevChapterBtn.setX(isPortrait ? -62 : -278).setScale(isPortrait ? 1.25 : 1);
+      this.nextChapterBtn.setX(isPortrait ? 62 : 278).setScale(isPortrait ? 1.25 : 1);
       for (const tab of this.mapChapterTabs) {
         tab.container.setVisible(!isPortrait || tab.mapId === this.activeMapId);
         if (isPortrait) tab.container.setX(0);
@@ -14216,6 +14299,9 @@
       this.mapHeaderTitle.setText(
         isBonusTab ? "BONUS ATOLLS \u2605" : `MAP ${mapCfg.mapId}/${STORY_MAPS.length} \u2022 ${mapCfg.title.toUpperCase()}`
       );
+      const stages = getLevelsForMap(this.activeMapId);
+      const cleared = stages.filter((l) => this.currentSave.levelStars[l.id] > 0).length;
+      this.mapHeaderTitle.setText(this.mapHeaderTitle.text + "  \xB7  " + cleared + "/" + stages.length);
       this.mapChapterBanner.setText(
         isBonusTab ? "Special predator-free bonus islands packed with extra Pearls & Sky-Breach arcs!" : applyFishName(mapCfg.story, this.currentSave.fishName)
       );
@@ -14393,7 +14479,8 @@
       this.storyLevelTitle.setText(`${prefix}  \u2022  ${lvl.name.toUpperCase()}`);
       this.storyLevelTitle.setColor(lvl.badgeColor);
       this.fitTextWidth(this.storyLevelTitle, this.storyTitleMaxW);
-      this.storyText.setText(applyFishName(lvl.story, this.currentSave.fishName));
+      const objective = missionHint(lvl.id);
+      this.storyText.setText(objective || applyFishName(lvl.story, this.currentSave.fishName));
       this.storyText.setWordWrapWidth(this.storyTextMaxW, true);
       this.fitTextWidth(this.storyText, this.storyTextMaxW, this.storyTextMaxH);
       let lockHint;
@@ -14461,7 +14548,7 @@
         this.endHeader.setText(params.victory ? "DAILY CLEARED!" : "DAILY ENDED!");
         this.endHeader.setColor(params.victory ? "#6BFF8A" : "#FFE047");
       } else {
-        this.endHeader.setText(params.victory ? "Level clear" : "Dive complete");
+        this.endHeader.setText(params.victory ? params.levelId === MAIN_LEVEL_COUNT ? "Reef Champion!" : "Level clear" : "Dive complete");
         this.endHeader.setColor(params.victory ? "#6BFF8A" : "#FFE047");
       }
       this.fitTextWidth(this.endHeader, 456);
@@ -14613,6 +14700,12 @@
         const customName = sanitizeFishName(this.currentSave.fishName).toUpperCase();
         growthHeaderStr = `${customName} \u2022 ${tierCfg.name}`;
         growthColorStr = tierCfg.color;
+      }
+      if (params.missionLabel) {
+        growthHeaderStr = params.missionLabel;
+        if (params.missionProgress !== void 0) ratio = params.missionProgress;
+        else growthHeaderStr += " \xB7 GROW " + Math.floor(100 * ratio) + "%";
+        growthColorStr = "#82FFEC";
       }
       if (growthHeaderStr !== this.lastGrowthHeaderStr || growthColorStr !== this.lastGrowthColorStr) {
         this.lastGrowthHeaderStr = growthHeaderStr;
@@ -14795,11 +14888,13 @@
       this.scene.tweens.killTweensOf(this.bannerText);
       const dpr = this.currentDpr;
       const baseY = this.lastLayoutCssH * 0.3 * dpr;
-      this.bannerText.setText(text).setColor(color).setAlpha(1).setScale(0.5 * dpr);
+      this.bannerText.setWordWrapWidth(Math.min(920, this.lastLayoutCssW * 1.65)).setText(text).setColor(color);
+      const scale = Math.min(1.04, (this.lastLayoutCssW - 28) / Math.max(1, this.bannerText.width)) * dpr;
+      this.bannerText.setAlpha(1).setScale(scale * 0.5);
       this.bannerText.setY(baseY);
       this.scene.tweens.add({
         targets: this.bannerText,
-        scale: 1.04 * dpr,
+        scale,
         duration: 240,
         ease: "Back.easeOut",
         onComplete: () => {
@@ -16287,6 +16382,8 @@
     beats = [];
     beatIndex = 0;
     panels = /* @__PURE__ */ new Map();
+    finale = false;
+    endingPanels = ["84-2", "return-tide", "homecoming"];
     openingPanels = [
       ["first-light", "first-bite"],
       ["meet-at-the-arch", "through-the-arch"]
@@ -16327,6 +16424,21 @@
         display: block;
         width: 100%;
         height: 100%;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .chomp-finale .chomp-cutscene-stage::after {
+          content: '';
+          position: absolute;
+          inset: 0;
+          pointer-events: none;
+          background-image: radial-gradient(circle, #fff6b5 1px, #ffdf7b60 2px, transparent 5px),
+            radial-gradient(circle, white 1px, transparent 2px);
+          background-size: 191px 251px, 113px 173px;
+          animation: chomp-tide 12s linear infinite;
+        }
+        @keyframes chomp-tide {
+          to { background-position: 0 -251px, 0 -346px; }
+        }
       }
       .chomp-cutscene-header {
         position: absolute;
@@ -16699,7 +16811,16 @@
     isOpen() {
       return this.visible;
     }
-    open(level, fishName = DEFAULT_FISH_NAME) {
+    openFinale(level, fishName, first) {
+      this.open({ ...level, cutsceneBeats: [
+        { speaker: "DOT", text: "The tide turned! Look, Pip. Every light on those steps is a way home.", mood: "triumph" },
+        { speaker: "NOVA", text: "See that flash of pink, Pip? The arch is blooming again. Race you there!", mood: "calm" },
+        { speaker: "PIP", text: first ? "Gather round! Our story starts right here, under this arch. \u2022 +250 pearls and +10 growth pearls!" : "You want the Kraken story again? All right. But this time Old Pinch gets to do the voices!", mood: "triumph" }
+      ] }, fishName, true);
+    }
+    open(level, fishName = DEFAULT_FISH_NAME, ending = false) {
+      this.finale = ending;
+      this.root.classList.toggle("chomp-finale", ending);
       this.panels.clear();
       this.currentLevel = level;
       const rawBeats = level.cutsceneBeats && level.cutsceneBeats.length > 0 ? level.cutsceneBeats : [{ speaker: "NARRATOR", text: level.story, mood: "calm" }];
@@ -16714,7 +16835,8 @@
       this.badgeEl.textContent = level.isBonus ? "BONUS ATOLL" : `MAP ${level.mapId} \u2022 ${(mapCfg?.title ?? level.biome).toUpperCase()}`;
       this.badgeEl.style.color = level.badgeColor;
       const stageLabel = level.isBonus ? level.name.toUpperCase() : `LEVEL ${level.id}: ${level.name.toUpperCase()}`;
-      this.titleEl.textContent = stageLabel;
+      this.titleEl.textContent = ending ? "THE WAY HOME" : stageLabel;
+      if (ending) this.badgeEl.textContent = "REEF CHAMPION";
       this.refreshBeatUI();
       this.root.classList.add("open");
       this.resizeCanvas();
@@ -16745,7 +16867,7 @@
       if (!this.visible) return;
       this.callbacks.onClickSfx?.();
       this.close();
-      this.callbacks.onComplete();
+      if (!this.finale) this.callbacks.onComplete();
     }
     refreshBeatUI() {
       const beat = this.beats[this.beatIndex] ?? this.beats[0];
@@ -16757,6 +16879,12 @@
       this.subtitleEl.setAttribute("aria-live", "polite");
       const isLast = this.beatIndex >= this.beats.length - 1;
       this.nextBtn.textContent = isLast ? "DIVE IN! \u25B6" : "NEXT \u25B6";
+      if (this.finale) {
+        this.nextBtn.textContent = isLast ? "REWARDS" : "NEXT \u203A";
+        if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          this.canvas.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 650, easing: "ease-out" });
+        }
+      }
       this.dotsEl.innerHTML = "";
       for (let i = 0; i < this.beats.length; i++) {
         const dot = document.createElement("span");
@@ -16774,7 +16902,7 @@
       const level = this.currentLevel;
       const portrait = width < room;
       const loadPanel = (index) => {
-        const name = this.openingPanels[level.id - 1]?.[index] ?? `${level.id}-${index + 1}`;
+        const name = this.finale ? this.endingPanels[index] : this.openingPanels[level.id - 1]?.[index] ?? `${level.id}-${index + 1}`;
         const path = "assets/story/" + (portrait ? "portrait/" : "") + name + ".webp";
         let image2 = this.panels.get(path);
         if (!image2) {
@@ -16800,7 +16928,18 @@
         }
         return;
       }
-      const scale = Math.max(width / image.naturalWidth, room / image.naturalHeight);
+      const cover = Math.max(width / image.naturalWidth, room / image.naturalHeight);
+      const scale = Math.min(width / image.naturalWidth, room / image.naturalHeight);
+      const ctx = this.ctx;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, top, width, room);
+      ctx.clip();
+      const bw = image.naturalWidth * cover, bh = image.naturalHeight * cover;
+      ctx.drawImage(image, (width - bw) / 2, top + (room - bh) / 2, bw, bh);
+      ctx.fillStyle = "rgba(2, 23, 44, 0.84)";
+      ctx.fillRect(0, top, width, room);
+      ctx.restore();
       const w = image.naturalWidth * scale, h = image.naturalHeight * scale;
       this.ctx.drawImage(image, (width - w) / 2, top + (room - h) / 2, w, h);
     }
@@ -18621,6 +18760,9 @@
     tutorialPredatorSpawned = false;
     // Boss Fight state
     boss = null;
+    mission = null;
+    marker;
+    captive;
     bossDefeated = false;
     stunOrbs = [];
     bossProjectiles = [];
@@ -18840,6 +18982,8 @@
         const blotch = this.add.image(0, 0, "fx_wasm_ink_blotch").setScrollFactor(0).setDepth(480).setVisible(false).setData("screenUI", true);
         this.inkBlotchSprites.push(blotch);
       }
+      this.marker = this.add.graphics().setDepth(127);
+      this.captive = this.add.image(0, 0, "minnow").setDepth(128).setVisible(false);
       this.playerEvoFx = this.add.graphics().setDepth(119);
       this.player = this.add.sprite(WORLD_WIDTH * 0.5, WORLD_HEIGHT * 0.48, "player_swim", 2).setDepth(120).setOrigin(0.5, 0.5);
       this.player.play("player-swim");
@@ -18944,6 +19088,7 @@
         this.audio.isMuted()
       );
       this.hud.setScreen("title", this.saveData);
+      this.load.maxParallelDownloads = 2;
       this.hud.preloadAllMapBackgrounds();
       this.preloadExtraSpritesInBackground();
       this.shop = new ShopOverlay(this.saveData, {
@@ -19080,13 +19225,20 @@
     }
     preloadExtraSpritesInBackground() {
       let queued = false;
-      for (const [key, clip] of Object.entries(swimClips_default)) {
-        this.load.spritesheet("swim-" + key, "assets/swim/" + key + ".webp", {
-          frameWidth: clip.width,
-          frameHeight: clip.height
-        });
-        queued = true;
-      }
+      const clips = Object.entries(swimClips_default);
+      this.time.addEvent({
+        delay: 135,
+        repeat: clips.length - 1,
+        callback: () => {
+          const [key, clip] = clips.shift();
+          if (this.textures.exists("swim-" + key)) return;
+          this.load.spritesheet("swim-" + key, "assets/swim/" + key + ".webp", {
+            frameWidth: clip.width,
+            frameHeight: clip.height
+          });
+          if (!this.load.isLoading()) this.load.start();
+        }
+      });
       for (const meta of Object.values(EXTRA_FISH_SPRITES)) {
         if (!this.textures.exists(meta.textureKey)) {
           this.load.image(meta.textureKey, meta.iconFile);
@@ -19912,6 +20064,8 @@
     // --- SCREEN TRANSITIONS ---
     // ===========================================================================
     openTitle() {
+      this.marker?.clear();
+      this.captive?.setVisible(false);
       this.audio.unlockAndStartMusic();
       this.audio.playClick();
       this.cutscene.close();
@@ -19930,6 +20084,8 @@
       this.syncWindowState();
     }
     openMap() {
+      this.marker?.clear();
+      this.captive?.setVisible(false);
       this.audio.unlockAndStartMusic();
       this.audio.playClick();
       this.cutscene.close();
@@ -20028,7 +20184,15 @@
       this.perfLowFrames = 0;
       this.envGfxTimer = 0;
       this.floraGfxTimer = 0;
-      this.currentLevel = levelConfig;
+      this.mission = this.gameMode === "campaign" ? CampaignMission.forLevel(levelConfig) : null;
+      this.marker.clear();
+      this.captive.setVisible(false);
+      const growthScale = this.mission ? 0.68 : this.gameMode === "campaign" && levelConfig.boss ? 0.8 : 1;
+      this.currentLevel = growthScale === 1 ? levelConfig : { ...levelConfig, goalGrowth: Math.round(levelConfig.goalGrowth * growthScale) };
+      if (this.mission) {
+        this.captive.setTexture(this.mission.texture);
+        this.captive.setScale(65 / Math.max(this.captive.width, this.captive.height));
+      }
       if (levelConfig.boss) this.loadBossMotion(levelConfig.boss);
       this.difficultyProfile = getDifficultyProfile(
         this.currentLevel,
@@ -20088,6 +20252,9 @@
       this.subSpawnTimer = this.currentLevel.subInterval > 0 ? 8 : 9999;
       this.powerupSpawnTimer = this.currentLevel.isBonus ? 3.5 : 7;
       this.fishSpawnTimer = 0;
+      if (this.gameMode === "campaign" && levelConfig.id <= MAIN_LEVEL_COUNT) {
+        this.difficultyProfile.growthMult = 1.8 + (levelConfig.mapId - 1) * 0.29;
+      }
       this.clearDynamicEntities();
       const startY = this.currentLevel.bonusKind === "sky_breach" ? WATER_SURFACE_Y + 140 : WORLD_HEIGHT * 0.48;
       this.player.setPosition(WORLD_WIDTH * 0.5, startY);
@@ -20162,6 +20329,8 @@
           `DAILY: ${this.activeDaily.title.toUpperCase()} \u2022 ${this.activeDaily.modifierName}!`,
           this.activeDaily.badgeColor
         );
+      } else if (this.mission) {
+        this.hud.showBanner(missionHint(this.currentLevel.id), "#7CFFF1");
       } else if (this.currentLevel.id !== 1) {
         const titlePrefix = isBranchBonusLevelId(this.currentLevel.id) ? "SIDE BONUS" : isPathDotLevelId(this.currentLevel.id) ? "PATH STAGE" : this.currentLevel.isBonus ? "BONUS ROUND" : `MAP ${this.currentLevel.mapId} \u2022 LVL ${this.currentLevel.id}`;
         this.hud.showBanner(
@@ -20782,6 +20951,7 @@
         }
       }
       this.updatePlayerMovement(dt, t);
+      this.updateMission(dt, t);
       this.updateTutorial(dt);
       this.updatePlayerEvoVisuals(t, dt);
       this.updateStatusEffects(dt, t);
@@ -20831,6 +21001,8 @@
         maxLives,
         tier: this.tier,
         growth: this.growth,
+        missionProgress: this.mission && !this.mission.requiresGrowth ? this.mission.progress : void 0,
+        missionLabel: this.mission?.target ? this.mission.label : void 0,
         goalGrowth: this.currentLevel.goalGrowth,
         dashReadyRatio,
         activePowerup,
@@ -21562,8 +21734,11 @@
             forceShark = true;
           }
         }
+        const needsPrey = this.gameMode === "campaign" && this.currentLevel.id <= MAIN_LEVEL_COUNT && !this.boss && this.fishes.filter((f) => f.config.tier <= this.tier).length < 4;
         const predBias = this.difficultyProfile.predatorSpawnBias;
-        if (forceShark) {
+        if (needsPrey) {
+          this.spawnProceduralFish(Math.min(1, this.tier), false, false);
+        } else if (forceShark) {
           this.spawnFish("shark", false);
         } else if (isPredSpawn && Math.random() < Math.min(0.75, 0.45 + predBias)) {
           const kind = this.pickFishByTier(targetTier, true);
@@ -22538,6 +22713,10 @@
     }
     startBossFight(bossCfg) {
       this.loadBossMotion(bossCfg);
+      if (this.gameMode === "campaign" && this.currentLevel.id <= MAIN_LEVEL_COUNT) {
+        this.lives = MAX_LIVES + this.evoBonuses.bonusMaxLives;
+        this.invulnTimer = Math.max(this.invulnTimer, 2);
+      }
       for (const f of this.fishes) {
         if (f.config.predator) f.fleeing = true;
       }
@@ -22625,6 +22804,7 @@
         if (dist < playerRad + 34) {
           this.audio.playPowerup();
           this.spawnBubbleBurst(orb.sprite.x, y, 12, 5169663);
+          if (this.gameMode === "campaign" && this.boss) this.hasShield = true;
           if (this.boss && this.boss.phase !== "stunned") {
             this.stunBoss(4, "SHIELD SHATTERED! CHOMP NOW!");
           }
@@ -23383,6 +23563,8 @@
     // ===========================================================================
     startMermaidSequence() {
       if (this.mermaidActive) return;
+      this.marker.clear();
+      this.captive.setVisible(false);
       this.mermaidActive = true;
       this.mermaidTimer = 7.6;
       this.mermaidDropTimer = 0.25;
@@ -24412,6 +24594,72 @@
       const fish = f.sprite ?? f.spriteRig?.mesh;
       return Boolean(fish && fishTouch(this.player, fish, edible ? this.evoBonuses.chompRadiusMult : 1));
     }
+    updateMission(dt, t) {
+      const m = this.mission;
+      if (!m?.target || this.mermaidActive) return;
+      const p = this.player;
+      const g = this.marker.clear();
+      this.captive.setVisible(false);
+      if (this.skyDropping) return;
+      const target = m.target;
+      if (m.kind === "current" && !this.airborne) {
+        const drift = Math.sin(2.6 * t + m.completed) * (80 + this.currentLevel.mapId * 6);
+        p.x = import_phaser9.default.Math.Clamp(p.x + drift * dt, 60, WORLD_WIDTH - 60);
+        for (let i = 0; i < 5; i++) {
+          const x2 = target.x + ((t * 120 + i * 73) % 260 - 130) * Math.sign(drift);
+          const y2 = target.y + (i - 2) * 29;
+          g.lineStyle(3, 12319487, 0.7).lineBetween(x2, y2, x2 + drift * 0.28, y2);
+        }
+      }
+      if (m.hold && Math.hypot(target.x - p.x, target.y - p.y) <= 86) {
+        this.invulnTimer = Math.max(this.invulnTimer, 0.65);
+      }
+      const retries = m.retries;
+      if (m.step(p.x, p.y, dt)) {
+        this.spawnBubbleBurst(target.x, target.y, 15, 7405532);
+        this.audio.playGrow();
+        if (m.kind === "shelter") {
+          this.lives = Math.min(this.lives + 1, MAX_LIVES + this.evoBonuses.bonusMaxLives);
+        }
+        if (m.requiresGrowth) {
+          this.growth += Math.ceil(this.currentLevel.goalGrowth * 0.45 / m.points.length);
+        }
+        if (!m.target) {
+          const stars = this.currentLevel.starThresholds;
+          const bonus = m.requiresGrowth ? 250 * m.points.length : stars[Math.max(0, Math.min(2, this.lives - 1 - m.retries))];
+          this.score += bonus;
+          this.hud.showBanner("Route clear! +" + bonus, "#7CFFF1");
+        }
+        this.checkGrowthProgress();
+        return;
+      }
+      if (m.retries !== retries) {
+        this.hud.showBanner("Try again with extra time", "#FFE047");
+        return;
+      }
+      const { x, y } = target;
+      const color = m.kind === "escape" ? 16765520 : 7667683;
+      g.fillStyle(211287, 0.42).fillCircle(x, y, 74);
+      g.lineStyle(5, color, 0.9).strokeCircle(x, y, 73 + Math.sin(t * 4) * 3);
+      if (m.hold && m.dwell) {
+        g.lineStyle(9, 16777215, 1).beginPath();
+        g.arc(x, y, 63, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * m.dwell / m.hold).strokePath();
+      }
+      if (m.kind === "rescue" || m.kind === "recover") this.captive.setPosition(x, y).setVisible(true);
+      if (Math.hypot(x - p.x, y - p.y) > 130) {
+        const angle = Math.atan2(y - p.y, x - p.x);
+        const u = Math.cos(angle), v = Math.sin(angle);
+        const ax = p.x + u * 105, ay = p.y + v * 105;
+        g.fillStyle(color, 1).fillTriangle(
+          ax + 18 * u,
+          ay + 18 * v,
+          ax - 12 * u + 13 * v,
+          ay - 12 * v - 13 * u,
+          ax - 12 * u - 13 * v,
+          ay - 12 * v + 13 * u
+        );
+      }
+    }
     checkGrowthProgress() {
       const nextTier = SIZE_TIERS[this.tier + 1];
       const scaledThreshold = nextTier ? this.gameMode === "endless" ? nextTier.threshold : getScaledTierThreshold(this.tier + 1, this.currentLevel.id) : Infinity;
@@ -24425,7 +24673,7 @@
         this.spawnSpeechBubble(this.player, "Level up!", true, 1.35);
         this.saveRecords();
       }
-      if (this.gameMode !== "endless" && !this.currentLevel.isBonus && this.growth >= this.currentLevel.goalGrowth && !this.mermaidActive) {
+      if (this.gameMode !== "endless" && !this.currentLevel.isBonus && !this.mission?.target && (this.mission?.requiresGrowth === false || this.growth >= this.currentLevel.goalGrowth) && !this.mermaidActive) {
         if (this.currentLevel.boss && !this.bossDefeated) {
           if (!this.boss) {
             this.startBossFight(this.currentLevel.boss);
@@ -24482,6 +24730,17 @@
       }
     }
     finishGame(victory) {
+      if (this.screen !== "playing") return;
+      this.marker.clear();
+      this.captive.setVisible(false);
+      const finale = victory && this.gameMode === "campaign" && this.currentLevel.id === MAIN_LEVEL_COUNT;
+      const firstCrown = finale && !this.saveData.levelStars[MAIN_LEVEL_COUNT];
+      if (firstCrown) {
+        this.saveData.pearls += 250;
+        this.levelPearlsEarned += 250;
+        this.saveData.growthPearls = (this.saveData.growthPearls ?? 0) + 10;
+        this.levelGrowthPearlsEarned += 10;
+      }
       this.screen = "gameover";
       this.touchControls.setPlaying(false);
       this.inkOverlayGfx.setVisible(false);
@@ -24564,6 +24823,7 @@
         endlessBestWave: this.saveData.endlessBestWave ?? this.endlessWave,
         dailyModifierName: this.activeDaily?.modifierName
       });
+      if (finale) this.cutscene.openFinale(this.currentLevel, this.saveData.fishName, firstCrown);
       this.syncWindowState();
     }
     spawnBiteVfx(x, y, points, mult, color) {

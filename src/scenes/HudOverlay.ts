@@ -1,3 +1,5 @@
+import { missionHint } from '../campaignMission';
+import { MAIN_LEVEL_COUNT } from '../storyCampaign';
 import { mapNodePosition } from './mapLayout';
 import Phaser from 'phaser';
 import {
@@ -22,7 +24,7 @@ import {
   STORY_MAPS,
 } from '../config';
 import { applyFishName, DEFAULT_SAVE, sanitizeFishName } from '../platform';
-import { getGameDpr, isFastPerformanceMode, isMobileDevice } from '../main';
+import { getGameDpr } from '../main';
 import { FishKind, GameScreen, LevelConfig, PowerupType, SaveData } from '../types';
 
 export interface HudCallbacks {
@@ -2159,13 +2161,8 @@ export class HudOverlay {
   }
 
   public preloadAllMapBackgrounds(): void {
-    const mobileOrFast = isMobileDevice() || isFastPerformanceMode();
-    const mapIds = mobileOrFast
-      ? [
-          this.activeMapId,
-          Math.min(12, this.activeMapId + 1),
-        ]
-      : [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 0];
+    // Distant chapters load on selection instead of competing with the first dive.
+    const mapIds = [this.activeMapId, (this.activeMapId + 1) % (STORY_MAPS.length + 1)];
     let queuedAny = false;
     for (const id of mapIds) {
       const asset = this.getMapBgAsset(id);
@@ -2313,8 +2310,8 @@ export class HudOverlay {
       isShortLandscape ? 0.84 : 1,
       Math.max(0.54, (width - 16) / 590)
     );
-    this.prevChapterBtn.setX(isPortrait ? -56 : -278);
-    this.nextChapterBtn.setX(isPortrait ? 56 : 278);
+    this.prevChapterBtn.setX(isPortrait ? -62 : -278).setScale(isPortrait ? 1.25 : 1);
+    this.nextChapterBtn.setX(isPortrait ? 62 : 278).setScale(isPortrait ? 1.25 : 1);
     for (const tab of this.mapChapterTabs) {
       tab.container.setVisible(!isPortrait || tab.mapId === this.activeMapId);
       if (isPortrait) tab.container.setX(0);
@@ -2787,6 +2784,9 @@ export class HudOverlay {
         ? 'BONUS ATOLLS ★'
         : `MAP ${mapCfg!.mapId}/${STORY_MAPS.length} • ${mapCfg!.title.toUpperCase()}`
     );
+    const stages = getLevelsForMap(this.activeMapId);
+    const cleared = stages.filter(l => this.currentSave.levelStars[l.id] > 0).length;
+    this.mapHeaderTitle.setText(this.mapHeaderTitle.text + '  ·  ' + cleared + '/' + stages.length);
     this.mapChapterBanner.setText(
       isBonusTab
         ? 'Special predator-free bonus islands packed with extra Pearls & Sky-Breach arcs!'
@@ -3020,7 +3020,9 @@ export class HudOverlay {
     this.storyLevelTitle.setColor(lvl.badgeColor);
     this.fitTextWidth(this.storyLevelTitle, this.storyTitleMaxW);
 
-    this.storyText.setText(applyFishName(lvl.story, this.currentSave.fishName));
+    const objective = missionHint(lvl.id);
+    this.storyText.setText(objective ||
+      applyFishName(lvl.story, this.currentSave.fishName));
     this.storyText.setWordWrapWidth(this.storyTextMaxW, true);
     this.fitTextWidth(this.storyText, this.storyTextMaxW, this.storyTextMaxH);
 
@@ -3114,7 +3116,9 @@ export class HudOverlay {
       this.endHeader.setText(params.victory ? 'DAILY CLEARED!' : 'DAILY ENDED!');
       this.endHeader.setColor(params.victory ? '#6BFF8A' : '#FFE047');
     } else {
-      this.endHeader.setText(params.victory ? 'Level clear' : 'Dive complete');
+      this.endHeader.setText(params.victory
+        ? params.levelId === MAIN_LEVEL_COUNT ? 'Reef Champion!' : 'Level clear'
+        : 'Dive complete');
       this.endHeader.setColor(params.victory ? '#6BFF8A' : '#FFE047');
     }
     this.fitTextWidth(this.endHeader, 456);
@@ -3261,6 +3265,8 @@ export class HudOverlay {
     tier: number;
     growth: number;
     goalGrowth: number;
+    missionLabel?: string;
+    missionProgress?: number;
     dashReadyRatio: number;
     activePowerup: PowerupType | null;
     powerupRatio: number;
@@ -3334,6 +3340,12 @@ export class HudOverlay {
       const customName = sanitizeFishName(this.currentSave.fishName).toUpperCase();
       growthHeaderStr = `${customName} • ${tierCfg.name}`;
       growthColorStr = tierCfg.color;
+    }
+    if (params.missionLabel) {
+      growthHeaderStr = params.missionLabel;
+      if (params.missionProgress !== undefined) ratio = params.missionProgress;
+      else growthHeaderStr += ' · GROW ' + Math.floor(100 * ratio) + '%';
+      growthColorStr = '#82FFEC';
     }
     if (growthHeaderStr !== this.lastGrowthHeaderStr || growthColorStr !== this.lastGrowthColorStr) {
       this.lastGrowthHeaderStr = growthHeaderStr;
@@ -3556,11 +3568,13 @@ export class HudOverlay {
     this.scene.tweens.killTweensOf(this.bannerText);
     const dpr = this.currentDpr;
     const baseY = this.lastLayoutCssH * 0.3 * dpr;
-    this.bannerText.setText(text).setColor(color).setAlpha(1).setScale(0.5 * dpr);
+    this.bannerText.setWordWrapWidth(Math.min(920, this.lastLayoutCssW * 1.65)).setText(text).setColor(color);
+    const scale = Math.min(1.04, (this.lastLayoutCssW - 28) / Math.max(1, this.bannerText.width)) * dpr;
+    this.bannerText.setAlpha(1).setScale(scale * 0.5);
     this.bannerText.setY(baseY);
     this.scene.tweens.add({
       targets: this.bannerText,
-      scale: 1.04 * dpr,
+      scale,
       duration: 240,
       ease: 'Back.easeOut',
       onComplete: () => {

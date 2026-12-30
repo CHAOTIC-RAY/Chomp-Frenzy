@@ -1,4 +1,5 @@
 node_modules/
+/ChatGPT/
 .wrangler/
 rust/chomp_engine/target/
 .aistudio/

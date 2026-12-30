@@ -1,6 +1,7 @@
 import { fishTouch, smallerPrey } from '../fishContact';
 import { ReefCompanion } from '../reefCompanion';
 import swimClips from '../swimClips.json';
+import { CampaignMission, missionHint } from '../campaignMission';
 import Phaser from 'phaser';
 import { AudioManager } from '../audio';
 import {
@@ -476,6 +477,9 @@ export class ReefScene extends Phaser.Scene {
 
   // Boss Fight state
   private boss: ActiveBoss | null = null;
+  private mission: CampaignMission | null = null;
+  private marker!: Phaser.GameObjects.Graphics;
+  private captive!: Phaser.GameObjects.Image;
   private bossDefeated = false;
   private stunOrbs: StunOrbPickup[] = [];
   private bossProjectiles: BossProjectile[] = [];
@@ -724,6 +728,8 @@ export class ReefScene extends Phaser.Scene {
     }
 
     // 2. Player Hero Fish + Evolved Form Crest/Aura + Wearable Hat + Pearl Shield
+    this.marker = this.add.graphics().setDepth(127);
+    this.captive = this.add.image(0, 0, 'minnow').setDepth(128).setVisible(false);
     this.playerEvoFx = this.add.graphics().setDepth(119);
     this.player = this.add
       .sprite(WORLD_WIDTH * 0.5, WORLD_HEIGHT * 0.48, 'player_swim', 2)
@@ -846,6 +852,8 @@ export class ReefScene extends Phaser.Scene {
       this.audio.isMuted()
     );
     this.hud.setScreen('title', this.saveData);
+    // Limit concurrent decodes while the title and first dive are interactive.
+    this.load.maxParallelDownloads = 2;
     this.hud.preloadAllMapBackgrounds();
     this.preloadExtraSpritesInBackground();
 
@@ -1002,12 +1010,20 @@ export class ReefScene extends Phaser.Scene {
 
   private preloadExtraSpritesInBackground(): void {
     let queued = false;
-    for (const [key, clip] of Object.entries(swimClips)) {
-      this.load.spritesheet('swim-' + key, 'assets/swim/' + key + '.webp', {
-        frameWidth: clip.width, frameHeight: clip.height,
-      });
-      queued = true;
-    }
+    // Each sheet contains twelve poses. Spread texture uploads over several frames.
+    const clips = Object.entries(swimClips);
+    this.time.addEvent({
+      delay: 135,
+      repeat: clips.length - 1,
+      callback: () => {
+        const [key, clip] = clips.shift()!;
+        if (this.textures.exists('swim-' + key)) return;
+        this.load.spritesheet('swim-' + key, 'assets/swim/' + key + '.webp', {
+          frameWidth: clip.width, frameHeight: clip.height,
+        });
+        if (!this.load.isLoading()) this.load.start();
+      },
+    });
     for (const meta of Object.values(EXTRA_FISH_SPRITES)) {
       if (!this.textures.exists(meta.textureKey)) {
         this.load.image(meta.textureKey, meta.iconFile);
@@ -2049,6 +2065,8 @@ export class ReefScene extends Phaser.Scene {
   // --- SCREEN TRANSITIONS ---
   // ===========================================================================
   public openTitle(): void {
+    this.marker?.clear();
+    this.captive?.setVisible(false);
     this.audio.unlockAndStartMusic();
     this.audio.playClick();
     this.cutscene.close();
@@ -2068,6 +2086,8 @@ export class ReefScene extends Phaser.Scene {
   }
 
   public openMap(): void {
+    this.marker?.clear();
+    this.captive?.setVisible(false);
     this.audio.unlockAndStartMusic();
     this.audio.playClick();
     this.cutscene.close();
@@ -2184,7 +2204,17 @@ export class ReefScene extends Phaser.Scene {
     this.envGfxTimer = 0;
     this.floraGfxTimer = 0;
 
-    this.currentLevel = levelConfig;
+    this.mission = this.gameMode === 'campaign' ? CampaignMission.forLevel(levelConfig) : null;
+    this.marker.clear();
+    this.captive.setVisible(false);
+    const growthScale = this.mission ? 0.68
+      : this.gameMode === 'campaign' && levelConfig.boss ? 0.8 : 1;
+    this.currentLevel = growthScale === 1 ? levelConfig
+      : { ...levelConfig, goalGrowth: Math.round(levelConfig.goalGrowth * growthScale) };
+    if (this.mission) {
+      this.captive.setTexture(this.mission.texture);
+      this.captive.setScale(65 / Math.max(this.captive.width, this.captive.height));
+    }
     if (levelConfig.boss) this.loadBossMotion(levelConfig.boss);
     this.difficultyProfile = getDifficultyProfile(
       this.currentLevel,
@@ -2251,6 +2281,12 @@ export class ReefScene extends Phaser.Scene {
     this.subSpawnTimer = this.currentLevel.subInterval > 0 ? 8.0 : 9999;
     this.powerupSpawnTimer = this.currentLevel.isBonus ? 3.5 : 7.0;
     this.fishSpawnTimer = 0;
+
+    // Higher tier thresholds and longer levels already scale the challenge.
+    // Keep the first size upgrade within reach of the starting school.
+    if (this.gameMode === 'campaign' && levelConfig.id <= MAIN_LEVEL_COUNT) {
+      this.difficultyProfile.growthMult = 1.8 + (levelConfig.mapId - 1) * 0.29;
+    }
 
     this.clearDynamicEntities();
 
@@ -2342,6 +2378,8 @@ export class ReefScene extends Phaser.Scene {
         `DAILY: ${this.activeDaily.title.toUpperCase()} • ${this.activeDaily.modifierName}!`,
         this.activeDaily.badgeColor
       );
+    } else if (this.mission) {
+      this.hud.showBanner(missionHint(this.currentLevel.id), '#7CFFF1');
     } else if (this.currentLevel.id !== 1) {
       const titlePrefix = isBranchBonusLevelId(this.currentLevel.id)
         ? 'SIDE BONUS'
@@ -3096,6 +3134,7 @@ export class ReefScene extends Phaser.Scene {
     }
 
     this.updatePlayerMovement(dt, t);
+    this.updateMission(dt, t);
     this.updateTutorial(dt);
     this.updatePlayerEvoVisuals(t, dt);
     this.updateStatusEffects(dt, t);
@@ -3164,6 +3203,8 @@ export class ReefScene extends Phaser.Scene {
       maxLives,
       tier: this.tier,
       growth: this.growth,
+      missionProgress: this.mission && !this.mission.requiresGrowth ? this.mission.progress : undefined,
+      missionLabel: this.mission?.target ? this.mission.label : undefined,
       goalGrowth: this.currentLevel.goalGrowth,
       dashReadyRatio,
       activePowerup,
@@ -4015,8 +4056,13 @@ export class ReefScene extends Phaser.Scene {
         }
       }
 
+      // Larger non-predators also hurt Pip. Keep food available on low-cap devices.
+      const needsPrey = this.gameMode === 'campaign' && this.currentLevel.id <= MAIN_LEVEL_COUNT && !this.boss &&
+        this.fishes.filter(f => f.config.tier <= this.tier).length < 4;
       const predBias = this.difficultyProfile.predatorSpawnBias;
-      if (forceShark) {
+      if (needsPrey) {
+        this.spawnProceduralFish(Math.min(1, this.tier), false, false);
+      } else if (forceShark) {
         this.spawnFish('shark', false);
       } else if (isPredSpawn && Math.random() < Math.min(0.75, 0.45 + predBias)) {
         const kind = this.pickFishByTier(targetTier, true);
@@ -5227,6 +5273,10 @@ export class ReefScene extends Phaser.Scene {
 
   private startBossFight(bossCfg: BossConfig): void {
     this.loadBossMotion(bossCfg);
+    if (this.gameMode === 'campaign' && this.currentLevel.id <= MAIN_LEVEL_COUNT) {
+      this.lives = MAX_LIVES + this.evoBonuses.bonusMaxLives;
+      this.invulnTimer = Math.max(this.invulnTimer, 2);
+    }
     for (const f of this.fishes) {
       if (f.config.predator) f.fleeing = true;
     }
@@ -5334,6 +5384,8 @@ export class ReefScene extends Phaser.Scene {
       if (dist < playerRad + 34) {
         this.audio.playPowerup();
         this.spawnBubbleBurst(orb.sprite.x, y, 12, 0x4ee1ff);
+        // Carry one hit of protection into the approach through lingering projectiles.
+        if (this.gameMode === 'campaign' && this.boss) this.hasShield = true;
         if (this.boss && this.boss.phase !== 'stunned') {
           this.stunBoss(4.0, 'SHIELD SHATTERED! CHOMP NOW!');
         }
@@ -6208,6 +6260,8 @@ export class ReefScene extends Phaser.Scene {
   // ===========================================================================
   private startMermaidSequence(): void {
     if (this.mermaidActive) return;
+    this.marker.clear();
+    this.captive.setVisible(false);
     this.mermaidActive = true;
     this.mermaidTimer = 7.6;
     this.mermaidDropTimer = 0.25;
@@ -7448,6 +7502,69 @@ export class ReefScene extends Phaser.Scene {
     return Boolean(fish && fishTouch(this.player, fish, edible ? this.evoBonuses.chompRadiusMult : 1));
   }
 
+  private updateMission(dt: number, t: number): void {
+    const m = this.mission;
+    if (!m?.target || this.mermaidActive) return;
+    const p = this.player;
+    const g = this.marker.clear();
+    this.captive.setVisible(false);
+    if (this.skyDropping) return;
+    const target = m.target;
+    if (m.kind === 'current' && !this.airborne) {
+      const drift = Math.sin(2.6 * t + m.completed) * (80 + this.currentLevel.mapId * 6);
+      p.x = Phaser.Math.Clamp(p.x + drift * dt, 60, WORLD_WIDTH - 60);
+      for (let i = 0; i < 5; i++) {
+        const x = target.x + ((t * 120 + i * 73) % 260 - 130) * Math.sign(drift);
+        const y = target.y + (i - 2) * 29;
+        g.lineStyle(3, 0xbbfaff, 0.7).lineBetween(x, y, x + drift * 0.28, y);
+      }
+    }
+    if (m.hold && Math.hypot(target.x - p.x, target.y - p.y) <= 86) {
+      this.invulnTimer = Math.max(this.invulnTimer, 0.65);
+    }
+    const retries = m.retries;
+    if (m.step(p.x, p.y, dt)) {
+      this.spawnBubbleBurst(target.x, target.y, 15, 0x70ffdc);
+      this.audio.playGrow();
+      if (m.kind === 'shelter') {
+        this.lives = Math.min(this.lives + 1, MAX_LIVES + this.evoBonuses.bonusMaxLives);
+      }
+      if (m.requiresGrowth) {
+        this.growth += Math.ceil(this.currentLevel.goalGrowth * 0.45 / m.points.length);
+      }
+      if (!m.target) {
+        // Score objective-only dives by clean runs so three stars remain attainable.
+        const stars = this.currentLevel.starThresholds;
+        const bonus = m.requiresGrowth ? 250 * m.points.length
+          : stars[Math.max(0, Math.min(2, this.lives - 1 - m.retries))];
+        this.score += bonus;
+        this.hud.showBanner('Route clear! +' + bonus, '#7CFFF1');
+      }
+      this.checkGrowthProgress();
+      return;
+    }
+    if (m.retries !== retries) {
+      this.hud.showBanner('Try again with extra time', '#FFE047');
+      return;
+    }
+    const { x, y } = target;
+    const color = m.kind === 'escape' ? 0xffd250 : 0x74ffe3;
+    g.fillStyle(0x033957, 0.42).fillCircle(x, y, 74);
+    g.lineStyle(5, color, 0.9).strokeCircle(x, y, 73 + Math.sin(t * 4) * 3);
+    if (m.hold && m.dwell) {
+      g.lineStyle(9, 0xffffff, 1).beginPath();
+      g.arc(x, y, 63, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * m.dwell / m.hold).strokePath();
+    }
+    if (m.kind === 'rescue' || m.kind === 'recover') this.captive.setPosition(x, y).setVisible(true);
+    if (Math.hypot(x - p.x, y - p.y) > 130) {
+      const angle = Math.atan2(y - p.y, x - p.x);
+      const u = Math.cos(angle), v = Math.sin(angle);
+      const ax = p.x + u * 105, ay = p.y + v * 105;
+      g.fillStyle(color, 1).fillTriangle(ax + 18*u, ay + 18*v,
+        ax - 12*u + 13*v, ay - 12*v - 13*u, ax - 12*u - 13*v, ay - 12*v + 13*u);
+    }
+  }
+
   private checkGrowthProgress(): void {
     const nextTier = SIZE_TIERS[this.tier + 1];
     const scaledThreshold = nextTier
@@ -7469,7 +7586,8 @@ export class ReefScene extends Phaser.Scene {
     if (
       this.gameMode !== 'endless' &&
       !this.currentLevel.isBonus &&
-      this.growth >= this.currentLevel.goalGrowth &&
+      !this.mission?.target &&
+      (this.mission?.requiresGrowth === false || this.growth >= this.currentLevel.goalGrowth) &&
       !this.mermaidActive
     ) {
       if (this.currentLevel.boss && !this.bossDefeated) {
@@ -7541,6 +7659,17 @@ export class ReefScene extends Phaser.Scene {
   }
 
   private finishGame(victory: boolean): void {
+    if (this.screen !== 'playing') return;
+    this.marker.clear();
+    this.captive.setVisible(false);
+    const finale = victory && this.gameMode === 'campaign' && this.currentLevel.id === MAIN_LEVEL_COUNT;
+    const firstCrown = finale && !this.saveData.levelStars[MAIN_LEVEL_COUNT];
+    if (firstCrown) {
+      this.saveData.pearls += 250;
+      this.levelPearlsEarned += 250;
+      this.saveData.growthPearls = (this.saveData.growthPearls ?? 0) + 10;
+      this.levelGrowthPearlsEarned += 10;
+    }
     this.screen = 'gameover';
     this.touchControls.setPlaying(false);
     this.inkOverlayGfx.setVisible(false);
@@ -7654,6 +7783,7 @@ export class ReefScene extends Phaser.Scene {
       endlessBestWave: this.saveData.endlessBestWave ?? this.endlessWave,
       dailyModifierName: this.activeDaily?.modifierName,
     });
+    if (finale) this.cutscene.openFinale(this.currentLevel, this.saveData.fishName, firstCrown);
     this.syncWindowState();
   }
 

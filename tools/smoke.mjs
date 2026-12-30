@@ -109,6 +109,22 @@ try {
       return count;
     }, CAMPAIGN_LEVELS);
     assert.equal(panelCount, 176);
+    await page.evaluate(async () => {
+      const scene = window.testReef;
+      const overlay = scene.cutscene;
+      window.game.startGame(84, true);
+      scene.finishGame(true);
+      if (!overlay.isOpen() || overlay.beats.length !== 3) throw Error('Missing finale');
+      for (const name of ['84-2', 'return-tide', 'homecoming']) {
+        const panel = [...overlay.panels.values()][overlay.beatIndex];
+        await panel.decode();
+        if (!panel.src.endsWith('/' + name + '.webp')) throw Error(panel.src);
+        const portrait = innerWidth < overlay.canvas.clientHeight - overlay.headerEl.offsetHeight - overlay.subbarEl.offsetHeight;
+        if ((panel.naturalWidth < panel.naturalHeight) !== portrait) throw Error('Finale orientation');
+        overlay.advanceOrFinish();
+      }
+      if (overlay.isOpen() || scene.screen !== 'gameover') throw Error('Finale did not return to rewards');
+    });
 
     const gameplay = await page.evaluate(() => {
       const r = window.testReef;

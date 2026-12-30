@@ -9,6 +9,7 @@
     "start": "node server.js",
     "lint": "node --check server.js && node --check build.mjs && node build.mjs",
     "typecheck": "tsc --noEmit",
+    "campaign": "node tools/campaign.cjs",
     "smoke": "node tools/smoke.mjs"
   },
   "devDependencies": {

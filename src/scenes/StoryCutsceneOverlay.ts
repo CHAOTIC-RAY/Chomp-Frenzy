@@ -273,6 +273,8 @@ export class StoryCutsceneOverlay {
   private beatIndex = 0;
 
   private readonly panels = new Map<string, HTMLImageElement>();
+  private finale = false;
+  private readonly endingPanels = ['84-2', 'return-tide', 'homecoming'];
   private readonly openingPanels = [
     ['first-light', 'first-bite'],
     ['meet-at-the-arch', 'through-the-arch'],
@@ -317,6 +319,21 @@ export class StoryCutsceneOverlay {
         display: block;
         width: 100%;
         height: 100%;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .chomp-finale .chomp-cutscene-stage::after {
+          content: '';
+          position: absolute;
+          inset: 0;
+          pointer-events: none;
+          background-image: radial-gradient(circle, #fff6b5 1px, #ffdf7b60 2px, transparent 5px),
+            radial-gradient(circle, white 1px, transparent 2px);
+          background-size: 191px 251px, 113px 173px;
+          animation: chomp-tide 12s linear infinite;
+        }
+        @keyframes chomp-tide {
+          to { background-position: 0 -251px, 0 -346px; }
+        }
       }
       .chomp-cutscene-header {
         position: absolute;
@@ -699,7 +716,19 @@ export class StoryCutsceneOverlay {
     return this.visible;
   }
 
-  public open(level: LevelConfig, fishName = DEFAULT_FISH_NAME): void {
+  public openFinale(level: LevelConfig, fishName: string, first: boolean): void {
+    this.open({ ...level, cutsceneBeats: [
+      { speaker: 'DOT', text: 'The tide turned! Look, Pip. Every light on those steps is a way home.', mood: 'triumph' },
+      { speaker: 'NOVA', text: 'See that flash of pink, Pip? The arch is blooming again. Race you there!', mood: 'calm' },
+      { speaker: 'PIP', text: first
+        ? 'Gather round! Our story starts right here, under this arch. • +250 pearls and +10 growth pearls!'
+        : 'You want the Kraken story again? All right. But this time Old Pinch gets to do the voices!', mood: 'triumph' },
+    ] }, fishName, true);
+  }
+
+  public open(level: LevelConfig, fishName = DEFAULT_FISH_NAME, ending = false): void {
+    this.finale = ending;
+    this.root.classList.toggle('chomp-finale', ending);
     this.panels.clear();
     this.currentLevel = level;
     const rawBeats =
@@ -723,7 +752,8 @@ export class StoryCutsceneOverlay {
     const stageLabel = level.isBonus
       ? level.name.toUpperCase()
       : `LEVEL ${level.id}: ${level.name.toUpperCase()}`;
-    this.titleEl.textContent = stageLabel;
+    this.titleEl.textContent = ending ? 'THE WAY HOME' : stageLabel;
+    if (ending) this.badgeEl.textContent = 'REEF CHAMPION';
 
     this.refreshBeatUI();
     this.root.classList.add('open');
@@ -760,7 +790,7 @@ export class StoryCutsceneOverlay {
     if (!this.visible) return;
     this.callbacks.onClickSfx?.();
     this.close();
-    this.callbacks.onComplete();
+    if (!this.finale) this.callbacks.onComplete();
   }
 
   private refreshBeatUI(): void {
@@ -789,6 +819,12 @@ export class StoryCutsceneOverlay {
     const isLast = this.beatIndex >= this.beats.length - 1;
     this.nextBtn.textContent = isLast ? 'DIVE IN! ▶' : 'NEXT ▶';
 
+    if (this.finale) {
+      this.nextBtn.textContent = isLast ? 'REWARDS' : 'NEXT ›';
+      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        this.canvas.animate([{opacity: 0}, {opacity: 1}], {duration: 650, easing: 'ease-out'});
+      }
+    }
     this.dotsEl.innerHTML = '';
     for (let i = 0; i < this.beats.length; i++) {
       const dot = document.createElement('span');
@@ -807,7 +843,7 @@ export class StoryCutsceneOverlay {
     const level = this.currentLevel;
     const portrait = width < room;
     const loadPanel = (index: number) => {
-      const name = this.openingPanels[level.id - 1]?.[index] ?? `${level.id}-${index + 1}`;
+      const name = this.finale ? this.endingPanels[index] : this.openingPanels[level.id - 1]?.[index] ?? `${level.id}-${index + 1}`;
       const path = 'assets/story/' + (portrait ? 'portrait/' : '') + name + '.webp';
       let image = this.panels.get(path);
       if (!image) {
@@ -833,7 +869,19 @@ export class StoryCutsceneOverlay {
       }
       return;
     }
-    const scale = Math.max(width / image.naturalWidth, room / image.naturalHeight);
+    // Keep the whole illustration visible, including characters near the edges on wide phones.
+    const cover = Math.max(width / image.naturalWidth, room / image.naturalHeight);
+    const scale = Math.min(width / image.naturalWidth, room / image.naturalHeight);
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, top, width, room);
+    ctx.clip();
+    const bw = image.naturalWidth * cover, bh = image.naturalHeight * cover;
+    ctx.drawImage(image, (width - bw) / 2, top + (room - bh) / 2, bw, bh);
+    ctx.fillStyle = 'rgba(2, 23, 44, 0.84)';
+    ctx.fillRect(0, top, width, room);
+    ctx.restore();
     const w = image.naturalWidth * scale, h = image.naturalHeight * scale;
     this.ctx.drawImage(image, (width - w) / 2, top + (room - h) / 2, w, h);
   }
